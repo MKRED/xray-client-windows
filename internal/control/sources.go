@@ -1,0 +1,451 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mkred/xray-client-windows/internal/api"
+	"github.com/mkred/xray-client-windows/internal/engine"
+	"github.com/mkred/xray-client-windows/internal/links"
+	"github.com/mkred/xray-client-windows/internal/sub"
+)
+
+// Источники серверов: подписки и серверы по ссылке, как вкладка «Источники»
+// в Android-версии. Любое изменение доходит до ядра через SyncServers:
+// TUN и открытые соединения не трогаются.
+
+// entry — сервер с источником; off — почему не используется.
+type entry struct {
+	p      links.Profile
+	source string
+	off    string
+}
+
+func (c *Controller) cachePath() string { return filepath.Join(c.dir, "servers.json") }
+
+// loadCache читает серверы подписок, скачанные раньше: окно сразу видит список,
+// а подключение не ждёт сети.
+func (c *Controller) loadCache() {
+	raw, err := os.ReadFile(c.cachePath())
+	if err != nil {
+		return
+	}
+	var m map[string][]string
+	if err := json.Unmarshal(raw, &m); err != nil {
+		slog.Warn("кэш серверов не прочитан", "err", err)
+		return
+	}
+	for id, ls := range m {
+		var ps []links.Profile
+		for _, l := range ls {
+			if p, err := links.Parse(l); err == nil {
+				ps = append(ps, p)
+			}
+		}
+		c.lists[id] = ps
+	}
+}
+
+func (c *Controller) saveCacheLocked() {
+	m := map[string][]string{}
+	for id, ps := range c.lists {
+		for _, p := range ps {
+			m[id] = append(m[id], p.Link)
+		}
+	}
+	raw, _ := json.Marshal(m)
+	if err := os.WriteFile(c.cachePath(), raw, 0o600); err != nil {
+		slog.Warn("кэш серверов не сохранён", "err", err)
+	}
+}
+
+func (c *Controller) subLocked(id string) *api.Subscription {
+	for i := range c.s.Subscriptions {
+		if c.s.Subscriptions[i].ID == id {
+			return &c.s.Subscriptions[i]
+		}
+	}
+	return nil
+}
+
+// entriesLocked — все серверы по порядку: подписки сверху вниз, затем свои.
+func (c *Controller) entriesLocked() []entry {
+	var out []entry
+	excluded := func(p links.Profile) bool { return slices.Contains(c.s.Excluded, p.ID()) }
+	for _, s := range c.s.Subscriptions {
+		for _, p := range c.lists[s.ID] {
+			e := entry{p: p, source: s.ID}
+			switch {
+			case !s.Enabled:
+				e.off = "sub"
+			case excluded(p):
+				e.off = "manual"
+			default:
+				if w := matchWord(p.Name, s.Exclude); w != "" {
+					e.off = "word:" + w
+				}
+			}
+			out = append(out, e)
+		}
+	}
+	for _, m := range c.s.Manual {
+		p, err := links.Parse(m.Link)
+		if err != nil {
+			continue
+		}
+		if m.Name != "" {
+			p.Name = m.Name
+		}
+		e := entry{p: p}
+		if excluded(p) {
+			e.off = "manual"
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func matchWord(name string, words []string) string {
+	n := strings.ToLower(name)
+	for _, w := range words {
+		if w = strings.TrimSpace(w); w != "" && strings.Contains(n, strings.ToLower(w)) {
+			return w
+		}
+	}
+	return ""
+}
+
+// usableLocked — серверы, которые идут в ядро (без повторов).
+func (c *Controller) usableLocked() []links.Profile {
+	var out []links.Profile
+	seen := map[string]bool{}
+	for _, e := range c.entriesLocked() {
+		if e.off == "" && !seen[e.p.Key()] {
+			seen[e.p.Key()] = true
+			out = append(out, e.p)
+		}
+	}
+	return out
+}
+
+// applyLocked приводит серверы в ядре к текущим источникам без перезапуска.
+func (c *Controller) applyLocked() (engine.Diff, error) {
+	if c.e == nil {
+		return engine.Diff{}, nil
+	}
+	usable := c.usableLocked()
+	if len(usable) == 0 {
+		slog.Warn("все серверы выключены; ядро оставлено на прежнем списке до появления рабочего")
+		return engine.Diff{}, nil
+	}
+	d, err := c.e.SyncServers(usable)
+	if err != nil {
+		return d, err
+	}
+	if d.Added+d.Removed > 0 {
+		slog.Info("список серверов изменён без перезапуска", "added", d.Added, "removed", d.Removed, "kept", d.Kept,
+			"current", c.nameLocked(c.e.Current()))
+	}
+	return d, nil
+}
+
+func (c *Controller) saveLocked() error { return saveSettings(c.settingsPath(), c.s) }
+
+// refreshOne скачивает одну подписку. Сеть — без блокировки.
+func (c *Controller) refreshOne(ctx context.Context, id string) (engine.Diff, error) {
+	c.mu.Lock()
+	s := c.subLocked(id)
+	if s == nil {
+		c.mu.Unlock()
+		return engine.Diff{}, errors.New("подписка не найдена")
+	}
+	url, name := s.URL, s.Name
+	c.mu.Unlock()
+
+	ps, info, err := sub.Fetch(ctx, url)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s = c.subLocked(id)
+	if s == nil { // удалили, пока качали
+		return engine.Diff{}, nil
+	}
+	c.tried[id] = time.Now()
+	if err != nil {
+		s.Error = err.Error()
+		slog.Warn("подписка не обновилась", "name", name, "err", err)
+		c.saveLocked()
+		return engine.Diff{}, fmt.Errorf("«%s»: %w", name, err)
+	}
+	c.lists[id] = ps
+	s.UpdatedAt, s.Info, s.Error = time.Now(), info, ""
+	c.saveCacheLocked()
+	c.saveLocked()
+	return c.applyLocked()
+}
+
+// Refresh обновляет одну подписку или все (id == "").
+func (c *Controller) Refresh(ctx context.Context, id string) (engine.Diff, error) {
+	if id != "" {
+		return c.refreshOne(ctx, id)
+	}
+	c.mu.Lock()
+	var ids []string
+	for _, s := range c.s.Subscriptions {
+		ids = append(ids, s.ID)
+	}
+	c.mu.Unlock()
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		sum  engine.Diff
+		errs []error
+	)
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d, err := c.refreshOne(ctx, id)
+			mu.Lock()
+			defer mu.Unlock()
+			sum.Added, sum.Removed, sum.Kept = sum.Added+d.Added, sum.Removed+d.Removed, d.Kept
+			if err != nil {
+				errs = append(errs, err)
+			}
+		}()
+	}
+	wg.Wait()
+	return sum, errors.Join(errs...)
+}
+
+// refreshMissing скачивает подписки, для которых ещё нет списка (первый запуск, новая подписка).
+func (c *Controller) refreshMissing(ctx context.Context) {
+	c.mu.Lock()
+	var ids []string
+	for _, s := range c.s.Subscriptions {
+		if _, ok := c.lists[s.ID]; !ok {
+			ids = append(ids, s.ID)
+		}
+	}
+	c.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() { defer wg.Done(); c.refreshOne(ctx, id) }()
+	}
+	wg.Wait()
+}
+
+// refreshDue — автообновление подписок раз в SubUpdateHours (и повтор после ошибки так же редко).
+func (c *Controller) refreshDue() {
+	c.mu.Lock()
+	h := time.Duration(c.s.SubUpdateHours) * time.Hour
+	var ids []string
+	for _, s := range c.s.Subscriptions {
+		last := s.UpdatedAt
+		if t := c.tried[s.ID]; t.After(last) {
+			last = t
+		}
+		if h > 0 && time.Since(last) >= h {
+			ids = append(ids, s.ID)
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range ids {
+		if _, err := c.refreshOne(context.Background(), id); err != nil {
+			slog.Warn("автообновление подписки", "err", err)
+		}
+	}
+}
+
+// AddSubscription добавляет подписку и сразу скачивает её. Если скачать не вышло,
+// подписка остаётся с ошибкой, как в Android-версии.
+func (c *Controller) AddSubscription(ctx context.Context, url, name string) (string, error) {
+	url = strings.TrimSpace(url)
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return "", errors.New("ссылка на подписку должна начинаться с https://")
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		name = api.HostName(url)
+	}
+	s := api.Subscription{ID: api.NewID(), Name: name, URL: url, Enabled: true, Exclude: []string{}}
+	c.mu.Lock()
+	c.s.Subscriptions = append(c.s.Subscriptions, s)
+	err := c.saveLocked()
+	c.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	slog.Info("подписка добавлена", "name", name)
+	_, err = c.refreshOne(ctx, s.ID)
+	return s.ID, err
+}
+
+// SubPatch — изменение подписки; nil-поля не меняются.
+type SubPatch struct {
+	ID      string    `json:"id"`
+	Name    *string   `json:"name"`
+	Enabled *bool     `json:"enabled"`
+	Exclude *[]string `json:"exclude"`
+}
+
+func (c *Controller) UpdateSubscription(p SubPatch) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.subLocked(p.ID)
+	if s == nil {
+		return errors.New("подписка не найдена")
+	}
+	if p.Name != nil {
+		if n := strings.TrimSpace(*p.Name); n != "" {
+			s.Name = n
+		}
+	}
+	if p.Enabled != nil {
+		s.Enabled = *p.Enabled
+		slog.Info("подписка", "name", s.Name, "enabled", s.Enabled)
+	}
+	if p.Exclude != nil {
+		var ws []string
+		for _, w := range *p.Exclude {
+			if w = strings.TrimSpace(w); w != "" && !slices.ContainsFunc(ws, func(x string) bool { return strings.EqualFold(x, w) }) {
+				ws = append(ws, w)
+			}
+		}
+		s.Exclude = append([]string{}, ws...)
+	}
+	if err := c.saveLocked(); err != nil {
+		return err
+	}
+	_, err := c.applyLocked()
+	return err
+}
+
+func (c *Controller) RemoveSubscription(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.IndexFunc(c.s.Subscriptions, func(s api.Subscription) bool { return s.ID == id })
+	if i < 0 {
+		return errors.New("подписка не найдена")
+	}
+	slog.Info("подписка удалена", "name", c.s.Subscriptions[i].Name)
+	c.s.Subscriptions = slices.Delete(c.s.Subscriptions, i, i+1)
+	delete(c.lists, id)
+	c.saveCacheLocked()
+	if err := c.saveLocked(); err != nil {
+		return err
+	}
+	_, err := c.applyLocked()
+	return err
+}
+
+// AddLinks добавляет серверы по ссылкам (по одной на строку). Возвращает, сколько добавлено.
+func (c *Controller) AddLinks(text string) (int, error) {
+	ps := links.ParseMany(text)
+	if len(ps) == 0 {
+		return 0, errors.New("не нашёл ссылок vless://, vmess://, trojan:// или ss://")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	have := map[string]bool{}
+	for _, m := range c.s.Manual {
+		if p, err := links.Parse(m.Link); err == nil {
+			have[p.Key()] = true
+		}
+	}
+	n := 0
+	for _, p := range ps {
+		if !have[p.Key()] {
+			have[p.Key()] = true
+			c.s.Manual = append(c.s.Manual, api.ManualServer{Link: p.Link})
+			n++
+		}
+	}
+	slog.Info("серверы добавлены по ссылке", "added", n, "parsed", len(ps))
+	if err := c.saveLocked(); err != nil {
+		return n, err
+	}
+	_, err := c.applyLocked()
+	return n, err
+}
+
+// ServerPatch — изменение сервера: включить/выключить (любой), переименовать (только свой).
+type ServerPatch struct {
+	ID      string  `json:"id"`
+	Name    *string `json:"name"`
+	Enabled *bool   `json:"enabled"`
+}
+
+func (c *Controller) UpdateServer(p ServerPatch) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if p.Enabled != nil {
+		c.s.Excluded = slices.DeleteFunc(c.s.Excluded, func(x string) bool { return x == p.ID })
+		if !*p.Enabled {
+			c.s.Excluded = append(c.s.Excluded, p.ID)
+		}
+	}
+	if p.Name != nil {
+		i := c.manualIndexLocked(p.ID)
+		if i < 0 {
+			return errors.New("сервер из подписки нельзя переименовать: имя вернётся при обновлении")
+		}
+		c.s.Manual[i].Name = strings.TrimSpace(*p.Name)
+	}
+	if err := c.saveLocked(); err != nil {
+		return err
+	}
+	_, err := c.applyLocked()
+	return err
+}
+
+func (c *Controller) RemoveServer(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := c.manualIndexLocked(id)
+	if i < 0 {
+		return errors.New("сервер из подписки нельзя удалить: он вернётся при обновлении. Его можно выключить")
+	}
+	c.s.Manual = slices.Delete(c.s.Manual, i, i+1)
+	c.s.Excluded = slices.DeleteFunc(c.s.Excluded, func(x string) bool { return x == id })
+	if err := c.saveLocked(); err != nil {
+		return err
+	}
+	_, err := c.applyLocked()
+	return err
+}
+
+func (c *Controller) manualIndexLocked(id string) int {
+	return slices.IndexFunc(c.s.Manual, func(m api.ManualServer) bool {
+		p, err := links.Parse(m.Link)
+		return err == nil && p.ID() == id
+	})
+}
+
+// ServerLink — исходная ссылка сервера для «Копировать ссылку».
+func (c *Controller) ServerLink(id string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.entriesLocked() {
+		if e.p.ID() == id {
+			return e.p.Link, nil
+		}
+	}
+	return "", errors.New("сервер не найден")
+}
+
+func maskSecret(s string) string {
+	if len(s) <= 6 {
+		return "••••"
+	}
+	return s[:4] + "…••••"
+}

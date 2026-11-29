@@ -40,7 +40,8 @@ func TestControllerOverIPC(t *testing.T) {
 	s := Defaults()
 	s.Tun = false
 	s.ProxyPort = freePort(t)
-	s.Links = []string{
+	// старый формат (до 0.2.3): ссылки переносятся в «Мои серверы»
+	s.LegacyLinks = []string{
 		"ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:1#A",
 		"ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:2#B",
 	}
@@ -74,19 +75,20 @@ func TestControllerOverIPC(t *testing.T) {
 	}
 
 	call("status", nil, &st)
-	if st.State != "off" {
-		t.Fatalf("state %q", st.State)
+	if st.State != "off" || len(st.Settings.Manual) != 2 || len(st.Servers) != 2 {
+		t.Fatalf("before connect: %+v", st)
 	}
+	a, b := st.Servers[0].ID, st.Servers[1].ID
 	call("connect", nil, nil)
 	call("status", nil, &st)
-	if st.State != "on" || len(st.Servers) != 2 || st.Current != "srv-1" {
+	if st.State != "on" || len(st.Servers) != 2 || st.Current != a {
 		t.Fatalf("after connect: %+v", st)
 	}
 
-	call("use", map[string]string{"tag": "srv-2"}, nil)
+	call("use", map[string]string{"id": b}, nil)
 	call("split", map[string]any{"mode": "only", "apps": []string{"PuTTY.exe", " putty.exe "}}, nil)
 	call("status", nil, &st)
-	if st.Current != "srv-2" || st.Settings.Split != xconf.SplitOnly || len(st.Settings.Apps) != 1 || st.Settings.Apps[0] != "putty.exe" {
+	if st.Current != b || st.Settings.Split != xconf.SplitOnly || len(st.Settings.Apps) != 1 || st.Settings.Apps[0] != "putty.exe" {
 		t.Fatalf("after use/split: current=%s split=%s apps=%v", st.Current, st.Settings.Split, st.Settings.Apps)
 	}
 
@@ -96,7 +98,7 @@ func TestControllerOverIPC(t *testing.T) {
 	var r map[string]bool
 	call("saveSettings", n, &r)
 	call("status", nil, &st)
-	if !r["restarted"] || st.State != "on" || st.Current != "srv-2" || st.Settings.ProxyPort != n.ProxyPort {
+	if !r["restarted"] || st.State != "on" || st.Current != b || st.Settings.ProxyPort != n.ProxyPort {
 		t.Fatalf("after restart: %v %+v", r, st)
 	}
 
@@ -115,7 +117,7 @@ func TestControllerOverIPC(t *testing.T) {
 
 	call("disconnect", nil, nil)
 	call("status", nil, &st)
-	if st.State != "off" || len(st.Servers) != 2 || st.Current != "off-2" {
+	if st.State != "off" || len(st.Servers) != 2 || st.Current != b {
 		t.Fatalf("after disconnect: %+v", st)
 	}
 
@@ -144,7 +146,7 @@ func TestEmptyListsAreArrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{`"apps":null`, `"links":null`} {
+	for _, bad := range []string{`"apps":null`, `"subscriptions":null`, `"manual":null`, `"excluded":null`, `"servers":null`} {
 		if strings.Contains(string(raw), bad) {
 			t.Fatalf("status has %s: %s", bad, raw)
 		}
@@ -217,5 +219,117 @@ func TestUpdateFlow(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe"))
 	if string(b) != "new-svc" || !restarted.Load() {
 		t.Fatalf("installed %q restarted=%v", b, restarted.Load())
+	}
+}
+
+// Источники как в Android: несколько подписок, выключение, исключения по словам,
+// свои серверы. Всё меняется на работающем ядре без перезапуска.
+func TestSources(t *testing.T) {
+	subs := map[string]string{
+		"/a": "ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:11#Нидерланды\nss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:12#Россия осталось 3 дня\n",
+		"/b": "ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:21#Финляндия\n",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("User-Agent") != "v2rayNG/2.0" {
+			t.Errorf("user agent %q", r.Header.Get("User-Agent"))
+		}
+		body, ok := subs[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("subscription-userinfo", "upload=1; download=2; total=100; expire=1900000000")
+		fmt.Fprint(w, body)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	c := New(dir, "test", false)
+	defer c.Close()
+	c.s.Tun, c.s.ProxyPort = false, freePort(t)
+	ctx := context.Background()
+
+	idA, err := c.AddSubscription(ctx, srv.URL+"/a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idB, _ := c.AddSubscription(ctx, srv.URL+"/b", "Своя")
+	if _, err := c.AddSubscription(ctx, srv.URL+"/missing", "Битая"); err == nil {
+		t.Fatal("broken subscription gave no error")
+	}
+	st := c.Status()
+	if len(st.Settings.Subscriptions) != 3 || st.Settings.Subscriptions[0].Name != "127.0.0.1" ||
+		st.Settings.Subscriptions[0].Info == nil || st.Settings.Subscriptions[0].Info.Total != 100 ||
+		st.Settings.Subscriptions[2].Error == "" || len(st.Servers) != 3 {
+		t.Fatalf("after add: %+v", st)
+	}
+	if err := c.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	inEngine := func() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.e.Tags()) }
+	if inEngine() != 3 {
+		t.Fatalf("engine has %d", inEngine())
+	}
+	on := func() (ids []string) {
+		for _, s := range c.Status().Servers {
+			if s.Off == "" {
+				ids = append(ids, s.ID)
+			}
+		}
+		return
+	}
+
+	words := []string{"осталось"}
+	if err := c.UpdateSubscription(SubPatch{ID: idA, Exclude: &words}); err != nil {
+		t.Fatal(err)
+	}
+	if st := c.Status(); st.Servers[1].Off != "word:осталось" || inEngine() != 2 {
+		t.Fatalf("word exclude: %+v engine=%d", st.Servers[1], inEngine())
+	}
+	f := false
+	if err := c.UpdateSubscription(SubPatch{ID: idB, Enabled: &f}); err != nil {
+		t.Fatal(err)
+	}
+	if len(on()) != 1 || inEngine() != 1 {
+		t.Fatalf("sub disabled: on=%v engine=%d", on(), inEngine())
+	}
+	n, err := c.AddLinks("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:31#Мой VPS\nмусор")
+	if err != nil || n != 1 {
+		t.Fatalf("addLinks %d %v", n, err)
+	}
+	mine := c.Status().Servers[len(c.Status().Servers)-1]
+	name := "VPS дома"
+	if err := c.UpdateServer(ServerPatch{ID: mine.ID, Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.UpdateServer(ServerPatch{ID: c.Status().Servers[0].ID, Name: &name}); err == nil {
+		t.Fatal("renamed a subscription server")
+	}
+	if err := c.UpdateServer(ServerPatch{ID: c.Status().Servers[0].ID, Enabled: &f}); err != nil {
+		t.Fatal(err)
+	}
+	if ids := on(); len(ids) != 1 || ids[0] != mine.ID || inEngine() != 1 {
+		t.Fatalf("manual exclude: on=%v engine=%d", ids, inEngine())
+	}
+	if l, _ := c.ServerLink(mine.ID); !strings.HasPrefix(l, "ss://") {
+		t.Fatalf("link %q", l)
+	}
+
+	// всё пережило перезапуск службы, серверы подписок — из кэша без сети
+	c.Disconnect()
+	srv.Close()
+	c2 := New(dir, "test", false)
+	st = c2.Status()
+	if len(st.Servers) != 4 || st.Servers[3].Name != "VPS дома" || len(st.Settings.Excluded) != 1 {
+		t.Fatalf("persisted: %+v", st)
+	}
+	if err := c2.RemoveServer(mine.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c2.RemoveSubscription(idA); err != nil {
+		t.Fatal(err)
+	}
+	if st := c2.Status(); len(st.Servers) != 1 || len(st.Settings.Subscriptions) != 2 {
+		t.Fatalf("after remove: %+v", st)
 	}
 }

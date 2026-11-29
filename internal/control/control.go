@@ -3,6 +3,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,6 @@ import (
 	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/logx"
-	"github.com/mkred/xray-client-windows/internal/sub"
 	"github.com/mkred/xray-client-windows/internal/update"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
@@ -37,16 +37,15 @@ type Controller struct {
 	dir      string
 	logPath  string
 
-	mu       sync.Mutex
-	s        Settings
-	e        *engine.Engine
-	state    string
-	err      string
-	profiles []links.Profile // последний известный список (для окна, когда ядро выключено)
-	pings    map[string]int  // по ключу профиля, чтобы не терять после обновления подписки
-	subAt    time.Time
-	subErr   string
-	stop     chan struct{}
+	mu    sync.Mutex
+	s     Settings
+	e     *engine.Engine
+	state string
+	err   string
+	lists map[string][]links.Profile // серверы подписок по id подписки (кэш в servers.json)
+	tried map[string]time.Time       // последняя попытка обновить подписку
+	pings map[string]int             // по ключу профиля, чтобы не терять после обновления подписки
+	stop  chan struct{}
 
 	// Обновление программы
 	InstallDir string       // папка с exe; пусто — обновление выключено
@@ -60,13 +59,19 @@ type Controller struct {
 // New читает настройки из dir/settings.json. Лог ожидается в dir/logs/app.log.
 func New(dir, version string, elevated bool) *Controller {
 	c := &Controller{Version: version, Elevated: elevated, dir: dir,
-		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{}, stop: make(chan struct{}),
+		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
+		lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
 	s, err := loadSettings(c.settingsPath())
 	if err != nil {
 		slog.Error("настройки не прочитаны, использую стандартные", "err", err)
 	}
 	c.s = s
+	c.loadCache()
+	if s.LegacyMigrated {
+		slog.Info("настройки перенесены: подписка и ссылки стали источниками")
+		c.saveLocked()
+	}
 	logx.SetVerbose(s.Verbose)
 	return c
 }
@@ -83,7 +88,7 @@ func (c *Controller) Run() {
 			slog.Error("автоподключение", "err", err)
 		}
 	} else {
-		go c.refreshList()
+		go c.refreshMissing(context.Background())
 	}
 	if c.InstallDir != "" {
 		update.Cleanup(c.InstallDir)
@@ -103,35 +108,9 @@ func (c *Controller) Run() {
 			if due {
 				go c.CheckUpdate(context.Background())
 			}
-			c.mu.Lock()
-			h, at, on := c.s.SubUpdateHours, c.subAt, c.e != nil
-			hasSub := c.s.Subscription != ""
-			c.mu.Unlock()
-			if on && hasSub && h > 0 && time.Since(at) >= time.Duration(h)*time.Hour {
-				if _, err := c.RefreshSubscription(context.Background()); err != nil {
-					slog.Warn("автообновление подписки", "err", err)
-				}
-			}
+			c.refreshDue()
 		}
 	}
-}
-
-// refreshList загружает серверы для показа, не запуская ядро.
-func (c *Controller) refreshList() {
-	c.mu.Lock()
-	s := c.s
-	c.mu.Unlock()
-	if s.Subscription == "" && len(s.Links) == 0 {
-		return
-	}
-	p, err := sub.Collect(context.Background(), s.Subscription, s.Links)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err != nil {
-		c.subErr = err.Error()
-		return
-	}
-	c.profiles, c.subAt, c.subErr = p, time.Now(), ""
 }
 
 // Close останавливает ядро и фоновые задачи.
@@ -159,29 +138,26 @@ func (c *Controller) Connect(ctx context.Context) error {
 	c.state, c.err = "connecting", ""
 	c.mu.Unlock()
 
-	// подписку качаем без блокировки, чтобы окно видело «Подключение…»
-	profiles, err := sub.Collect(ctx, s.Subscription, s.Links)
+	// Серверы берём из кэша; качаем (без блокировки, чтобы окно видело «Подключение…»)
+	// только подписки, у которых списка ещё нет. Остальные обновятся по расписанию.
+	c.refreshMissing(ctx)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state != "connecting" {
 		return errors.New("подключение отменено")
 	}
-	if err != nil {
-		if len(c.profiles) == 0 {
-			return c.failLocked(err)
-		}
-		// подписка недоступна — работаем с последним известным списком
-		slog.Warn("подписка недоступна, использую прошлый список", "err", err)
-		c.subErr = err.Error()
-		profiles = c.profiles
-	} else {
-		c.subAt, c.subErr = time.Now(), ""
-	}
+	profiles := c.usableLocked()
 	if len(profiles) == 0 {
-		return c.failLocked(errors.New("нет серверов: добавьте подписку или ссылку"))
+		msg := "нет серверов: добавьте подписку или сервер во вкладке «Источники»"
+		for _, sb := range c.s.Subscriptions {
+			if sb.Error != "" {
+				msg = "нет серверов: подписка «" + sb.Name + "» не загрузилась: " + sb.Error
+				break
+			}
+		}
+		return c.failLocked(errors.New(msg))
 	}
-	c.profiles = profiles
 	s = c.s
 	o := xconf.Options{Tun: s.Tun, ProxyPort: s.ProxyPort, Verbose: s.Verbose,
 		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic}
@@ -196,7 +172,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 	}
 	logx.CaptureXray()
 	c.e, c.state = e, "on"
-	if tag := c.tagByKeyLocked(s.Selected); tag != "" {
+	if tag := c.tagByIDLocked(s.Selected); tag != "" {
 		e.Use(tag)
 	}
 	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", s.ProxyPort,
@@ -228,12 +204,13 @@ func (c *Controller) stopLocked() {
 	slog.Info("ядро остановлено")
 }
 
-func (c *Controller) tagByKeyLocked(key string) string {
-	if key == "" || c.e == nil {
+// tagByIDLocked — тег сервера в ядре. До 0.2.3 выбор хранился как Key, его тоже узнаём.
+func (c *Controller) tagByIDLocked(id string) string {
+	if id == "" || c.e == nil {
 		return ""
 	}
 	for _, t := range c.e.Tags() {
-		if p, ok := c.e.Profile(t); ok && p.Key() == key {
+		if p, ok := c.e.Profile(t); ok && (p.ID() == id || p.Key() == id) {
 			return t
 		}
 	}
@@ -250,22 +227,32 @@ func (c *Controller) nameLocked(tag string) string {
 	return tag
 }
 
-// Use переключает новые соединения на сервер. Открытые соединения и TUN не трогаются.
+// Use переключает новые соединения на сервер id. Открытые соединения и TUN не трогаются.
 // Без запущенного ядра просто запоминает выбор.
-func (c *Controller) Use(tag string) error {
+func (c *Controller) Use(id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.e == nil {
-		key, ok := c.offlineKeyLocked(tag)
-		if !ok {
-			return fmt.Errorf("нет сервера %s", tag)
+	var found *entry
+	for _, e := range c.entriesLocked() {
+		if e.p.ID() == id {
+			found = &e
+			break
 		}
-		c.s.Selected = key
-		return saveSettings(c.settingsPath(), c.s)
 	}
+	if found == nil {
+		return errors.New("сервер не найден")
+	}
+	if found.off != "" {
+		return errors.New("сервер выключен; включите его во вкладке «Источники»")
+	}
+	if c.e == nil {
+		c.s.Selected = id
+		return c.saveLocked()
+	}
+	tag := c.tagByIDLocked(id)
 	p, ok := c.e.Profile(tag)
 	if !ok {
-		return fmt.Errorf("нет сервера %s", tag)
+		return errors.New("сервер ещё не в ядре, попробуйте через секунду")
 	}
 	from := c.e.Current()
 	if err := c.e.Use(tag); err != nil {
@@ -273,20 +260,8 @@ func (c *Controller) Use(tag string) error {
 	}
 	slog.Info("переключение: новые соединения идут через другой сервер, открытые и TUN не тронуты",
 		"from", c.nameLocked(from), "to", p.Name)
-	c.s.Selected = p.Key()
-	return saveSettings(c.settingsPath(), c.s)
-}
-
-// offlineTag — тег сервера в списке при выключенном ядре: off-N по порядку.
-func offlineTag(i int) string { return fmt.Sprintf("off-%d", i+1) }
-
-func (c *Controller) offlineKeyLocked(tag string) (string, bool) {
-	for i, p := range c.profiles {
-		if offlineTag(i) == tag {
-			return p.Key(), true
-		}
-	}
-	return "", false
+	c.s.Selected = p.ID()
+	return c.saveLocked()
 }
 
 // SetSplit меняет раздельное туннелирование без переподключения.
@@ -318,35 +293,6 @@ func cleanApps(in []string) []string {
 		}
 	}
 	return out
-}
-
-// RefreshSubscription перечитывает подписку и меняет список серверов без перезапуска.
-func (c *Controller) RefreshSubscription(ctx context.Context) (engine.Diff, error) {
-	c.mu.Lock()
-	s := c.s
-	c.mu.Unlock()
-	profiles, err := sub.Collect(ctx, s.Subscription, s.Links)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err != nil {
-		c.subErr = err.Error()
-		return engine.Diff{}, err
-	}
-	c.subAt, c.subErr = time.Now(), ""
-	if len(profiles) == 0 {
-		return engine.Diff{}, errors.New("в подписке нет серверов, список не изменён")
-	}
-	c.profiles = profiles
-	if c.e == nil {
-		return engine.Diff{Added: len(profiles)}, nil
-	}
-	d, err := c.e.SyncServers(profiles)
-	if err != nil {
-		return d, err
-	}
-	slog.Info("подписка обновлена без перезапуска", "added", d.Added, "removed", d.Removed, "kept", d.Kept,
-		"current", c.nameLocked(c.e.Current()))
-	return d, nil
 }
 
 // Ping проверяет задержку всех серверов через запущенное ядро.
@@ -390,37 +336,46 @@ func (c *Controller) Ping(ctx context.Context) error {
 func (c *Controller) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := Status{Version: c.Version, State: c.state, Error: c.err, SubAt: c.subAt, SubError: c.subErr,
-		Settings: c.s, Elevated: c.Elevated, Update: c.upd}
-	if c.e == nil {
-		for i, p := range c.profiles {
-			srv := server(offlineTag(i), p, c.pings[p.Key()])
-			if p.Key() == c.s.Selected {
-				st.Current = srv.Tag
+	st := Status{Version: c.Version, State: c.state, Error: c.err, Settings: c.s, Elevated: c.Elevated, Update: c.upd,
+		Servers: []Server{}}
+	traffic := map[string][2]int64{} // по id
+	if c.e != nil {
+		st.UptimeSec = int64(c.e.Uptime().Seconds())
+		for _, t := range c.e.Tags() {
+			p, _ := c.e.Profile(t)
+			up, down := c.e.Traffic(t)
+			traffic[p.ID()] = [2]int64{up, down}
+			st.Up += up
+			st.Down += down
+			if t == c.e.Current() {
+				st.Current = p.ID()
 			}
-			st.Servers = append(st.Servers, srv)
 		}
-		if st.Current == "" && len(st.Servers) > 0 {
-			st.Current = st.Servers[0].Tag
-		}
-		return st
 	}
-	st.UptimeSec = int64(c.e.Uptime().Seconds())
-	st.Current = c.e.Current()
-	for _, t := range c.e.Tags() {
-		p, _ := c.e.Profile(t)
-		srv := server(t, p, c.pings[p.Key()])
-		srv.Up, srv.Down = c.e.Traffic(t)
-		st.Up += srv.Up
-		st.Down += srv.Down
+	firstOn := ""
+	for _, e := range c.entriesLocked() {
+		srv := server(e, c.pings[e.p.Key()])
+		srv.Up, srv.Down = traffic[srv.ID][0], traffic[srv.ID][1]
 		st.Servers = append(st.Servers, srv)
+		if e.off == "" && firstOn == "" {
+			firstOn = srv.ID
+		}
+		if c.e == nil && e.off == "" && (srv.ID == c.s.Selected || e.p.Key() == c.s.Selected) {
+			st.Current = srv.ID
+		}
+	}
+	if st.Current == "" {
+		st.Current = firstOn
 	}
 	return st
 }
 
-func server(tag string, p links.Profile, ping int) Server {
-	return Server{Tag: tag, Name: p.Name, Protocol: string(p.Protocol), Network: p.Network, Security: p.Security,
-		Address: p.Address, PingMs: ping}
+func server(e entry, ping int) Server {
+	p := e.p
+	return Server{ID: p.ID(), Source: e.source, Off: e.off, Name: p.Name, Protocol: string(p.Protocol),
+		Network: p.Network, Security: p.Security, Address: p.Address, Port: p.Port, SNI: p.SNI,
+		Finger: p.Fingerprint, Path: cmp.Or(p.Path, p.ServiceName), Flow: p.Flow, Method: p.Method,
+		Secret: maskSecret(p.Secret), PingMs: ping}
 }
 
 // SaveSettings сохраняет настройки и применяет их. Список программ и подписка
@@ -430,7 +385,8 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	n.Apps = cleanApps(n.Apps)
 	c.mu.Lock()
 	old := c.s
-	n.Selected = old.Selected
+	// источники и выбор меняются своими методами
+	n.Selected, n.Subscriptions, n.Manual, n.Excluded = old.Selected, old.Subscriptions, old.Manual, old.Excluded
 	c.s = n
 	if err := saveSettings(c.settingsPath(), n); err != nil {
 		c.mu.Unlock()
@@ -452,14 +408,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 			return false, err
 		}
 	}
-	if old.Subscription != n.Subscription || !slices.Equal(old.Links, n.Links) {
-		if on {
-			_, err = c.RefreshSubscription(ctx)
-		} else {
-			go c.refreshList()
-		}
-	}
-	return false, err
+	return false, nil
 }
 
 // Logs — последние n строк лога (не больше 2000).
@@ -492,11 +441,11 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		c.Disconnect()
 		return nil, nil
 	case "use":
-		var p struct{ Tag string }
+		var p struct{ ID string }
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
-		return nil, c.Use(p.Tag)
+		return nil, c.Use(p.ID)
 	case "split":
 		var p struct {
 			Mode xconf.SplitMode
@@ -509,7 +458,59 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 	case "ping":
 		return nil, c.Ping(ctx)
 	case "refresh":
-		return c.RefreshSubscription(ctx)
+		var p struct{ ID string }
+		if len(params) > 0 {
+			json.Unmarshal(params, &p)
+		}
+		return c.Refresh(ctx, p.ID)
+	case "addSubscription":
+		var p struct{ URL, Name string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		id, err := c.AddSubscription(ctx, p.URL, p.Name)
+		if id != "" && err != nil {
+			// подписка добавлена, но не скачалась: окно покажет ошибку в её строке
+			return map[string]string{"id": id, "error": err.Error()}, nil
+		}
+		return map[string]string{"id": id}, err
+	case "updateSubscription":
+		var p SubPatch
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.UpdateSubscription(p)
+	case "removeSubscription":
+		var p struct{ ID string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.RemoveSubscription(p.ID)
+	case "addLinks":
+		var p struct{ Text string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		n, err := c.AddLinks(p.Text)
+		return map[string]int{"added": n}, err
+	case "updateServer":
+		var p ServerPatch
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.UpdateServer(p)
+	case "removeServer":
+		var p struct{ ID string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.RemoveServer(p.ID)
+	case "serverLink":
+		var p struct{ ID string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return c.ServerLink(p.ID)
 	case "saveSettings":
 		var s Settings
 		if err := json.Unmarshal(params, &s); err != nil {

@@ -3,7 +3,9 @@
 package links
 
 import (
+	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -344,4 +346,12 @@ func or(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// ID — короткий стабильный идентификатор сервера (как в Android-версии):
+// не зависит от названия и порядка в подписке, поэтому выбор и исключения
+// переживают обновление подписки.
+func (p Profile) ID() string {
+	h := sha1.Sum([]byte(p.Key()))
+	return hex.EncodeToString(h[:8])
 }

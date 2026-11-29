@@ -85,7 +85,7 @@ func main() {
 				case "on":
 					tip, label = "Xray VPN: подключено", "Отключить"
 					for _, s := range st.Servers {
-						if s.Tag == st.Current {
+						if s.ID == st.Current {
 							tip += "\n" + s.Name
 						}
 					}

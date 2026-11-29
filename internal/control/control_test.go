@@ -1,0 +1,122 @@
+package control
+
+import (
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/mkred/xray-client-windows/internal/ipc"
+	"github.com/mkred/xray-client-windows/internal/xconf"
+)
+
+func freePort(t *testing.T) int {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// Полный цикл через ipc, как это делает окно.
+func TestControllerOverIPC(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "logs"), 0o755)
+	os.WriteFile(filepath.Join(dir, "logs", "app.log"), []byte("a\nb\nc\n"), 0o644)
+	s := Defaults()
+	s.Tun = false
+	s.ProxyPort = freePort(t)
+	s.Links = []string{
+		"ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:1#A",
+		"ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:2#B",
+	}
+	if err := saveSettings(filepath.Join(dir, "settings.json"), s); err != nil {
+		t.Fatal(err)
+	}
+
+	c := New(dir, "test", false)
+	defer c.Close()
+	addr := filepath.Join(dir, "x.sock")
+	l, err := ipc.Listen(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go ipc.Serve(l, c.Handle)
+
+	cl := ipc.NewClient(addr)
+	defer cl.Close()
+	ctx := context.Background()
+	var st Status
+	call := func(method string, params, out any) {
+		t.Helper()
+		if err := cl.Call(ctx, method, params, out); err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+	}
+
+	call("status", nil, &st)
+	if st.State != "off" {
+		t.Fatalf("state %q", st.State)
+	}
+	call("connect", nil, nil)
+	call("status", nil, &st)
+	if st.State != "on" || len(st.Servers) != 2 || st.Current != "srv-1" {
+		t.Fatalf("after connect: %+v", st)
+	}
+
+	call("use", map[string]string{"tag": "srv-2"}, nil)
+	call("split", map[string]any{"mode": "only", "apps": []string{"PuTTY.exe", " putty.exe "}}, nil)
+	call("status", nil, &st)
+	if st.Current != "srv-2" || st.Settings.Split != xconf.SplitOnly || len(st.Settings.Apps) != 1 || st.Settings.Apps[0] != "putty.exe" {
+		t.Fatalf("after use/split: current=%s split=%s apps=%v", st.Current, st.Settings.Split, st.Settings.Apps)
+	}
+
+	// Смена порта требует перезапуска ядра; выбранный сервер сохраняется
+	n := st.Settings
+	n.ProxyPort = freePort(t)
+	var r map[string]bool
+	call("saveSettings", n, &r)
+	call("status", nil, &st)
+	if !r["restarted"] || st.State != "on" || st.Current != "srv-2" || st.Settings.ProxyPort != n.ProxyPort {
+		t.Fatalf("after restart: %v %+v", r, st)
+	}
+
+	// Смена только списка программ — без перезапуска
+	n.Apps = []string{"chrome.exe"}
+	call("saveSettings", n, &r)
+	if r["restarted"] {
+		t.Fatal("split change restarted the core")
+	}
+
+	var lines []string
+	call("logs", map[string]int{"n": 2}, &lines)
+	if len(lines) != 2 || lines[1] != "c" {
+		t.Fatalf("logs %v", lines)
+	}
+
+	call("disconnect", nil, nil)
+	call("status", nil, &st)
+	if st.State != "off" || len(st.Servers) != 2 || st.Current != "off-2" {
+		t.Fatalf("after disconnect: %+v", st)
+	}
+
+	// Настройки пережили перезапуск службы
+	c2 := New(dir, "test", false)
+	if c2.s.Selected == "" || c2.s.Split != xconf.SplitOnly || c2.s.Apps[0] != "chrome.exe" {
+		t.Fatalf("persisted: %+v", c2.s)
+	}
+
+	if err := cl.Call(ctx, "nope", nil, nil); err == nil {
+		t.Fatal("unknown method accepted")
+	}
+	// TUN без прав администратора — понятная ошибка
+	n.Tun = true
+	c3 := New(t.TempDir(), "test", false)
+	c3.s = n
+	if err := c3.Connect(ctx); err == nil {
+		t.Fatal("tun without admin accepted")
+	}
+}

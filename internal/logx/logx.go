@@ -144,12 +144,20 @@ func Setup(path string, verbose bool, console io.Writer) (*Rotator, error) {
 	if console != nil {
 		w = io.MultiWriter(rot, console)
 	}
-	lvl := slog.LevelInfo
-	if verbose {
-		lvl = slog.LevelDebug
-	}
-	slog.SetDefault(slog.New(&handler{mu: &sync.Mutex{}, w: w, level: lvl}))
+	SetVerbose(verbose)
+	slog.SetDefault(slog.New(&handler{mu: &sync.Mutex{}, w: w, level: &level}))
 	return rot, nil
+}
+
+var level slog.LevelVar
+
+// SetVerbose включает подробный лог (каждое соединение ядра) без перезапуска.
+func SetVerbose(v bool) {
+	if v {
+		level.Set(slog.LevelDebug)
+	} else {
+		level.Set(slog.LevelInfo)
+	}
 }
 
 // CaptureXray направляет лог ядра в тот же файл с источником core.

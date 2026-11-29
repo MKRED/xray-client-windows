@@ -53,25 +53,27 @@ func installService() error {
 	return nil
 }
 
-// afterUpdate — окно запущено старым окном после обновления.
+// afterUpdate — окно перезапущено после обновления, но файл на диске той же
+// версии, что и старое окно: повторный перезапуск ничего не даст и зациклится.
+// Если версия сменилась, следующее обновление снова перезапустит окно.
 var afterUpdate bool
 
 // waitParent: при запуске с --wait-pid N ждёт выхода процесса N (старого окна),
 // иначе новый экземпляр отдал бы управление старому и закрылся.
 func waitParent() {
 	for i, a := range os.Args {
+		if a == "--from-version" && i+1 < len(os.Args) {
+			afterUpdate = os.Args[i+1] == version
+		}
 		if a == "--wait-pid" && i+1 < len(os.Args) {
-			afterUpdate = true
 			pid, err := strconv.Atoi(os.Args[i+1])
 			if err != nil {
-				return
+				continue
 			}
-			h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
-			if err != nil {
-				return
+			if h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid)); err == nil {
+				windows.WaitForSingleObject(h, 15_000)
+				windows.CloseHandle(h)
 			}
-			windows.WaitForSingleObject(h, 15_000)
-			windows.CloseHandle(h)
 		}
 	}
 }
@@ -84,7 +86,7 @@ func relaunch(hidden bool) error {
 		return err
 	}
 	exe = filepath.Join(filepath.Dir(exe), "xray-client.exe")
-	args := []string{"--wait-pid", strconv.Itoa(os.Getpid())}
+	args := []string{"--wait-pid", strconv.Itoa(os.Getpid()), "--from-version", version}
 	if hidden {
 		args = append(args, "--hidden")
 	}

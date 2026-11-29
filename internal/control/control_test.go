@@ -2,10 +2,13 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/mkred/xray-client-windows/internal/ipc"
 	"github.com/mkred/xray-client-windows/internal/xconf"
@@ -38,7 +41,11 @@ func TestControllerOverIPC(t *testing.T) {
 
 	c := New(dir, "test", false)
 	defer c.Close()
+	// На Windows — настоящий именованный канал, в остальных системах — unix-сокет
 	addr := filepath.Join(dir, "x.sock")
+	if runtime.GOOS == "windows" {
+		addr = fmt.Sprintf(`\\.\pipe\xray-client-test-%d`, time.Now().UnixNano())
+	}
 	l, err := ipc.Listen(addr)
 	if err != nil {
 		t.Fatal(err)

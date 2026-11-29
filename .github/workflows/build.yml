@@ -1,0 +1,74 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Официальная сборка Wintun (WireGuard LLC), нужна встроенному TUN Xray на Windows
+  WINTUN_URL: https://www.wintun.net/builds/wintun-0.14.1.zip
+  WINTUN_SHA256: 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test on Windows
+        run: go test -count=1 ./...
+      - name: Build
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"; else VERSION="0.0.0-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p dist/xray-proto
+          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/xray-proto/xray-proto.exe ./cmd/xray-proto
+      - name: Wintun
+        shell: bash
+        run: |
+          curl -fsSL -o wintun.zip "$WINTUN_URL"
+          got=$(sha256sum wintun.zip | cut -d' ' -f1)
+          echo "wintun sha256: $got"
+          [ "$got" = "$WINTUN_SHA256" ] || { echo "::error::wintun.zip sha256 mismatch"; exit 1; }
+          unzip -q wintun.zip
+          cp wintun/bin/amd64/wintun.dll dist/xray-proto/
+      - name: Package
+        shell: bash
+        run: |
+          cp docs/proto.example.json dist/xray-proto/proto.json
+          cp docs/PROTOTYPE.md dist/xray-proto/README.md
+          cd dist
+          7z a -tzip "xray-proto-$VERSION-windows-amd64.zip" xray-proto > /dev/null
+          sha256sum *.zip > checksums.txt
+          cat checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xray-proto-windows-amd64
+          path: dist/xray-proto/
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/checksums.txt --title "$GITHUB_REF_NAME" --prerelease --generate-notes

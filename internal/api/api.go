@@ -81,12 +81,15 @@ type Status struct {
 
 // Update — состояние обновления программы.
 type Update struct {
-	State     string    `json:"state"`           // idle, checking, available, installing, error
-	Stage     string    `json:"stage,omitempty"` // при installing: download, verify, install, restart
+	// idle, checking, downloading, ready (скачано и проверено, ждёт решения),
+	// installing, error
+	State     string    `json:"state"`
+	Stage     string    `json:"stage,omitempty"` // downloading: download, verify; installing: install, restart
 	Progress  int       `json:"progress"`        // 0–100, скачивание
 	Version   string    `json:"version,omitempty"`
 	Notes     string    `json:"notes,omitempty"`
 	Page      string    `json:"page,omitempty"`
+	Dismissed bool      `json:"dismissed,omitempty"` // человек нажал «Отменить» для этой версии
 	Error     string    `json:"error,omitempty"`
 	CheckedAt time.Time `json:"checkedAt"`
 }

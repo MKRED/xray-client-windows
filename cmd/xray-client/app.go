@@ -64,6 +64,10 @@ func (a *App) Autostart() bool { return autostart() }
 // SetAutostart включает или выключает запуск при входе.
 func (a *App) SetAutostart(on bool) error { return setAutostart(on) }
 
+// WindowVisible: видно ли окно. Спрятанное в трей окно перезапускается после
+// обновления сразу, видимое сначала предупреждает.
+func (a *App) WindowVisible() bool { return a.win != nil && a.win.IsVisible() }
+
 // RestartWindow перезапускает окно из новой версии файла после обновления службы.
 // Срабатывает один раз за жизнь процесса, чтобы не зациклиться.
 func (a *App) RestartWindow() error {

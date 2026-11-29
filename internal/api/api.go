@@ -3,6 +3,10 @@
 package api
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/mkred/xray-client-windows/internal/xconf"
@@ -10,8 +14,12 @@ import (
 
 // Settings — настройки службы, хранятся в settings.json.
 type Settings struct {
-	Subscription   string          `json:"subscription"`
-	Links          []string        `json:"links"`
+	// Источники серверов. Окно меняет их отдельными методами (addSubscription и т.д.),
+	// saveSettings их не трогает.
+	Subscriptions []Subscription `json:"subscriptions"`
+	Manual        []ManualServer `json:"manual"`
+	Excluded      []string       `json:"excluded"` // id серверов, выключенных вручную
+
 	SubUpdateHours int             `json:"subUpdateHours"` // 0 — не обновлять автоматически
 	Tun            bool            `json:"tun"`
 	ProxyPort      int             `json:"proxyPort"`
@@ -20,21 +28,94 @@ type Settings struct {
 	BlockQuic      bool            `json:"blockQuic"`
 	Verbose        bool            `json:"verbose"`
 	AutoConnect    bool            `json:"autoConnect"` // подключаться при старте службы
-	Selected       string          `json:"selected"`    // ключ выбранного сервера (links.Profile.Key)
+	Selected       string          `json:"selected"`    // id выбранного сервера
+
+	// До 0.2.3: одна подписка и список ссылок. Переносятся в Subscriptions и Manual.
+	LegacySubscription string   `json:"subscription,omitempty"`
+	LegacyLinks        []string `json:"links,omitempty"`
+	LegacyMigrated     bool     `json:"-"` // Normalize перенёс старые поля, файл надо пересохранить
+}
+
+// Subscription — подписка, как в Android-версии.
+type Subscription struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	URL     string   `json:"url"`
+	Enabled bool     `json:"enabled"` // выключенная обновляется, но её серверы не используются
+	Exclude []string `json:"exclude"` // серверы с любым из этих слов в названии не используются
+
+	UpdatedAt time.Time `json:"updatedAt"`
+	Info      *SubInfo  `json:"info,omitempty"`
+	Error     string    `json:"error,omitempty"` // последнее обновление не удалось
+}
+
+// SubInfo — заголовок subscription-userinfo: трафик и срок.
+type SubInfo struct {
+	Upload   int64 `json:"upload"`
+	Download int64 `json:"download"`
+	Total    int64 `json:"total"`
+	Expire   int64 `json:"expire"` // unix-время, 0 — не указано
+}
+
+// ManualServer — сервер, добавленный по ссылке.
+type ManualServer struct {
+	Link string `json:"link"`
+	Name string `json:"name,omitempty"` // своё название
 }
 
 // Defaults — настройки первого запуска.
 func Defaults() Settings {
-	return Settings{SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true, Apps: []string{}, Links: []string{}}
+	return Settings{SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
+		Apps: []string{}, Subscriptions: []Subscription{}, Manual: []ManualServer{}, Excluded: []string{}}
 }
 
-// Normalize исправляет недопустимые значения.
+// NewID — короткий случайный id подписки.
+func NewID() string {
+	b := make([]byte, 4)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// HostName — название подписки по умолчанию: хост из ссылки.
+func HostName(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return "Подписка"
+}
+
+// Normalize исправляет недопустимые значения и переносит настройки старых версий.
 func (s *Settings) Normalize() {
+	if s.LegacySubscription != "" || len(s.LegacyLinks) > 0 {
+		s.LegacyMigrated = true
+	}
+	if s.LegacySubscription != "" {
+		s.Subscriptions = append(s.Subscriptions, Subscription{ID: NewID(), Name: HostName(s.LegacySubscription),
+			URL: s.LegacySubscription, Enabled: true})
+		s.LegacySubscription = ""
+	}
+	for _, l := range s.LegacyLinks {
+		if l = strings.TrimSpace(l); l != "" {
+			s.Manual = append(s.Manual, ManualServer{Link: l})
+		}
+	}
+	s.LegacyLinks = nil
 	if s.Apps == nil {
 		s.Apps = []string{}
 	}
-	if s.Links == nil {
-		s.Links = []string{}
+	if s.Subscriptions == nil {
+		s.Subscriptions = []Subscription{}
+	}
+	for i := range s.Subscriptions {
+		if s.Subscriptions[i].Exclude == nil {
+			s.Subscriptions[i].Exclude = []string{}
+		}
+	}
+	if s.Manual == nil {
+		s.Manual = []ManualServer{}
+	}
+	if s.Excluded == nil {
+		s.Excluded = []string{}
 	}
 	switch s.Split {
 	case xconf.SplitAll, xconf.SplitOnly, xconf.SplitExcept:
@@ -49,14 +130,24 @@ func (s *Settings) Normalize() {
 	}
 }
 
-// Server — сервер для окна.
+// Server — сервер для окна. Список содержит все серверы всех источников,
+// в том числе выключенные (Off не пустой).
 type Server struct {
-	Tag      string `json:"tag"`
+	ID       string `json:"id"`
+	Source   string `json:"source"`        // id подписки, "" — добавлен по ссылке
+	Off      string `json:"off,omitempty"` // почему не используется: sub, word:<слово>, manual
 	Name     string `json:"name"`
 	Protocol string `json:"protocol"`
 	Network  string `json:"network"`
 	Security string `json:"security"`
 	Address  string `json:"address"`
+	Port     int    `json:"port"`
+	SNI      string `json:"sni,omitempty"`
+	Finger   string `json:"fingerprint,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Flow     string `json:"flow,omitempty"`
+	Method   string `json:"method,omitempty"`
+	Secret   string `json:"secret"` // замаскирован
 	PingMs   int    `json:"pingMs"` // 0 — не проверялся, -1 — недоступен
 	Up       int64  `json:"up"`
 	Down     int64  `json:"down"`
@@ -64,19 +155,17 @@ type Server struct {
 
 // Status — состояние для главного экрана.
 type Status struct {
-	Version   string    `json:"version"`
-	State     string    `json:"state"` // off, connecting, on, error
-	Error     string    `json:"error,omitempty"`
-	UptimeSec int64     `json:"uptimeSec"`
-	Current   string    `json:"current"`
-	Servers   []Server  `json:"servers"`
-	Up        int64     `json:"up"`
-	Down      int64     `json:"down"`
-	SubAt     time.Time `json:"subAt"`
-	SubError  string    `json:"subError,omitempty"`
-	Settings  Settings  `json:"settings"`
-	Elevated  bool      `json:"elevated"`
-	Update    Update    `json:"update"`
+	Version   string   `json:"version"`
+	State     string   `json:"state"` // off, connecting, on, error
+	Error     string   `json:"error,omitempty"`
+	UptimeSec int64    `json:"uptimeSec"`
+	Current   string   `json:"current"` // id сервера
+	Servers   []Server `json:"servers"`
+	Up        int64    `json:"up"`
+	Down      int64    `json:"down"`
+	Settings  Settings `json:"settings"`
+	Elevated  bool     `json:"elevated"`
+	Update    Update   `json:"update"`
 }
 
 // Update — состояние обновления программы.

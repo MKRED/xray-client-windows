@@ -22,6 +22,10 @@ const (
 	userLevel    = 8
 )
 
+// TunName — имя сетевого адаптера Wintun. Идентификатор адаптера выводится из имени,
+// поэтому новое имя не пересекается с адаптером xray0 прототипа 0.0.
+const TunName = "XrayVPN"
+
 // SplitMode — какие программы идут через VPN.
 type SplitMode string
 
@@ -60,7 +64,7 @@ func Full(o Options, servers map[string]links.Profile) M {
 			"tag":      TunTag,
 			"protocol": "tun",
 			"settings": M{
-				"name":      "xray0",
+				"name":      TunName,
 				"mtu":       MTU,
 				"userLevel": userLevel,
 				"gateway":   []string{"172.19.0.1/30"},

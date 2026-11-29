@@ -5,11 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Xray VPN</title>
 <style>
+/* Флаги стран: Windows рисует их буквами (NL), поэтому шрифт Twemoji Country Flags
+   (CC-BY 4.0, см. TwemojiCountryFlags-LICENSE.md) только для символов флагов */
+@font-face{font-family:"Twemoji Country Flags";unicode-range:U+1F1E6-1F1FF,U+1F3F4,U+E0062-E007F;src:url(TwemojiCountryFlags.woff2) format("woff2");font-display:swap}
 /* Тёмная палитра Android-приложения */
 :root{color-scheme:dark;--bg:#0F1115;--s:#181B21;--s2:#12151A;--b:#262A33;--chip:#232833;--t:#E7E9EE;--m:#9AA1AD;--a:#3DDC84;--at:#7EE2A8;--abg:#1C2A22;--w:#F5B971;--wbg:#2E261A;--e:#FF8A80;--ebg:#2E1C1C;--bl:#6EA8FE}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--t);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
 .app{display:grid;grid-template-columns:92px minmax(0,1fr);height:100%}
 .rail{background:var(--s2);border-right:1px solid var(--b);display:flex;flex-direction:column;justify-content:center;gap:6px;padding:8px}
 .rail button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;color:var(--m);font-size:12px;border-radius:12px}
@@ -153,7 +156,12 @@ const proto = s => [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'S
 const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-checked="${!!v}" aria-label="${esc(label)}"></button>`;
 
 async function refresh(){
-  try { S.st = await call('status'); } catch {}
+  try {
+    const st = await call('status');
+    // Go отдаёт пустые списки как null
+    st.servers ||= []; st.settings ||= {}; st.settings.apps ||= []; st.settings.links ||= [];
+    S.st = st;
+  } catch {}
   render();
 }
 async function saveSettings(patch, msg){
@@ -187,7 +195,7 @@ home(){
   ${s?.tun && !st.elevated ? `<div class="card warn row">${ic('alert')}<div class="grow mt">Служба запущена без прав администратора, TUN не заработает. Переустановите службу.</div></div>` : ''}
   <div class="center">
     <div><div class="st">${title}</div><div class="sub">${subline}</div></div>
-    <button class="pw" data-act="power" ${S.noService||!st||state==='connecting'?'disabled':''} aria-label="${state==='on'?'Отключить':'Подключить'}"><div>${ic('power')}${state==='on'?'Отключить':'Подключить'}</div></button>
+    <button class="pw" data-act="power" ${S.noService||!st||state==='connecting'||S.busy?'disabled':''} aria-label="${state==='on'?'Отключить':'Подключить'}"><div>${ic('power')}${state==='on'?'Отключить':'Подключить'}</div></button>
     ${s ? `<div class="chips"><span class="chip" data-tab="settings"><span class="dot"></span>${splitNames[s.split]}${s.split!=='all'?': '+s.apps.length:''}</span>
     <span class="chip" data-tab="settings">${s.tun?'TUN':'Без TUN'} · прокси 127.0.0.1:${s.proxyPort}</span></div>` : ''}
   </div>
@@ -279,7 +287,11 @@ function render(){
 async function busy(name, fn){ S.busy=name; render(); try { await fn(); } catch {} S.busy=''; await refresh(); }
 
 const actions = {
-  async power(){ await busy('power', ()=> call(S.st.state==='on'?'disconnect':'connect')); },
+  async power(){
+    const on = S.st.state==='on';
+    if (!on) S.st = {...S.st, state:'connecting', error:''};
+    await busy('power', ()=> call(on?'disconnect':'connect'));
+  },
   async ping(){ await busy('ping', ()=> call('ping')); },
   async refreshSub(){ await busy('refreshSub', async ()=>{ const d = await call('refresh'); toast(S.st?.state==='on' ? `Подписка обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
   async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба установлена'); } catch(e){ toast(String(e?.message??e)); } }); },
@@ -312,7 +324,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => { if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
 
 async function onTab(){
-  if (S.tab==='settings'){ try { S.procs = await backend.processes(); S.autostart = await backend.autostart(); } catch {} render(); }
+  if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }
   if (S.tab==='logs') pollLogs();
 }
 async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; } catch {} render(); }

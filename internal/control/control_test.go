@@ -2,11 +2,13 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,5 +127,19 @@ func TestControllerOverIPC(t *testing.T) {
 	c3.s = n
 	if err := c3.Connect(ctx); err == nil {
 		t.Fatal("tun without admin accepted")
+	}
+}
+
+// Пустые списки уходят в окно как [], а не null: на null страница настроек падала.
+func TestEmptyListsAreArrays(t *testing.T) {
+	c := New(t.TempDir(), "test", false)
+	raw, err := json.Marshal(c.Status())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`"apps":null`, `"links":null`} {
+		if strings.Contains(string(raw), bad) {
+			t.Fatalf("status has %s: %s", bad, raw)
+		}
 	}
 }

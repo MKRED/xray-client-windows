@@ -167,6 +167,10 @@ func (c *Controller) Connect(ctx context.Context) error {
 	start := time.Now()
 	e, err := engine.Start(o, profiles)
 	if err != nil {
+		if s.Tun && strings.Contains(err.Error(), "failed to start proxy") {
+			slog.Error("TUN не создан", "err", err)
+			return c.failLocked(errors.New("Windows не смог создать сетевой адаптер TUN. Перезагрузите компьютер; если не поможет, выключите TUN в настройках и пришлите лог"))
+		}
 		return c.failLocked(err)
 	}
 	logx.CaptureXray()

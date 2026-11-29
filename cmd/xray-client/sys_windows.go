@@ -61,14 +61,14 @@ func openLogs() error {
 func processes() []string {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return nil
+		return []string{}
 	}
 	defer windows.CloseHandle(snap)
 	skip := map[string]bool{"system": true, "[system process]": true, "svchost.exe": true, "csrss.exe": true,
 		"smss.exe": true, "wininit.exe": true, "winlogon.exe": true, "services.exe": true, "lsass.exe": true,
 		"registry": true, "memory compression": true, "fontdrvhost.exe": true, "dwm.exe": true,
 		"conhost.exe": true, "runtimebroker.exe": true, "xray-svc.exe": true, "xray-client.exe": true}
-	var out []string
+	out := []string{}
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {

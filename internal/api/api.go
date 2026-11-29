@@ -25,11 +25,17 @@ type Settings struct {
 
 // Defaults — настройки первого запуска.
 func Defaults() Settings {
-	return Settings{SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true}
+	return Settings{SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true, Apps: []string{}, Links: []string{}}
 }
 
 // Normalize исправляет недопустимые значения.
 func (s *Settings) Normalize() {
+	if s.Apps == nil {
+		s.Apps = []string{}
+	}
+	if s.Links == nil {
+		s.Links = []string{}
+	}
 	switch s.Split {
 	case xconf.SplitAll, xconf.SplitOnly, xconf.SplitExcept:
 	default:

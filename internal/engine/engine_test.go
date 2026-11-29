@@ -10,13 +10,18 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"context"
 
+	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/core"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/xconf"
@@ -202,4 +207,106 @@ func socksDial(t *testing.T, proxyPort int, target string) net.Conn {
 	}
 	c.SetDeadline(time.Time{})
 	return c
+}
+
+// Обход российских сайтов включается и выключается на ходу: открытое соединение живёт,
+// новые к «российскому» адресу идут напрямую, мимо сервера.
+func TestBypassRuOnTheFly(t *testing.T) {
+	dir := t.TempDir()
+	writeGeo(t, dir, "127.0.0.0/8")
+	t.Setenv("XRAY_LOCATION_ASSET", dir)
+
+	echo := startEcho(t)
+	portA, proxyPort := freePort(t), freePort(t)
+	srv := startSSServers(t, portA)
+	defer srv.Close()
+	a, _ := links.Parse(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#A", portA))
+	e, err := Start(xconf.Options{ProxyPort: proxyPort, Split: xconf.SplitAll}, []links.Profile{a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+
+	viaServer := func(msg string) bool {
+		up, down := e.Traffic("srv-1")
+		c := socksDial(t, proxyPort, echo)
+		defer c.Close()
+		roundTrip(t, c, bufio.NewReader(c), msg)
+		u2, d2 := e.Traffic("srv-1")
+		return u2+d2 > up+down
+	}
+	if !viaServer("before") {
+		t.Fatal("без обхода соединение должно идти через сервер")
+	}
+	old := socksDial(t, proxyPort, echo)
+	defer old.Close()
+	oldRd := bufio.NewReader(old)
+	roundTrip(t, old, oldRd, "old")
+
+	if err := e.SetBypassRu(true); err != nil {
+		t.Fatal(err)
+	}
+	roundTrip(t, old, oldRd, "old after bypass on")
+	if viaServer("bypass") {
+		t.Fatal("с обходом соединение к российскому IP должно идти напрямую")
+	}
+	if n := len(e.Rules()); n != 1+4+4 { // lan + локальный прокси (4) + TUN (4)
+		t.Fatalf("rules: %v", e.Rules())
+	}
+	// Базы обновились: адрес больше не российский
+	writeGeo(t, dir, "10.99.0.0/16")
+	if err := e.ReloadGeo(); err != nil {
+		t.Fatal(err)
+	}
+	if !viaServer("after reload") {
+		t.Fatal("после перечитывания баз адрес уже не российский")
+	}
+	writeGeo(t, dir, "127.0.0.0/8")
+	e.ReloadGeo()
+	if err := e.SetBypassRu(false); err != nil {
+		t.Fatal(err)
+	}
+	if !viaServer("bypass off") {
+		t.Fatal("без обхода снова через сервер")
+	}
+	roundTrip(t, old, oldRd, "old at end")
+	for _, tag := range e.Rules() {
+		if strings.HasPrefix(tag, "route0-") || strings.HasPrefix(tag, "route1-") {
+			t.Fatalf("старые правила не сняты: %v", e.Rules())
+		}
+	}
+}
+
+// Настоящие базы из релиза rules собираются с нашими категориями.
+// XRAY_TEST_GEO — папка со скачанными ru-geoip.dat и ru-geosite.dat.
+func TestRealGeoFiles(t *testing.T) {
+	dir := os.Getenv("XRAY_TEST_GEO")
+	if dir == "" {
+		t.Skip("XRAY_TEST_GEO не задан")
+	}
+	t.Setenv("XRAY_LOCATION_ASSET", dir)
+	e, err := Start(xconf.Options{ProxyPort: freePort(t), Split: xconf.SplitAll, BypassRu: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+}
+
+func writeGeo(t *testing.T, dir, cidr string) {
+	t.Helper()
+	_, n, _ := net.ParseCIDR(cidr)
+	ones, _ := n.Mask.Size()
+	ip, _ := proto.Marshal(&geodata.GeoIPList{Entry: []*geodata.GeoIP{{Code: "RU",
+		Cidr: []*geodata.CIDR{{Ip: n.IP.To4(), Prefix: uint32(ones)}}}}})
+	var sites []*geodata.GeoSite
+	for _, c := range []string{"RU-BLOCKED", "CATEGORY-RU", "TLD-RU", "RU-AVAILABLE-ONLY-INSIDE"} {
+		sites = append(sites, &geodata.GeoSite{Code: c, Domain: []*geodata.Domain{{Type: geodata.Domain_Domain, Value: strings.ToLower(c) + ".example"}}})
+	}
+	site, _ := proto.Marshal(&geodata.GeoSiteList{Entry: sites})
+	if err := os.WriteFile(filepath.Join(dir, xconf.GeoIPFile), ip, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, xconf.GeoSiteFile), site, 0o644); err != nil {
+		t.Fatal(err)
+	}
 }

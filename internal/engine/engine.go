@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
@@ -39,6 +41,8 @@ type Engine struct {
 	servers map[string]links.Profile // тег → профиль
 	nextID  int
 	started time.Time
+	routes  []string // теги правил RouteRules в ядре
+	gen     int      // поколение этих правил
 }
 
 // Start запускает ядро со всеми серверами. Первый сервер становится текущим.
@@ -68,6 +72,7 @@ func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
 	e.router = inst.GetFeature(routing.RouterType()).(routing.Router)
 	e.ohm = inst.GetFeature(outbound.ManagerType()).(outbound.Manager)
 	e.started = time.Now()
+	_, e.routes = xconf.TaggedRouteRules(o, 0)
 	if tags := e.Tags(); len(tags) > 0 {
 		if err := e.Use(tags[0]); err != nil {
 			e.Close()
@@ -132,8 +137,30 @@ func (e *Engine) Use(tag string) error {
 func (e *Engine) SetSplit(mode xconf.SplitMode, apps []string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	rules := xconf.AppRules(mode, apps)
-	var built *serial.TypedMessage
+	o := e.opts
+	o.Split, o.Apps = mode, apps
+	return e.setRoutesLocked(o)
+}
+
+// SetBypassRu включает и выключает обход российских сайтов на ходу.
+func (e *Engine) SetBypassRu(on bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	o := e.opts
+	o.BypassRu = on
+	return e.setRoutesLocked(o)
+}
+
+// ReloadGeo перечитывает базы geoip/geosite в уже действующих правилах после их обновления.
+func (e *Engine) ReloadGeo() error {
+	return errors.Join(geodata.IPReg.Reload(), geodata.DomainReg.Reload())
+}
+
+// setRoutesLocked заменяет правила RouteRules. Новые добавляются в конец раньше, чем
+// снимаются старые, поэтому ни одно новое соединение не проскочит мимо правил. Решение о
+// маршруте принимается при открытии соединения, уже открытые это не затрагивает.
+func (e *Engine) setRoutesLocked(o xconf.Options) error {
+	rules, tags := xconf.TaggedRouteRules(o, e.gen+1)
 	if len(rules) > 0 {
 		raw, _ := json.Marshal(xconf.M{"rules": rules})
 		rc := new(conf.RouterConfig)
@@ -144,20 +171,25 @@ func (e *Engine) SetSplit(mode xconf.SplitMode, apps []string) error {
 		if err != nil {
 			return fmt.Errorf("правила: %w", err)
 		}
-		built = serial.ToTypedMessage(c)
-	}
-	// Снять старые и сразу добавить новые. Решение о маршруте принимается при открытии
-	// соединения, поэтому уже открытые соединения это не затрагивает.
-	for _, t := range xconf.AppRuleTags {
-		_ = e.router.RemoveRule(t)
-	}
-	if built != nil {
-		if err := e.router.AddRule(built, true); err != nil {
+		if err := e.router.AddRule(serial.ToTypedMessage(c), true); err != nil {
 			return err
 		}
 	}
-	e.opts.Split, e.opts.Apps = mode, apps
+	for _, t := range e.routes {
+		_ = e.router.RemoveRule(t)
+	}
+	e.gen++
+	e.routes, e.opts = tags, o
 	return nil
+}
+
+// Rules — теги правил маршрутизации по порядку (для тестов).
+func (e *Engine) Rules() []string {
+	var out []string
+	for _, r := range e.router.ListRule() {
+		out = append(out, r.GetRuleTag())
+	}
+	return out
 }
 
 func (e *Engine) Split() (xconf.SplitMode, []string) {

@@ -202,6 +202,8 @@ function ago(iso){
   const m = Math.round((Date.now()-new Date(iso))/60000);
   return m<1?'только что':m<60?m+' мин назад':Math.round(m/60)+' ч назад';
 }
+const modeNames = {fastest:'Быстрый', manual:'Вручную'};
+function switchLine(w){ return w ? `${hm(w.at)}: ${esc(w.from)} → ${esc(w.to)}, ${esc(w.reason)}` : ''; }
 function size(b){ if(b<1024) return b+' Б'; const u=['КБ','МБ','ГБ','ТБ']; let i=-1; do{b/=1024;i++}while(b>=1024&&i<3); return b.toFixed(b<10?1:0)+' '+u[i]; }
 const proto = s => [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks'})[s.protocol]||s.protocol, s.security==='reality'?'Reality':s.security==='tls'?'TLS':'', s.network].filter(Boolean).join(' · ');
 const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-checked="${!!v}" aria-label="${esc(label)}"></button>`;
@@ -236,6 +238,7 @@ const plural = (n, one, few, many, withN) => { const w = n%10===1&&n%100!==11?on
 const letter = n => (String(n).match(/[\p{L}\p{N}]/u)||['?'])[0].toUpperCase();
 const mono = (name, on, dot, big) => `<span class="mono ${on?'':'off'} ${big?'big':''}">${esc(letter(name))}${dot?'<i></i>':''}</span>`;
 const badge = p => `<span class="mono pr">${esc(({vless:'VL',vmess:'VM',trojan:'TR',shadowsocks:'SS'})[p.protocol]||'?')}</span>`;
+const isSet = iso => !!iso && !iso.startsWith('0001');
 const hm = iso => new Date(iso).toLocaleString('ru-RU', new Date(iso).toDateString()===new Date().toDateString() ? {hour:'2-digit',minute:'2-digit'} : {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const loaded = iso => iso && !iso.startsWith('0001');
 const updated = iso => loaded(iso) ? 'обновлена '+hm(iso) : 'не загружена';
@@ -374,16 +377,22 @@ home(){
     ${s ? `<div class="chips"><span class="chip" data-tab="settings"><span class="dot"></span>${splitNames[s.split]}${s.split!=='all'?': '+s.apps.length:''}</span>
     <span class="chip" data-tab="settings">${s.tun?'TUN':'Без TUN'} · прокси 127.0.0.1:${s.proxyPort}</span></div>` : ''}
   </div>
-  ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${esc(proto(cur))}</div></div><span class="ping ${pc(cur.pingMs)}" style="font-size:18px">${pt(cur.pingMs)}</span>${ic('chevron')}</div>`
+  ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${modeNames[s.mode]||''} · ${esc(proto(cur))}</div>${state==='on' && s.mode!=='manual' && st.switch ? `<div class="mt dim">Переключено в ${switchLine(st.switch)}</div>` : ''}</div><span class="ping ${pc(cur.pingMs)}" style="font-size:18px">${pt(cur.pingMs)}</span>${ic('chevron')}</div>`
    : noServers && !S.noService ? `<div class="card row" style="cursor:pointer" data-tab="sources"><div class="grow"><div class="n2">Нет серверов</div><div class="mt">Добавьте подписку или ссылку на сервер</div></div>${ic('chevron')}</div>` : ''}
   </div>`;
 },
 servers(){
   const st = S.st, on = st?.state==='on';
   const list = (st?.servers || []).filter(x=>!x.off);
-  return `<div class="scr"><div class="hd"><h1>Серверы</h1><button class="btn o" data-act="ping" ${!on||S.busy?'disabled':''}>${S.busy==='ping'?'Проверяю…':'Проверить пинг'}</button></div>
-  <div class="mt">${on ? 'Смена сервера не трогает TUN: открытые соединения, в том числе PuTTY, продолжают работать.' : 'Пинг проверяется через ядро, поэтому сначала подключитесь. Выбор сервера запомнится.'}</div>
-  ${list.length ? `<div class="card list">${list.map(s=>`<div class="it pick ${s.id===st.current?'sel':''}" data-srv="${esc(s.id)}"><span class="rad"></span><div class="grow"><div class="nm">${esc(s.name)}</div><div class="mt">${esc(proto(s))}${on && (s.up||s.down) ? ` · ↑ ${size(s.up)} ↓ ${size(s.down)}` : ''}</div></div><span class="ping ${pc(s.pingMs)}">${pt(s.pingMs)}</span></div>`).join('')}</div>`
+  const mode = st?.settings?.mode || 'fastest', manual = mode==='manual', checking = st?.checking || S.busy==='ping';
+  const hint = manual ? 'Нажмите на сервер, чтобы выбрать.'
+    : `Выбирается самый быстрый. Текущий проверяется каждые ${st.settings.checkSec||30} с, все серверы раз в 3 минуты. Переключение, только если другой быстрее на 30% и больше чем на 50 мс, или текущий не отвечает.`;
+  return `<div class="scr"><div class="hd"><h1>Серверы</h1><button class="btn o" data-act="ping" ${!on||checking?'disabled':''}>${checking?'Проверяю…':'Проверить пинг'}</button></div>
+  <div class="seg" style="max-width:320px">${Object.entries(modeNames).map(([k,t])=>`<button data-mode="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')}</div>
+  <div class="mt">${hint}</div>
+  ${on && !manual && st.switch ? `<div class="card row">${ic('refresh')}<div class="grow"><div class="n2">Последнее переключение</div><div class="mt">${switchLine(st.switch)}</div></div></div>` : ''}
+  <div class="mt dim">${on ? 'Смена сервера не трогает TUN: открытые соединения, в том числе PuTTY, продолжают работать.' : 'Пинг проверяется через ядро, поэтому сначала подключитесь.'}</div>
+  ${list.length ? `<div class="card list">${list.map(s=>`<div class="it ${manual?'pick':''} ${s.id===st.current?'sel':''}" ${manual?`data-srv="${esc(s.id)}"`:''}>${manual?'<span class="rad"></span>':''}<div class="grow"><div class="nm">${esc(s.name)}</div><div class="mt">${esc(proto(s))}${on && (s.up||s.down) ? ` · ↑ ${size(s.up)} ↓ ${size(s.down)}` : ''}</div></div><span class="ping ${pc(s.pingMs)}">${pt(s.pingMs)}</span></div>`).join('')}</div>`
    : `<div class="card empty">Рабочих серверов нет. Добавьте подписку или включите серверы на вкладке «Источники».</div>`}
   </div>`;
 },
@@ -445,6 +454,7 @@ settings(){
   <div class="card list">
    <div class="it"><div class="grow"><div class="n2">TUN</div><div class="mt">Нужен для выбора программ. Без него работает только локальный прокси</div></div>${sw('tun',s.tun,'TUN')}</div>
    <div class="it"><div class="grow"><div class="n2">Локальный прокси</div><div class="mt">socks и http на 127.0.0.1, без пароля</div></div><input class="f" id="port" value="${s.proxyPort}" inputmode="numeric" style="flex:none;width:84px;text-align:center" aria-label="Порт"></div>
+   <div class="it"><div class="grow"><div class="n2">Российские сайты напрямую</div><div class="mt">Сайты в .ru и .рф, российские сервисы и адреса идут мимо VPN, заблокированные в РФ всё равно через VPN. ${geoLine(st)}</div></div>${st.geo?.busy?'<span class="spin"></span>':sw('bypassRu',s.bypassRu,'Российские сайты напрямую')}</div>
    <div class="it"><div class="grow"><div class="n2">Блокировать QUIC</div><div class="mt">Браузеры переходят на TCP, так стабильнее через VPN</div></div>${sw('blockQuic',s.blockQuic,'QUIC')}</div>
    <div class="it"><div class="grow"><div class="n2">Подключаться при запуске</div><div class="mt">Служба подключится сама после включения компьютера</div></div>${sw('autoConnect',s.autoConnect,'Автоподключение')}</div>
   </div>
@@ -463,6 +473,13 @@ settings(){
   </div>`;
 }};
 
+function geoLine(st){
+  const g = st.geo || {}, at = st.settings.geoUpdatedAt;
+  if (g.busy) return 'Скачиваю базы…';
+  if (g.error) return `<span class="r">Базы не скачались: ${esc(g.error)}</span>`;
+  if (isSet(at)) return 'Базы обновлены ' + ago(at) + ', обновляются раз в 3 дня.';
+  return 'Базы скачаются при включении.';
+}
 function updLine(u){
   if (u.state==='error') return (u.version ? 'Не удалось скачать v' + esc(u.version) + ': ' : 'Не удалось проверить: ') + esc(u.error);
   if (u.state==='ready') return 'Скачана версия ' + esc(u.version) + ', установится по кнопке';
@@ -511,7 +528,7 @@ const actions = {
   copySub(){ copy(curSub().url, 'Ссылка на подписку скопирована'); },
   addWord(){ const b = curSub(); dialog({title:'Исключать серверы, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Россия или осталось. Регистр не важен.'}]}, ([w]) => w.trim() && call('updateSubscription', {id:b.id, exclude:[...b.exclude, w.trim()]})); },
   delSub(){ const b = curSub(); dialog({title:`Удалить подписку «${b.name}»?`, text:'Её серверы пропадут из списка. Это нельзя отменить.', ok:'Удалить', danger:true}, async () => { await call('removeSubscription', {id:b.id}); S.src = null; toast('Подписка удалена'); }); },
-  async useSrv(){ try { await call('use', {id:S.src.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); } catch {} refresh(); },
+  async useSrv(){ const auto = S.st.settings.mode!=='manual'; try { await call('use', {id:S.src.srv}); toast((S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран') + (auto?'. Режим: вручную':'')); } catch {} refresh(); },
   renameSrv(){ const p = curSrv(); dialog({title:'Название сервера', fields:[{ph:'Название', v:p.name}]}, ([n]) => n.trim() && call('updateServer', {id:p.id, name:n})); },
   async copySrv(){ try { copy(await call('serverLink', {id:S.src.srv}), 'Ссылка на сервер скопирована'); } catch {} },
   delSrv(){ const p = curSrv(); dialog({title:`Удалить сервер «${p.name}»?`, text:'Его можно будет добавить снова по ссылке.', ok:'Удалить', danger:true}, async () => { await call('removeServer', {id:p.id}); S.src = null; toast('Сервер удалён'); }); },
@@ -535,7 +552,7 @@ const actions = {
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -549,10 +566,13 @@ document.addEventListener('click', async e => {
   if (d.act) return actions[d.act]?.();
   if (d.lvl){ S.lvl = d.lvl; render(); return; }
   if (d.srv){ if (d.srv===S.st.current) return; try { await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); } catch {} return refresh(); }
+  if (d.mode){ if (d.mode===S.st.settings.mode) return; try { await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : 'Сервер выбираете вы'); } catch {} return refresh(); }
   if (d.split){ try { await call('split', {mode:d.split, apps:S.st.settings.apps}); } catch {} return refresh(); }
   if (d.rmapp) return saveSettings({apps:S.st.settings.apps.filter(a=>a!==d.rmapp)}, 'Убрано без переподключения');
   if (d.sw){
     const v = t.getAttribute('aria-checked') !== 'true';
+    if (d.sw==='bypassRu'){ S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; render();
+      try { await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); } catch {} return refresh(); }
     if (d.sw==='autostart'){ try { await backend.setAutostart(v); S.autostart=v; } catch(e){ toast(String(e?.message??e)); } render(); return; }
     return saveSettings({[d.sw]: v});
   }
@@ -581,13 +601,15 @@ function makeMock(){
   const mk = (source, name, protocol, security, network, ping, off) => ({id:'s'+(++n), source, off, name, protocol, security, network, address:'nl-'+n+'.example.net', port:443,
     sni:security==='none'?'':'www.microsoft.com', fingerprint:'chrome', path:network==='ws'?'/ray':'', flow:security==='reality'?'xtls-rprx-vision':'', secret:'b831…••••', pingMs:ping, up:0, down:0});
   const now = Date.now();
-  const m = {state:'on', current:'s1', start:now-5047000,
+  const m = {state:'on', current:'s2', start:now-5047000,
     update:{state:'idle', checkedAt:new Date(now-3600000).toISOString()},
     settings:{subscriptions:[
       {id:'a1', name:'Мой провайдер', url:'https://sub.example.com/api/sub/****', enabled:true, exclude:['осталось'], updatedAt:new Date(now-7200000).toISOString(), info:{upload:3.1e9, download:38.4e9, total:100e9, expire:Math.floor(now/1000)+12*86400}},
       {id:'b2', name:'Своя панель', url:'https://panel.example.org/sub/****', enabled:true, exclude:[], updatedAt:new Date(now-1500000).toISOString()},
       {id:'c3', name:'Запасная', url:'https://reserve.example.net/s/****', enabled:false, exclude:[], updatedAt:new Date(now-86400000*2).toISOString()},
-    ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, verbose:false, autoConnect:true}};
+    ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, verbose:false, autoConnect:true,
+    mode:'fastest', checkSec:30, bypassRu:true, geoUpdatedAt:new Date(now-86400000).toISOString()},
+    switch:{at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇫🇮 Финляндия', reason:'быстрее на 87 мс'}, geo:{}};
   m.servers = [mk('a1','🇳🇱 Нидерланды','vless','reality','tcp',48), mk('a1','🇫🇮 Финляндия','vless','reality','xhttp',39), mk('a1','🇩🇪 Германия','vless','tls','ws',61),
     mk('a1','ℹ️ Подписка: осталось 12 дней','vless','reality','tcp',0,'word:осталось'), mk('a1','🇵🇱 Польша','vmess','tls','ws',-1,'manual'),
     mk('b2','🇺🇸 США, Нью-Йорк','trojan','tls','grpc',172), mk('b2','🇰🇿 Казахстан','vless','reality','tcp',88),
@@ -615,11 +637,14 @@ function makeMock(){
       case 'status': {
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
-        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true};
+        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
       case 'disconnect': m.state='off'; return null;
-      case 'use': m.current = p.id; return null;
+      case 'use': m.current = p.id; m.settings.mode = 'manual'; return null;
+      case 'setMode': m.settings.mode = p.mode; if (p.mode==='fastest' && m.state==='on') { m.checking = true; setTimeout(()=>{ m.checking = false; const best = m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,b)=>a.pingMs-b.pingMs)[0];
+        if (best && best.id!==m.current) { const cur = m.servers.find(x=>x.id===m.current); if (!(cur?.pingMs>0) || (best.pingMs < cur.pingMs*0.7 && cur.pingMs-best.pingMs>50)) { m.switch = {at:new Date().toISOString(), from:cur?.name, to:best.name, reason:cur?.pingMs>0?'быстрее на '+(cur.pingMs-best.pingMs)+' мс':'не отвечал'}; m.current = best.id; } } }, 1500); } return null;
+      case 'setBypassRu': if (p.on && !m.settings.geoUpdatedAt) { m.geo = {busy:true}; await wait(1200); m.geo = {}; m.settings.geoUpdatedAt = new Date().toISOString(); } m.settings.bypassRu = p.on; return null;
       case 'addSubscription': { await wait(500); const id = 'n'+Date.now(); m.settings.subscriptions.push({id, name:p.name||new URL(p.url).hostname, url:p.url, enabled:true, exclude:[], updatedAt:new Date().toISOString()});
         m.servers.push(mk(id,'🇸🇪 Швеция','vless','reality','tcp',0), mk(id,'🇬🇧 Великобритания','trojan','tls','tcp',0)); apply(); return {id}; }
       case 'updateSubscription': { const b = m.settings.subscriptions.find(x=>x.id===p.id); if (p.name) b.name=p.name; if (p.enabled!==undefined) b.enabled=p.enabled; if (p.exclude) b.exclude=p.exclude; apply(); return null; }

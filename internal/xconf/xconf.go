@@ -42,7 +42,14 @@ type Options struct {
 	Split     SplitMode
 	Apps      []string
 	BlockQuic bool
+	BypassRu  bool // российские сайты напрямую; нужны файлы GeoIPFile и GeoSiteFile
 }
+
+// Базы для обхода российских сайтов — урезанные geoip/geosite из релиза rules Android-версии.
+const (
+	GeoIPFile   = "ru-geoip.dat"
+	GeoSiteFile = "ru-geosite.dat"
+)
 
 // ServerTag — тег исходящего для сервера с номером id.
 func ServerTag(id int) string { return fmt.Sprintf("%s%d", ServerPrefix, id) }
@@ -97,9 +104,8 @@ func Full(o Options, servers map[string]links.Profile) M {
 	}
 
 	rules := StaticRules(o)
-	for _, r := range AppRules(o.Split, o.Apps) {
-		rules = append(rules, r)
-	}
+	route, _ := TaggedRouteRules(o, 0)
+	rules = append(rules, route...)
 
 	return M{
 		"log":       log,
@@ -118,44 +124,79 @@ func Full(o Options, servers map[string]links.Profile) M {
 	}
 }
 
-// StaticRules — правила, которые не меняются на ходу.
+// StaticRules — правила, которые не меняются на ходу. Идут первыми.
 func StaticRules(o Options) []any {
-	rules := []any{
-		// Локальный прокси — всегда через VPN
-		M{"ruleTag": "local", "inboundTag": []string{LocalTag}, "balancerTag": BalancerTag},
-		// Локальная сеть и широковещательные адреса — напрямую
-		M{"ruleTag": "lan", "ip": []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
-			"224.0.0.0/4", "255.255.255.255/32", "fc00::/7", "fe80::/10", "ff00::/8"}, "outboundTag": DirectTag},
-	}
+	var rules []any
 	if o.BlockQuic {
 		// QUIC внутри VLESS поверх TCP работает плохо — блокируем, браузеры переходят на TCP
-		rules = append([]any{M{"ruleTag": "quic", "network": "udp", "port": "443", "outboundTag": BlockTag}}, rules...)
+		rules = append(rules, M{"ruleTag": "quic", "network": "udp", "port": "443", "outboundTag": BlockTag})
 	}
-	return rules
+	// Локальная сеть и широковещательные адреса — напрямую
+	return append(rules, M{"ruleTag": "lan", "ip": []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+		"224.0.0.0/4", "255.255.255.255/32", "fc00::/7", "fe80::/10", "ff00::/8"}, "outboundTag": DirectTag})
 }
 
-// AppRuleTags — теги правил раздельного туннелирования; их снимают и ставят заново на ходу.
-var AppRuleTags = []string{"apps-skip", "apps"}
-
-// AppRules — правила для трафика из TUN по режиму раздельного туннелирования.
-func AppRules(mode SplitMode, apps []string) []any {
-	apps = cleanApps(apps)
-	tun := []string{TunTag}
-	switch mode {
-	case SplitOnly:
-		if len(apps) == 0 {
-			return nil
+// RouteRules — правила, которые меняются на ходу: что идёт через VPN (локальный прокси,
+// раздельное туннелирование) и обход российских сайтов. Всё, что не попало под правила,
+// идёт напрямую.
+func RouteRules(o Options) []M {
+	var r []M
+	// vpn — трафик под условием cond идёт через VPN, а с обходом сначала отсеиваются
+	// российские сайты. Порядок как в Android-версии: заблокированные в РФ — в туннель,
+	// потом российские домены и IP — напрямую.
+	vpn := func(cond M) {
+		if o.BypassRu {
+			site := func(c string) string { return "ext:" + GeoSiteFile + ":" + c }
+			r = append(r,
+				with(cond, M{"domain": []string{site("ru-blocked")}, "balancerTag": BalancerTag}),
+				with(cond, M{"domain": []string{site("category-ru"), site("tld-ru"), site("ru-available-only-inside")}, "outboundTag": DirectTag}),
+				with(cond, M{"ip": []string{"ext:" + GeoIPFile + ":ru"}, "outboundTag": DirectTag}))
 		}
-		return []any{M{"ruleTag": "apps", "inboundTag": tun, "process": apps, "balancerTag": BalancerTag}}
-	case SplitExcept:
-		var r []any
-		if len(apps) > 0 {
-			r = append(r, M{"ruleTag": "apps-skip", "inboundTag": tun, "process": apps, "outboundTag": DirectTag})
-		}
-		return append(r, M{"ruleTag": "apps", "inboundTag": tun, "network": "tcp,udp", "balancerTag": BalancerTag})
-	default:
-		return []any{M{"ruleTag": "apps", "inboundTag": tun, "network": "tcp,udp", "balancerTag": BalancerTag}}
+		r = append(r, with(cond, M{"balancerTag": BalancerTag}))
 	}
+	// Локальный прокси — всегда через VPN
+	vpn(M{"inboundTag": []string{LocalTag}})
+
+	apps := cleanApps(o.Apps)
+	tun := []string{TunTag}
+	all := M{"inboundTag": tun, "network": "tcp,udp"}
+	switch o.Split {
+	case SplitOnly:
+		if len(apps) > 0 {
+			vpn(M{"inboundTag": tun, "process": apps})
+		}
+	case SplitExcept:
+		if len(apps) > 0 {
+			r = append(r, M{"inboundTag": tun, "process": apps, "outboundTag": DirectTag})
+		}
+		vpn(all)
+	default:
+		vpn(all)
+	}
+	return r
+}
+
+// TaggedRouteRules — RouteRules с тегами поколения gen. Новое поколение добавляется
+// раньше, чем снимается старое, поэтому теги не должны совпадать.
+func TaggedRouteRules(o Options, gen int) (rules []any, tags []string) {
+	for i, m := range RouteRules(o) {
+		t := fmt.Sprintf("route%d-%d", gen, i)
+		m["ruleTag"] = t
+		rules = append(rules, m)
+		tags = append(tags, t)
+	}
+	return rules, tags
+}
+
+func with(a, b M) M {
+	m := M{}
+	for k, v := range a {
+		m[k] = v
+	}
+	for k, v := range b {
+		m[k] = v
+	}
+	return m
 }
 
 func cleanApps(apps []string) []string {

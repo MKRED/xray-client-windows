@@ -156,7 +156,12 @@ const proto = s => [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'S
 const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-checked="${!!v}" aria-label="${esc(label)}"></button>`;
 
 async function refresh(){
-  try { S.st = await call('status'); } catch {}
+  try {
+    const st = await call('status');
+    // Go отдаёт пустые списки как null
+    st.servers ||= []; st.settings ||= {}; st.settings.apps ||= []; st.settings.links ||= [];
+    S.st = st;
+  } catch {}
   render();
 }
 async function saveSettings(patch, msg){
@@ -319,7 +324,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => { if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
 
 async function onTab(){
-  if (S.tab==='settings'){ try { S.procs = await backend.processes(); S.autostart = await backend.autostart(); } catch {} render(); }
+  if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }
   if (S.tab==='logs') pollLogs();
 }
 async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; } catch {} render(); }

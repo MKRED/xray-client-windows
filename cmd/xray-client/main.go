@@ -28,6 +28,7 @@ var assets embed.FS
 func main() {
 	front, _ := fs.Sub(assets, "frontend")
 	hidden := slices.Contains(os.Args[1:], "--hidden")
+	waitParent() // после обновления дождаться выхода старого окна
 	a := &App{client: ipc.NewClient(ipc.DefaultAddr), fast: ipc.NewClient(ipc.DefaultAddr)}
 
 	app := application.New(application.Options{
@@ -42,6 +43,7 @@ func main() {
 		},
 	})
 
+	a.app = app
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Xray VPN",
 		Width:            980,

@@ -113,6 +113,7 @@ try {
     autostart: () => fn('Autostart'),
     setAutostart: v => fn('SetAutostart', v),
     version: () => fn('Version'),
+    restartWindow: () => fn('RestartWindow'),
   };
 } catch { backend = window.XRAY_MOCK || makeMock(); }
 
@@ -134,15 +135,18 @@ const $ = id => document.getElementById(id);
 
 const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['sources','Источники','link'],['logs','Логи','lines'],['settings','Настройки','settings']];
 const splitNames = {all:'Все приложения', only:'Только выбранные', except:'Кроме выбранных'};
-const S = {tab:'home', st:null, noService:false, busy:'', lvl:'all', logs:[], autostart:false, procs:[], uiVersion:''};
+const S = {tab:'home', st:null, noService:false, busy:'', lvl:'all', logs:[], autostart:false, procs:[], uiVersion:'', updating:0};
 
 // ---- Утилиты ----
 let toastT;
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }
 async function call(method, params){
   try { const r = await backend.call(method, params); S.noService = false; return r; }
-  catch(e){ const m = String(e?.message ?? e); if (/служба не запущена/.test(m)) { S.noService = true; render(); } else toast(m); throw e; }
+  catch(e){ const m = String(e?.message ?? e); if (/служба не запущена/.test(m)) { if (!S.updating) { S.noService = true; render(); } } else toast(m); throw e; }
 }
+// 1.2.3 новее 1.2.2; сборки разработчика (0.0.0-…) не сравниваются
+const semver = v => /^\d+\.\d+\.\d+$/.test(v||'') ? v.split('.').map(Number) : null;
+const newer = (a,b) => { const x=semver(a), y=semver(b); if(!x||!y) return false; for(let i=0;i<3;i++) if(x[i]!==y[i]) return x[i]>y[i]; return false; };
 const pc = p => p<0?'r':p===0?'mu':p<150?'g':'y';
 const pt = p => p<0?'недоступен':p===0?'—':p+' мс';
 const uptime = s => [s/3600,s%3600/60,s%60].map(x=>String(Math.floor(x)).padStart(2,'0')).join(':');
@@ -160,7 +164,10 @@ async function refresh(){
     const st = await call('status');
     // Go отдаёт пустые списки как null
     st.servers ||= []; st.settings ||= {}; st.settings.apps ||= []; st.settings.links ||= [];
+    st.update ||= {state:'idle'};
     S.st = st;
+    // служба уже новой версии — окно перезапускается из нового файла
+    if (newer(st.version, S.uiVersion)) { S.updating = 0; backend.restartWindow?.().catch(()=>{}); }
   } catch {}
   render();
 }
@@ -179,6 +186,16 @@ function serviceCard(){
    <div class="mt">VPN работает в фоновой службе Windows: она держит TUN, даже когда окно закрыто. Установка попросит права администратора.</div></div></div>
    <button class="btn" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Устанавливаю…':'Установить службу'}</button></div>`;
 }
+function updateCard(st){
+  const u = st?.update;
+  if (S.updating) return `<div class="card row"><div class="grow"><div class="n2">Устанавливаю v${esc(S.updating)}…</div><div class="mt">Служба перезапускается, VPN вернётся через несколько секунд. Окно откроется заново само.</div></div></div>`;
+  if (!u || u.state!=='available') return '';
+  return `<div class="card col"><div class="row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Доступно обновление v${esc(u.version)}</div>
+    <div class="mt">VPN переподключится на несколько секунд, открытые соединения (и PuTTY) оборвутся один раз.</div></div>
+    <button class="btn" data-act="applyUpdate" ${S.busy?'disabled':''}>Обновить</button></div>
+    ${u.error ? `<div class="mt r">${esc(u.error)}</div>` : ''}
+</div>`;
+}
 const screens = {
 home(){
   const st = S.st, s = st?.settings;
@@ -191,6 +208,7 @@ home(){
   return `<div class="scr ${cls}">
   <div class="hd"><h1>Xray VPN</h1><button class="ib" title="Обновить подписку" data-act="refreshSub">${ic('refresh')}</button></div>
   ${S.noService ? serviceCard() : ''}
+  ${updateCard(st)}
   ${state==='error' && st.error ? `<div class="card err row">${ic('alert')}<div class="grow"><div class="n2">Не удалось подключиться</div><div class="mt">${esc(st.error)}</div></div></div>` : ''}
   ${s?.tun && !st.elevated ? `<div class="card warn row">${ic('alert')}<div class="grow mt">Служба запущена без прав администратора, TUN не заработает. Переустановите службу.</div></div>` : ''}
   <div class="center">
@@ -270,10 +288,21 @@ settings(){
    <div class="it"><div class="grow"><div class="n2">Значок в трее при входе в Windows</div><div class="mt">Окно запускается свёрнутым</div></div>${sw('autostart',S.autostart,'Автозапуск')}</div>
    <div class="it"><div class="grow"><div class="n2">Подробный лог</div><div class="mt">Каждое соединение ядра, включая адреса сайтов</div></div>${sw('verbose',s.verbose,'Подробный лог')}</div>
   </div>
-  <div class="mt">Версия ${esc(st.version)} · Xray-core 26.11.9</div>
+  <h2>Обновления</h2>
+  <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Версия ${esc(st.version)} · Xray-core 26.11.9</div>
+    <div class="mt">${updLine(st.update)}</div></div>
+    ${st.update.state==='available' ? `<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(st.update.version)}</button>`
+      : `<button class="btn o" data-act="checkUpdate" ${S.busy||st.update.state==='checking'?'disabled':''}>${S.busy==='checkUpdate'||st.update.state==='checking'?'Проверяю…':'Проверить'}</button>`}
+  </div>
   </div>`;
 }};
 
+function updLine(u){
+  if (u.state==='error') return 'Не удалось проверить: ' + esc(u.error);
+  if (u.state==='available') return 'Доступна версия ' + esc(u.version);
+  if (u.state==='checking') return 'Проверяю…';
+  return (u.checkedAt && !u.checkedAt.startsWith('0001') ? 'Установлена последняя версия, проверено ' + ago(u.checkedAt) : 'Проверка при запуске и раз в 6 часов');
+}
 function render(){
   $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}</i>${t}</button>`).join('');
   // не перерисовывать экран, пока человек печатает
@@ -298,6 +327,14 @@ const actions = {
   async saveSources(){ await saveSettings({subscription: $('subUrl').value.trim(), links: $('links').value.split('\n').map(x=>x.trim()).filter(Boolean)}, 'Сохранено, список серверов обновляется'); },
   async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
+  async checkUpdate(){ await busy('checkUpdate', async ()=>{ const u = await call('checkUpdate'); toast(u?.state==='available' ? 'Доступна версия ' + u.version : 'Установлена последняя версия'); }); },
+  async applyUpdate(){
+    const v = S.st.update.version;
+    S.busy = 'applyUpdate'; render();
+    try { await call('applyUpdate'); S.updating = v; S.updatingAt = Date.now(); }
+    catch {}
+    S.busy = ''; render();
+  },
   async openLogs(){ try { await backend.openLogs(); } catch(e){ toast(String(e?.message??e)); } },
 };
 
@@ -329,7 +366,10 @@ async function onTab(){
 }
 async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; } catch {} render(); }
 
-setInterval(()=>{ if (!document.hidden && !S.busy) { refresh(); if (S.tab==='logs') pollLogs(); } }, 1500);
+backend.version().then(v => { S.uiVersion = v || ''; }).catch(()=>{});
+setInterval(()=>{
+  if (S.updating && Date.now() - S.updatingAt > 90000) { S.updating = 0; toast('Служба не вернулась после обновления, посмотрите лог'); }
+  if (!document.hidden && !S.busy) { refresh(); if (S.tab==='logs') pollLogs(); } }, 1500);
 refresh();
 
 // ---- Пример данных для превью без программы ----
@@ -338,6 +378,7 @@ function makeMock(){
   const base = [mk('🇳🇱 Нидерланды','vless','reality','tcp',48), mk('🇫🇮 Финляндия','vless','reality','xhttp',39), mk('🇩🇪 Германия','vless','tls','ws',61),
     mk('🇺🇸 США, Нью-Йорк','trojan','tls','grpc',172), mk('🇵🇱 Польша','vmess','tls','ws',-1), mk('🇰🇿 Казахстан','vless','reality','tcp',88), mk('Мой VPS','vless','reality','tcp',57)];
   const m = {state:'on', current:'srv-1', start:Date.now()-5047000, up:0, down:0, subAt:new Date(Date.now()-7200000).toISOString(),
+    update:{state:'available', version:'0.2.1', page:'https://github.com/MKRED/xray-client-windows/releases'},
     settings:{subscription:'https://sub.example.com/***', links:['vless://…@my-vps.example:443#Мой VPS'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, verbose:false, autoConnect:true}};
   const tags = () => base.map((s,i)=>({...s, tag:(m.state==='on'?'srv-':'off-')+(i+1)}));
   const logs = [
@@ -358,7 +399,7 @@ function makeMock(){
       case 'status': {
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = tags().map((s,i)=> m.state==='on' && i===0 ? {...s, up:up*21000, down:up*380000} : s);
-        return {version:'0.1.0', state:m.state, uptimeSec:up, current:m.state==='on'?m.current:m.current.replace('srv-','off-'), servers:list, up:up*21000, down:up*380000, subAt:m.subAt, settings:m.settings, elevated:true};
+        return {version:'0.2.0', update:m.update, state:m.state, uptimeSec:up, current:m.state==='on'?m.current:m.current.replace('srv-','off-'), servers:list, up:up*21000, down:up*380000, subAt:m.subAt, settings:m.settings, elevated:true};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); m.current=m.current.replace('off-','srv-'); return null;
       case 'disconnect': m.state='off'; return null;
@@ -368,6 +409,8 @@ function makeMock(){
       case 'refresh': await wait(600); m.subAt = new Date().toISOString(); return {Added:0, Removed:0, Kept:7};
       case 'saveSettings': { const restarted = m.state==='on' && (p.tun!==m.settings.tun || p.proxyPort!==m.settings.proxyPort || p.blockQuic!==m.settings.blockQuic || p.verbose!==m.settings.verbose); m.settings = p; return {restarted}; }
       case 'logs': return logs;
+      case 'checkUpdate': await wait(700); m.update = {...m.update, checkedAt:new Date().toISOString()}; return m.update;
+      case 'applyUpdate': await wait(1200); m.update = {state:'idle', checkedAt:new Date().toISOString()}; return null;
       }
     },
     async installService(){},
@@ -375,7 +418,8 @@ function makeMock(){
     async processes(){ return ['putty.exe','chrome.exe','telegram.exe','discord.exe','steam.exe','code.exe','winscp.exe']; },
     async autostart(){ return true; },
     async setAutostart(){},
-    async version(){ return '0.1.0'; },
+    async version(){ return '0.2.0'; },
+    async restartWindow(){},
   };
 }
 </script>

@@ -1,10 +1,16 @@
 package control
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -141,5 +147,51 @@ func TestEmptyListsAreArrays(t *testing.T) {
 		if strings.Contains(string(raw), bad) {
 			t.Fatalf("status has %s: %s", bad, raw)
 		}
+	}
+}
+
+// Проверка и установка обновления: файлы подменяются, служба перезапускается.
+func TestUpdateFlow(t *testing.T) {
+	var zb bytes.Buffer
+	zw := zip.NewWriter(&zb)
+	for name, body := range map[string]string{"xray-client/xray-svc.exe": "new-svc", "xray-client/xray-client.exe": "new-ui"} {
+		w, _ := zw.Create(name)
+		w.Write([]byte(body))
+	}
+	zw.Close()
+	sum := sha256.Sum256(zb.Bytes())
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases":
+			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/zip"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
+		case "/zip":
+			w.Write(zb.Bytes())
+		case "/sums":
+			fmt.Fprintf(w, "%s  xray-client-0.2.0-windows-amd64.zip\n", hex.EncodeToString(sum[:]))
+		}
+	}))
+	defer srv.Close()
+
+	install := t.TempDir()
+	os.WriteFile(filepath.Join(install, "xray-svc.exe"), []byte("old"), 0o644)
+	c := New(t.TempDir(), "0.1.1", false)
+	c.InstallDir, c.UpdateAPI = install, srv.URL+"/releases"
+	restarted := false
+	c.Restart = func() error { restarted = true; return nil }
+
+	if err := c.ApplyUpdate(context.Background()); err == nil {
+		t.Fatal("apply without check accepted")
+	}
+	c.CheckUpdate(context.Background())
+	if u := c.Status().Update; u.State != "available" || u.Version != "0.2.0" {
+		t.Fatalf("check: %+v", u)
+	}
+	if err := c.ApplyUpdate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe"))
+	if string(b) != "new-svc" || !restarted {
+		t.Fatalf("installed %q restarted=%v", b, restarted)
 	}
 }

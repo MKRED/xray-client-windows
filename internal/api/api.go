@@ -28,7 +28,16 @@ type Settings struct {
 	BlockQuic      bool            `json:"blockQuic"`
 	Verbose        bool            `json:"verbose"`
 	AutoConnect    bool            `json:"autoConnect"` // подключаться при старте службы
-	Selected       string          `json:"selected"`    // id выбранного сервера
+	Selected       string          `json:"selected"`    // id выбранного вручную сервера
+
+	// Выбор сервера, как в Android-версии: fastest — самый быстрый из рабочих, manual — Selected.
+	// Меняется методом setMode.
+	Mode     string `json:"mode"`
+	CheckSec int    `json:"checkSec"` // как часто проверять текущий сервер, с (не меньше 10)
+
+	// Российские сайты напрямую, мимо VPN. Меняется методом setBypassRu.
+	BypassRu     bool      `json:"bypassRu"`
+	GeoUpdatedAt time.Time `json:"geoUpdatedAt"` // когда скачаны базы ru-geoip/ru-geosite
 
 	// До 0.2.3: одна подписка и список ссылок. Переносятся в Subscriptions и Manual.
 	LegacySubscription string   `json:"subscription,omitempty"`
@@ -63,9 +72,15 @@ type ManualServer struct {
 	Name string `json:"name,omitempty"` // своё название
 }
 
+// Режимы выбора сервера.
+const (
+	ModeFastest = "fastest"
+	ModeManual  = "manual"
+)
+
 // Defaults — настройки первого запуска.
 func Defaults() Settings {
-	return Settings{SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
+	return Settings{Mode: ModeFastest, CheckSec: 30, SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
 		Apps: []string{}, Subscriptions: []Subscription{}, Manual: []ManualServer{}, Excluded: []string{}}
 }
 
@@ -128,6 +143,19 @@ func (s *Settings) Normalize() {
 	if s.SubUpdateHours < 0 {
 		s.SubUpdateHours = 0
 	}
+	switch s.Mode {
+	case ModeFastest, ModeManual:
+	default:
+		// До 0.3 режима не было: кто выбрал сервер сам, остаётся на нём
+		s.Mode = ModeFastest
+		if s.Selected != "" {
+			s.Mode = ModeManual
+		}
+	}
+	if s.CheckSec == 0 {
+		s.CheckSec = 30
+	}
+	s.CheckSec = max(s.CheckSec, 10)
 }
 
 // Server — сервер для окна. Список содержит все серверы всех источников,
@@ -166,6 +194,23 @@ type Status struct {
 	Settings  Settings `json:"settings"`
 	Elevated  bool     `json:"elevated"`
 	Update    Update   `json:"update"`
+	Checking  bool     `json:"checking"`         // идёт проверка всех серверов
+	Switch    *Switch  `json:"switch,omitempty"` // последнее переключение сервера службой
+	Geo       Geo      `json:"geo"`
+}
+
+// Switch — переключение сервера: когда, откуда, куда и почему.
+type Switch struct {
+	At     time.Time `json:"at"`
+	From   string    `json:"from"` // названия серверов
+	To     string    `json:"to"`
+	Reason string    `json:"reason"`
+}
+
+// Geo — базы для обхода российских сайтов.
+type Geo struct {
+	Busy  bool   `json:"busy"`
+	Error string `json:"error,omitempty"`
 }
 
 // Update — состояние обновления программы.

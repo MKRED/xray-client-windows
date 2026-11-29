@@ -18,6 +18,7 @@ import (
 
 	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/engine"
+	"github.com/mkred/xray-client-windows/internal/geo"
 	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/logx"
 	"github.com/mkred/xray-client-windows/internal/update"
@@ -47,6 +48,14 @@ type Controller struct {
 	pings map[string]int             // по ключу профиля, чтобы не терять после обновления подписки
 	stop  chan struct{}
 
+	// Автовыбор сервера
+	mon      chan struct{} // останавливает фоновую проверку текущего ядра
+	selMu    sync.Mutex    // один выбор сервера за раз
+	checking int           // сколько проверок всех серверов идёт сейчас
+	sw       *api.Switch
+	geo      api.Geo
+	geoTried time.Time
+
 	// Обновление программы
 	InstallDir string       // папка с exe; пусто — обновление выключено
 	UpdateAPI  string       // список релизов (для тестов)
@@ -62,6 +71,8 @@ func New(dir, version string, elevated bool) *Controller {
 		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
 		lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
+	// Ядро ищет ext:-файлы (базы российских сайтов) здесь
+	os.Setenv("XRAY_LOCATION_ASSET", dir)
 	s, err := loadSettings(c.settingsPath())
 	if err != nil {
 		slog.Error("настройки не прочитаны, использую стандартные", "err", err)
@@ -109,6 +120,9 @@ func (c *Controller) Run() {
 				go c.CheckUpdate(context.Background())
 			}
 			c.refreshDue()
+			if c.geoDue() {
+				go c.UpdateGeo(context.Background())
+			}
 		}
 	}
 }
@@ -160,7 +174,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 	}
 	s = c.s
 	o := xconf.Options{Tun: s.Tun, ProxyPort: s.ProxyPort, Verbose: s.Verbose,
-		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic}
+		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic, BypassRu: s.BypassRu && geo.Have(c.dir)}
 	start := time.Now()
 	e, err := engine.Start(o, profiles)
 	if err != nil {
@@ -176,8 +190,25 @@ func (c *Controller) Connect(ctx context.Context) error {
 		e.Use(tag)
 	}
 	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", s.ProxyPort,
-		"split", s.Split, "apps", strings.Join(s.Apps, ","), "took", logx.Since(start))
+		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "bypassRu", o.BypassRu,
+		"took", logx.Since(start))
 	slog.Info("текущий сервер", "server", c.nameLocked(e.Current()))
+	if s.BypassRu && !o.BypassRu {
+		// Баз нет (первый запуск или удалены): качаем и включаем обход на ходу
+		go func() {
+			if c.UpdateGeo(context.Background()) != nil {
+				return
+			}
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.e == e && c.s.BypassRu {
+				if err := e.SetBypassRu(true); err != nil {
+					slog.Warn("обход российских сайтов не включён", "err", err)
+				}
+			}
+		}()
+	}
+	c.startMonitorLocked(e)
 	return nil
 }
 
@@ -199,6 +230,8 @@ func (c *Controller) stopLocked() {
 	if c.e == nil {
 		return
 	}
+	close(c.mon)
+	c.sw = nil
 	c.e.Close()
 	c.e = nil
 	slog.Info("ядро остановлено")
@@ -245,6 +278,11 @@ func (c *Controller) Use(id string) error {
 	if found.off != "" {
 		return errors.New("сервер выключен; включите его во вкладке «Источники»")
 	}
+	// Выбор сервера вручную переводит в режим «Вручную», как в Android-версии
+	if c.s.Mode != api.ModeManual {
+		c.s.Mode = api.ModeManual
+		slog.Info("режим выбора сервера", "mode", api.ModeManual)
+	}
 	if c.e == nil {
 		c.s.Selected = id
 		return c.saveLocked()
@@ -261,6 +299,7 @@ func (c *Controller) Use(id string) error {
 	slog.Info("переключение: новые соединения идут через другой сервер, открытые и TUN не тронуты",
 		"from", c.nameLocked(from), "to", p.Name)
 	c.s.Selected = p.ID()
+	c.sw = nil
 	return c.saveLocked()
 }
 
@@ -303,32 +342,7 @@ func (c *Controller) Ping(ctx context.Context) error {
 	if e == nil {
 		return errors.New("сначала подключитесь: проверка идёт через ядро")
 	}
-	tags := e.Tags()
-	var wg sync.WaitGroup
-	res := make([]int, len(tags))
-	for i, t := range tags {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-			defer cancel()
-			d, err := e.Ping(ctx, t)
-			if err != nil {
-				res[i] = -1
-				slog.Debug("пинг", "tag", t, "err", err)
-				return
-			}
-			res[i] = max(1, int(d.Milliseconds()))
-		}()
-	}
-	wg.Wait()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for i, t := range tags {
-		if p, ok := e.Profile(t); ok {
-			c.pings[p.Key()] = res[i]
-		}
-	}
+	c.measureAll(e, e.Tags())
 	return nil
 }
 
@@ -337,7 +351,7 @@ func (c *Controller) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := Status{Version: c.Version, State: c.state, Error: c.err, Settings: c.s, Elevated: c.Elevated, Update: c.upd,
-		Servers: []Server{}}
+		Servers: []Server{}, Checking: c.checking > 0, Switch: c.sw, Geo: c.geo}
 	traffic := map[string][2]int64{} // по id
 	if c.e != nil {
 		st.UptimeSec = int64(c.e.Uptime().Seconds())
@@ -387,6 +401,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	old := c.s
 	// источники и выбор меняются своими методами
 	n.Selected, n.Subscriptions, n.Manual, n.Excluded = old.Selected, old.Subscriptions, old.Manual, old.Excluded
+	n.Mode, n.CheckSec, n.BypassRu, n.GeoUpdatedAt = old.Mode, old.CheckSec, old.BypassRu, old.GeoUpdatedAt
 	c.s = n
 	if err := saveSettings(c.settingsPath(), n); err != nil {
 		c.mu.Unlock()
@@ -457,6 +472,20 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return nil, c.SetSplit(p.Mode, p.Apps)
 	case "ping":
 		return nil, c.Ping(ctx)
+	case "setMode":
+		var p struct{ Mode string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.SetMode(p.Mode)
+	case "setBypassRu":
+		var p struct{ On bool }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.SetBypassRu(ctx, p.On)
+	case "updateGeo":
+		return nil, c.UpdateGeo(ctx)
 	case "refresh":
 		var p struct{ ID string }
 		if len(params) > 0 {

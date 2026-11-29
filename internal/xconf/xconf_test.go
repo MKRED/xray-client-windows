@@ -37,15 +37,43 @@ func TestFullConfigBuilds(t *testing.T) {
 	}
 }
 
-func TestAppRules(t *testing.T) {
-	if r := AppRules(SplitOnly, nil); r != nil {
-		t.Fatal("only без программ не должен пускать ничего через VPN")
+func TestRouteRules(t *testing.T) {
+	vpnRules := func(o Options) (vpn, direct int) {
+		for _, r := range RouteRules(o) {
+			if r["balancerTag"] == BalancerTag {
+				vpn++
+			} else if r["outboundTag"] == DirectTag {
+				direct++
+			}
+		}
+		return
 	}
-	if r := AppRules(SplitExcept, []string{" "}); len(r) != 1 {
+	// Только выбранные, но список пуст: через VPN идёт только локальный прокси
+	if v, d := vpnRules(Options{Split: SplitOnly}); v != 1 || d != 0 {
+		t.Fatal(v, d)
+	}
+	if v, d := vpnRules(Options{Split: SplitExcept, Apps: []string{" "}}); v != 2 || d != 0 {
+		t.Fatal(v, d)
+	}
+	r := RouteRules(Options{Split: SplitExcept, Apps: []string{"putty.exe"}})
+	if len(r) != 3 || r[1]["outboundTag"] != DirectTag || r[1]["process"] == nil {
 		t.Fatal(r)
 	}
-	r := AppRules(SplitExcept, []string{"putty.exe"})
-	if len(r) != 2 || r[0].(M)["outboundTag"] != DirectTag {
-		t.Fatal(r)
+	// Обход: перед каждым правилом «в VPN» три правила с тем же условием
+	r = RouteRules(Options{Split: SplitOnly, Apps: []string{"chrome.exe"}, BypassRu: true})
+	if len(r) != 8 {
+		t.Fatal(len(r), r)
+	}
+	for _, i := range []int{4, 5, 6, 7} {
+		if p, _ := r[i]["process"].([]string); len(p) != 1 || p[0] != "chrome.exe" {
+			t.Fatalf("rule %d lost process condition: %v", i, r[i])
+		}
+	}
+	if r[4]["balancerTag"] != BalancerTag || r[5]["outboundTag"] != DirectTag || r[6]["ip"] == nil || r[7]["domain"] != nil {
+		t.Fatal(r[4:])
+	}
+	_, tags := TaggedRouteRules(Options{}, 3)
+	if len(tags) != 2 || tags[0] != "route3-0" {
+		t.Fatal(tags)
 	}
 }

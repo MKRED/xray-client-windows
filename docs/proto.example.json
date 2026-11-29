@@ -1,0 +1,10 @@
+{
+  "subscription": "",
+  "links": [],
+  "tun": true,
+  "proxyPort": 10808,
+  "split": "only",
+  "apps": ["putty.exe"],
+  "blockQuic": true,
+  "verbose": false
+}

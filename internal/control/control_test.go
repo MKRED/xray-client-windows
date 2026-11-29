@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -177,21 +178,44 @@ func TestUpdateFlow(t *testing.T) {
 	os.WriteFile(filepath.Join(install, "xray-svc.exe"), []byte("old"), 0o644)
 	c := New(t.TempDir(), "0.1.1", false)
 	c.InstallDir, c.UpdateAPI = install, srv.URL+"/releases"
-	restarted := false
-	c.Restart = func() error { restarted = true; return nil }
+	var restarted atomic.Bool
+	c.Restart = func() error { restarted.Store(true); return nil }
 
 	if err := c.ApplyUpdate(context.Background()); err == nil {
 		t.Fatal("apply without check accepted")
 	}
 	c.CheckUpdate(context.Background())
-	if u := c.Status().Update; u.State != "available" || u.Version != "0.2.0" {
+	if u := c.Status().Update; (u.State != "downloading" && u.State != "ready") || u.Version != "0.2.0" {
 		t.Fatalf("check: %+v", u)
+	}
+	// скачивается само, но без «Обновить» ничего не ставится
+	for i := 0; i < 200 && c.Status().Update.State != "ready"; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if u := c.Status().Update; u.State != "ready" || u.Progress != 100 {
+		t.Fatalf("download: %+v", u)
+	}
+	if b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe")); string(b) != "old" {
+		t.Fatalf("installed before confirmation: %q", b)
+	}
+	// повторная проверка не скачивает заново и помнит «Отменить»
+	c.DismissUpdate()
+	c.CheckUpdate(context.Background())
+	if u := c.Status().Update; u.State != "ready" || !u.Dismissed {
+		t.Fatalf("recheck: %+v", u)
 	}
 	if err := c.ApplyUpdate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	// установка идёт в фоне; ждём перезапуска
+	for i := 0; i < 200 && !restarted.Load(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if u := c.Status().Update; u.State != "installing" || u.Stage != "restart" {
+		t.Fatalf("stage: %+v", u)
+	}
 	b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe"))
-	if string(b) != "new-svc" || !restarted {
-		t.Fatalf("installed %q restarted=%v", b, restarted)
+	if string(b) != "new-svc" || !restarted.Load() {
+		t.Fatalf("installed %q restarted=%v", b, restarted.Load())
 	}
 }

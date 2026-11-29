@@ -88,7 +88,7 @@ func TestDownloadAndInstall(t *testing.T) {
 		t.Fatalf("no update expected, got %+v", r)
 	}
 
-	staged, err := Download(ctx, r, t.TempDir())
+	staged, err := Download(ctx, r, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestBadChecksumRejected(t *testing.T) {
 	if err != nil || r == nil {
 		t.Fatal(err)
 	}
-	if _, err := Download(context.Background(), r, t.TempDir()); err == nil {
+	if _, err := Download(context.Background(), r, t.TempDir(), nil); err == nil {
 		t.Fatal("bad checksum accepted")
 	}
 }

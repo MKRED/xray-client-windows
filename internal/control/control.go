@@ -54,6 +54,7 @@ type Controller struct {
 	Restart    func() error // перезапуск службы после подмены файлов
 	upd        api.Update
 	rel        *update.Release
+	staged     string // распакованная новая версия, ждёт «Обновить»
 }
 
 // New читает настройки из dir/settings.json. Лог ожидается в dir/logs/app.log.
@@ -86,6 +87,7 @@ func (c *Controller) Run() {
 	}
 	if c.InstallDir != "" {
 		update.Cleanup(c.InstallDir)
+		os.RemoveAll(filepath.Join(c.dir, "update")) // скачанное до перезапуска службы
 		go c.CheckUpdate(context.Background())
 	}
 	t := time.NewTicker(time.Minute)
@@ -96,7 +98,7 @@ func (c *Controller) Run() {
 			return
 		case <-t.C:
 			c.mu.Lock()
-			due := c.InstallDir != "" && c.upd.State != "installing" && c.upd.State != "checking" && time.Since(c.upd.CheckedAt) >= 6*time.Hour
+			due := c.InstallDir != "" && !c.busyUpdate() && time.Since(c.upd.CheckedAt) >= 6*time.Hour
 			c.mu.Unlock()
 			if due {
 				go c.CheckUpdate(context.Background())
@@ -533,17 +535,22 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return c.upd, nil
 	case "applyUpdate":
 		return nil, c.ApplyUpdate(ctx)
+	case "dismissUpdate":
+		c.DismissUpdate()
+		return nil, nil
 	}
 	return nil, fmt.Errorf("неизвестный метод %q", method)
 }
 
-// CheckUpdate ищет новую версию на GitHub.
+// CheckUpdate ищет новую версию на GitHub и, если она есть, сразу скачивает
+// её в фоне. Ставится она только по кнопке «Обновить» (ApplyUpdate).
 func (c *Controller) CheckUpdate(ctx context.Context) {
 	c.mu.Lock()
-	if c.InstallDir == "" || c.upd.State == "checking" || c.upd.State == "installing" {
+	if c.InstallDir == "" || c.busyUpdate() {
 		c.mu.Unlock()
 		return
 	}
+	prev := c.upd
 	c.upd.State, c.upd.Error = "checking", ""
 	api_, cur := c.UpdateAPI, c.Version
 	c.mu.Unlock()
@@ -552,59 +559,106 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.upd.CheckedAt = time.Now()
+	now := time.Now()
 	switch {
 	case err != nil:
-		c.upd.State, c.upd.Error = "error", err.Error()
+		if prev.State == "ready" { // уже скачанное не теряем из-за сбоя сети
+			c.upd = prev
+		} else {
+			c.upd.State, c.upd.Error = "error", err.Error()
+		}
+		c.upd.CheckedAt = now
 		slog.Warn("проверка обновлений", "err", err)
 	case r == nil:
-		c.upd = api.Update{State: "idle", CheckedAt: c.upd.CheckedAt}
-		c.rel = nil
+		c.upd = api.Update{State: "idle", CheckedAt: now}
+		c.rel, c.staged = nil, ""
+	case prev.State == "ready" && prev.Version == r.Version && c.staged != "":
+		c.upd = prev
+		c.upd.CheckedAt = now
 	default:
 		if c.rel == nil || c.rel.Version != r.Version {
 			slog.Info("найдено обновление", "version", r.Version)
 		}
-		c.rel = r
-		c.upd = api.Update{State: "available", Version: r.Version, Notes: r.Notes, Page: r.Page, CheckedAt: c.upd.CheckedAt}
+		dismissed := prev.Dismissed && prev.Version == r.Version
+		c.rel, c.staged = r, ""
+		c.upd = api.Update{State: "downloading", Stage: "download", Version: r.Version, Notes: r.Notes, Page: r.Page,
+			Dismissed: dismissed, CheckedAt: now}
+		go c.download(r)
 	}
 }
 
-// ApplyUpdate скачивает найденную версию, проверяет её, подменяет файлы
-// и перезапускает службу. VPN на время перезапуска отключается.
-func (c *Controller) ApplyUpdate(ctx context.Context) error {
-	c.mu.Lock()
-	r := c.rel
-	if r == nil || c.upd.State != "available" {
-		c.mu.Unlock()
-		return errors.New("нет доступного обновления")
+// busyUpdate: идёт проверка, скачивание или установка. Вызывать под c.mu.
+func (c *Controller) busyUpdate() bool {
+	switch c.upd.State {
+	case "checking", "downloading", "installing":
+		return true
 	}
-	c.upd.State, c.upd.Error = "installing", ""
-	dir := c.InstallDir
-	c.mu.Unlock()
+	return false
+}
 
-	fail := func(err error) error {
-		c.mu.Lock()
-		c.upd.State, c.upd.Error = "available", err.Error()
-		c.mu.Unlock()
-		slog.Error("обновление", "version", r.Version, "err", err)
-		return err
-	}
+func (c *Controller) setStage(stage string, pct int) {
+	c.mu.Lock()
+	c.upd.Stage, c.upd.Progress = stage, pct
+	c.mu.Unlock()
+}
+
+func (c *Controller) download(r *update.Release) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
 	slog.Info("обновление: скачиваю", "version", r.Version)
 	start := time.Now()
-	staged, err := update.Download(ctx, r, filepath.Join(c.dir, "update"))
+	staged, err := update.Download(ctx, r, filepath.Join(c.dir, "update"), c.setStage)
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if err != nil {
-		return fail(err)
+		c.upd.State, c.upd.Stage, c.upd.Progress, c.upd.Error = "error", "", 0, err.Error()
+		slog.Error("обновление: скачивание", "version", r.Version, "err", err)
+		return
 	}
-	defer os.RemoveAll(staged)
-	if err := update.Install(staged, dir); err != nil {
-		return fail(err)
+	c.staged = staged
+	c.upd.State, c.upd.Stage, c.upd.Progress = "ready", "", 100
+	slog.Info("обновление скачано, ждёт подтверждения", "version", r.Version, "took", logx.Since(start))
+}
+
+// DismissUpdate прячет предложение обновиться до следующей версии
+// (или до перезапуска службы). Скачанные файлы остаются, кнопка есть в настройках.
+func (c *Controller) DismissUpdate() {
+	c.mu.Lock()
+	c.upd.Dismissed = true
+	c.mu.Unlock()
+}
+
+// ApplyUpdate ставит скачанную версию в фоне и сразу возвращается;
+// ход виден в Status().Update (stage). VPN на время перезапуска отключается.
+func (c *Controller) ApplyUpdate(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.upd.State != "ready" || c.staged == "" {
+		return errors.New("обновление ещё не скачано")
 	}
-	slog.Info("обновление: файлы заменены, перезапускаю службу", "version", r.Version, "took", logx.Since(start))
+	c.upd.State, c.upd.Stage, c.upd.Error = "installing", "install", ""
+	go c.install(c.rel.Version, c.staged)
+	return nil
+}
+
+func (c *Controller) install(version, staged string) {
+	fail := func(err error) {
+		c.mu.Lock()
+		c.upd.State, c.upd.Stage, c.upd.Error = "ready", "", err.Error()
+		c.mu.Unlock()
+		slog.Error("обновление", "version", version, "err", err)
+	}
+	if err := update.Install(staged, c.InstallDir); err != nil {
+		fail(err)
+		return
+	}
+	slog.Info("обновление: файлы заменены, перезапускаю службу", "version", version)
+	c.setStage("restart", 100)
 	if c.Restart == nil {
-		return fail(errors.New("перезапуск службы недоступен"))
+		fail(errors.New("перезапуск службы недоступен"))
+		return
 	}
 	if err := c.Restart(); err != nil {
-		return fail(fmt.Errorf("перезапуск службы: %w", err))
+		fail(fmt.Errorf("перезапуск службы: %w", err))
 	}
-	return nil
 }

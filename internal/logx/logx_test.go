@@ -1,10 +1,13 @@
 package logx
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	xlog "github.com/xtls/xray-core/common/log"
 )
 
 func TestMask(t *testing.T) {
@@ -34,5 +37,25 @@ func TestRotate(t *testing.T) {
 	files, _ := os.ReadDir(dir)
 	if len(files) != maxFiles {
 		t.Fatalf("files %d", len(files))
+	}
+}
+
+func TestXrayLevel(t *testing.T) {
+	msg := func(sev xlog.Severity, text string) xlog.Message {
+		return &xlog.GeneralMessage{Severity: sev, Content: text}
+	}
+	cases := []struct {
+		m    xlog.Message
+		want slog.Level
+	}{
+		{msg(xlog.Severity_Error, "app/router: Unables to find local process name: common/net: not found"), slog.LevelDebug},
+		{msg(xlog.Severity_Error, "failed to dial"), slog.LevelError},
+		{msg(xlog.Severity_Warning, "deprecated"), slog.LevelWarn},
+		{msg(xlog.Severity_Info, "accepted"), slog.LevelDebug},
+	}
+	for _, c := range cases {
+		if got := xrayLevel(c.m); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.m, got, c.want)
+		}
 	}
 }

@@ -191,7 +191,7 @@ function updateCard(st){
   if (S.updating) return `<div class="card row"><div class="grow"><div class="n2">Устанавливаю v${esc(S.updating)}…</div><div class="mt">Служба перезапускается, VPN вернётся через несколько секунд. Окно откроется заново само.</div></div></div>`;
   if (!u || u.state!=='available') return '';
   return `<div class="card col"><div class="row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Доступно обновление v${esc(u.version)}</div>
-    <div class="mt">VPN переподключится на несколько секунд, открытые соединения (и PuTTY) оборвутся один раз.</div></div>
+    <div class="mt">VPN переподключится на несколько секунд, открытые соединения оборвутся один раз.</div></div>
     <button class="btn" data-act="applyUpdate" ${S.busy?'disabled':''}>Обновить</button></div>
     ${u.error ? `<div class="mt r">${esc(u.error)}</div>` : ''}
 </div>`;

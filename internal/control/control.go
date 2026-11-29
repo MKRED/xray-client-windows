@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/logx"
@@ -22,34 +23,11 @@ import (
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
-// Server — сервер для окна.
-type Server struct {
-	Tag      string `json:"tag"`
-	Name     string `json:"name"`
-	Protocol string `json:"protocol"`
-	Network  string `json:"network"`
-	Security string `json:"security"`
-	Address  string `json:"address"`
-	PingMs   int    `json:"pingMs"` // 0 — не проверялся, -1 — недоступен
-	Up       int64  `json:"up"`
-	Down     int64  `json:"down"`
-}
-
-// Status — состояние для главного экрана.
-type Status struct {
-	Version   string    `json:"version"`
-	State     string    `json:"state"` // off, connecting, on, error
-	Error     string    `json:"error,omitempty"`
-	UptimeSec int64     `json:"uptimeSec"`
-	Current   string    `json:"current"`
-	Servers   []Server  `json:"servers"`
-	Up        int64     `json:"up"`
-	Down      int64     `json:"down"`
-	SubAt     time.Time `json:"subAt"`
-	SubError  string    `json:"subError,omitempty"`
-	Settings  Settings  `json:"settings"`
-	Elevated  bool      `json:"elevated"`
-}
+// Типы ответа живут в api.
+type (
+	Server = api.Server
+	Status = api.Status
+)
 
 // Controller — единственный владелец ядра.
 type Controller struct {
@@ -148,28 +126,29 @@ func (c *Controller) Close() {
 // Connect запускает ядро; если уже запущено — ничего не делает.
 func (c *Controller) Connect(ctx context.Context) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.e != nil {
+	if c.e != nil || c.state == "connecting" {
+		c.mu.Unlock()
 		return nil
 	}
-	return c.startLocked(ctx)
-}
-
-func (c *Controller) startLocked(ctx context.Context) error {
 	s := c.s
-	fail := func(err error) error {
-		c.state, c.err = "error", err.Error()
-		slog.Error("подключение", "err", err)
-		return err
-	}
 	if s.Tun && !c.Elevated {
-		return fail(errors.New("для TUN нужны права администратора"))
+		defer c.mu.Unlock()
+		return c.failLocked(errors.New("для TUN нужны права администратора"))
 	}
 	c.state, c.err = "connecting", ""
+	c.mu.Unlock()
+
+	// подписку качаем без блокировки, чтобы окно видело «Подключение…»
 	profiles, err := sub.Collect(ctx, s.Subscription, s.Links)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state != "connecting" {
+		return errors.New("подключение отменено")
+	}
 	if err != nil {
 		if len(c.profiles) == 0 {
-			return fail(err)
+			return c.failLocked(err)
 		}
 		// подписка недоступна — работаем с последним известным списком
 		slog.Warn("подписка недоступна, использую прошлый список", "err", err)
@@ -179,15 +158,16 @@ func (c *Controller) startLocked(ctx context.Context) error {
 		c.subAt, c.subErr = time.Now(), ""
 	}
 	if len(profiles) == 0 {
-		return fail(errors.New("нет серверов: добавьте подписку или ссылку"))
+		return c.failLocked(errors.New("нет серверов: добавьте подписку или ссылку"))
 	}
 	c.profiles = profiles
+	s = c.s
 	o := xconf.Options{Tun: s.Tun, ProxyPort: s.ProxyPort, Verbose: s.Verbose,
 		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic}
 	start := time.Now()
 	e, err := engine.Start(o, profiles)
 	if err != nil {
-		return fail(err)
+		return c.failLocked(err)
 	}
 	logx.CaptureXray()
 	c.e, c.state = e, "on"
@@ -198,6 +178,12 @@ func (c *Controller) startLocked(ctx context.Context) error {
 		"split", s.Split, "apps", strings.Join(s.Apps, ","), "took", logx.Since(start))
 	slog.Info("текущий сервер", "server", c.nameLocked(e.Current()))
 	return nil
+}
+
+func (c *Controller) failLocked(err error) error {
+	c.state, c.err = "error", err.Error()
+	slog.Error("подключение", "err", err)
+	return err
 }
 
 // Disconnect останавливает ядро.
@@ -415,7 +401,7 @@ func server(tag string, p links.Profile, ping int) Server {
 // SaveSettings сохраняет настройки и применяет их. Список программ и подписка
 // применяются на лету; TUN, порт, QUIC и подробный лог — перезапуском ядра.
 func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bool, err error) {
-	n.normalize()
+	n.Normalize()
 	n.Apps = cleanApps(n.Apps)
 	c.mu.Lock()
 	old := c.s
@@ -431,9 +417,9 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	if on && needsRestart(old, n) {
 		slog.Info("перезапуск ядра: изменились TUN, порт или параметры ядра")
 		c.stopLocked()
-		err := c.startLocked(ctx)
+		c.state = "off"
 		c.mu.Unlock()
-		return true, err
+		return true, c.Connect(ctx)
 	}
 	c.mu.Unlock()
 	if old.Split != n.Split || !slices.Equal(old.Apps, n.Apps) {

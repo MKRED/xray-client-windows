@@ -1,0 +1,114 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+func dataDir() string {
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		base = `C:\ProgramData`
+	}
+	return filepath.Join(base, "XrayClient")
+}
+
+// installService запускает «xray-svc.exe install» с повышением прав и ждёт завершения.
+func installService() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	svc := filepath.Join(filepath.Dir(exe), "xray-svc.exe")
+	if _, err := os.Stat(svc); err != nil {
+		return fmt.Errorf("нет %s рядом с программой", filepath.Base(svc))
+	}
+	// повышение прав через UAC; PowerShell ждёт завершения и возвращает код
+	ps := fmt.Sprintf("$p = Start-Process -FilePath '%s' -ArgumentList install -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
+		strings.ReplaceAll(svc, "'", "''"))
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if strings.Contains(string(out), "canceled") || strings.Contains(string(out), "отменена") {
+			return errors.New("установка отменена")
+		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return fmt.Errorf("служба не установлена (код %d), подробности в логе", ee.ExitCode())
+		}
+		return err
+	}
+	return nil
+}
+
+func openLogs() error {
+	dir := filepath.Join(dataDir(), "logs")
+	return exec.Command("explorer.exe", dir).Start()
+}
+
+// processes — уникальные имена exe запущенных программ, кроме системных.
+func processes() []string {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(snap)
+	skip := map[string]bool{"system": true, "[system process]": true, "svchost.exe": true, "csrss.exe": true,
+		"smss.exe": true, "wininit.exe": true, "winlogon.exe": true, "services.exe": true, "lsass.exe": true,
+		"registry": true, "memory compression": true, "fontdrvhost.exe": true, "dwm.exe": true,
+		"conhost.exe": true, "runtimebroker.exe": true, "xray-svc.exe": true, "xray-client.exe": true}
+	var out []string
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		name := strings.ToLower(windows.UTF16ToString(e.ExeFile[:]))
+		if name != "" && !skip[name] && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+const runName = "XrayVPN"
+
+func autostart() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	_, _, err = k.GetStringValue(runName)
+	return err == nil
+}
+
+func setAutostart(on bool) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if !on {
+		if err := k.DeleteValue(runName); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return k.SetStringValue(runName, `"`+exe+`" --hidden`)
+}

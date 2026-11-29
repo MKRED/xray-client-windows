@@ -6,42 +6,14 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/mkred/xray-client-windows/internal/xconf"
+	"github.com/mkred/xray-client-windows/internal/api"
 )
 
-// Settings — настройки службы, хранятся в settings.json.
-type Settings struct {
-	Subscription   string          `json:"subscription"`
-	Links          []string        `json:"links"`
-	SubUpdateHours int             `json:"subUpdateHours"` // 0 — не обновлять автоматически
-	Tun            bool            `json:"tun"`
-	ProxyPort      int             `json:"proxyPort"`
-	Split          xconf.SplitMode `json:"split"`
-	Apps           []string        `json:"apps"`
-	BlockQuic      bool            `json:"blockQuic"`
-	Verbose        bool            `json:"verbose"`
-	AutoConnect    bool            `json:"autoConnect"` // подключаться при старте службы
-	Selected       string          `json:"selected"`    // ключ выбранного сервера (links.Profile.Key)
-}
+// Settings — тип живёт в api, чтобы окно не тянуло ядро.
+type Settings = api.Settings
 
 // Defaults — настройки первого запуска.
-func Defaults() Settings {
-	return Settings{SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true}
-}
-
-func (s *Settings) normalize() {
-	switch s.Split {
-	case xconf.SplitAll, xconf.SplitOnly, xconf.SplitExcept:
-	default:
-		s.Split = xconf.SplitAll
-	}
-	if s.ProxyPort <= 0 || s.ProxyPort > 65535 {
-		s.ProxyPort = 10808
-	}
-	if s.SubUpdateHours < 0 {
-		s.SubUpdateHours = 0
-	}
-}
+func Defaults() Settings { return api.Defaults() }
 
 func loadSettings(path string) (Settings, error) {
 	s := Defaults()
@@ -55,7 +27,7 @@ func loadSettings(path string) (Settings, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return Defaults(), err
 	}
-	s.normalize()
+	s.Normalize()
 	return s, nil
 }
 

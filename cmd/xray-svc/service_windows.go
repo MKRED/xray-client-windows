@@ -1,0 +1,142 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
+)
+
+// dataDir — %ProgramData%\XrayClient: настройки и логи службы.
+func dataDir() string {
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		base = `C:\ProgramData`
+	}
+	return filepath.Join(base, "XrayClient")
+}
+
+func isElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+type handler struct{}
+
+func (handler) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc.Status) (bool, uint32) {
+	st <- svc.Status{State: svc.StartPending}
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- serve(stop, false) }()
+	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				return true, 1
+			}
+			return false, 0
+		case r := <-req:
+			switch r.Cmd {
+			case svc.Interrogate:
+				st <- r.CurrentStatus
+			case svc.Stop, svc.Shutdown:
+				st <- svc.Status{State: svc.StopPending}
+				close(stop)
+				select {
+				case <-done:
+				case <-time.After(20 * time.Second):
+				}
+				return false, 0
+			}
+		}
+	}
+}
+
+func runService() error {
+	is, err := svc.IsWindowsService()
+	if err != nil {
+		return err
+	}
+	if !is {
+		return errors.New("это служба. Команды: xray-svc install | uninstall | debug")
+	}
+	return svc.Run(serviceName, handler{})
+}
+
+func install() error {
+	if !isElevated() {
+		return errors.New("нужны права администратора")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if err == nil {
+		// уже есть — обновляем путь (например, после переноса папки)
+		cfg, cerr := s.Config()
+		if cerr == nil && cfg.BinaryPathName != `"`+exe+`"` {
+			cfg.BinaryPathName = `"` + exe + `"`
+			s.UpdateConfig(cfg)
+		}
+	} else {
+		s, err = m.CreateService(serviceName, exe, mgr.Config{
+			DisplayName: "Xray Client",
+			Description: "VPN-ядро Xray: TUN и локальный прокси. Управляется из окна Xray Client.",
+			StartType:   mgr.StartAutomatic,
+		})
+		if err != nil {
+			return fmt.Errorf("создание службы: %w", err)
+		}
+		// перезапуск при падении: через 5 с, 5 с, 30 с
+		s.SetRecoveryActions([]mgr.RecoveryAction{
+			{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+		}, 24*60*60)
+	}
+	defer s.Close()
+	if st, err := s.Query(); err == nil && st.State == svc.Running {
+		fmt.Println("служба уже работает")
+		return nil
+	}
+	if err := s.Start(); err != nil {
+		return fmt.Errorf("запуск службы: %w", err)
+	}
+	fmt.Println("служба установлена и запущена")
+	return nil
+}
+
+func uninstall() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if err != nil {
+		return errors.New("служба не установлена")
+	}
+	defer s.Close()
+	if st, err := s.Control(svc.Stop); err == nil {
+		for i := 0; i < 40 && st.State != svc.Stopped; i++ {
+			time.Sleep(500 * time.Millisecond)
+			if st, err = s.Query(); err != nil {
+				break
+			}
+		}
+	}
+	if err := s.Delete(); err != nil {
+		return err
+	}
+	fmt.Println("служба удалена")
+	return nil
+}

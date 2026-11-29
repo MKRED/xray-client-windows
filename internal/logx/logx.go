@@ -144,12 +144,20 @@ func Setup(path string, verbose bool, console io.Writer) (*Rotator, error) {
 	if console != nil {
 		w = io.MultiWriter(rot, console)
 	}
-	lvl := slog.LevelInfo
-	if verbose {
-		lvl = slog.LevelDebug
-	}
-	slog.SetDefault(slog.New(&handler{mu: &sync.Mutex{}, w: w, level: lvl}))
+	SetVerbose(verbose)
+	slog.SetDefault(slog.New(&handler{mu: &sync.Mutex{}, w: w, level: &level}))
 	return rot, nil
+}
+
+var level slog.LevelVar
+
+// SetVerbose включает подробный лог (каждое соединение ядра) без перезапуска.
+func SetVerbose(v bool) {
+	if v {
+		level.Set(slog.LevelDebug)
+	} else {
+		level.Set(slog.LevelInfo)
+	}
 }
 
 // CaptureXray направляет лог ядра в тот же файл с источником core.
@@ -160,18 +168,37 @@ func CaptureXray() {
 
 type xrayHandler struct{ l *slog.Logger }
 
-func (h xrayHandler) Handle(m xlog.Message) {
+// noisy — ошибки ядра, которые не означают проблему. Например, системные
+// соединения Windows (DNS, широковещательные), для которых нельзя определить
+// процесс: они идут напрямую и на работу не влияют.
+var noisy = []string{
+	"Unables to find local process name",
+	"Unable to find local process name",
+}
+
+func xrayLevel(m xlog.Message) slog.Level {
 	// Info ядра пишет строку на каждое соединение — в обычном логе это шум, только в подробном
-	lvl := slog.LevelDebug
-	if g, ok := m.(*xlog.GeneralMessage); ok {
-		switch g.Severity {
-		case xlog.Severity_Error:
-			lvl = slog.LevelError
-		case xlog.Severity_Warning:
-			lvl = slog.LevelWarn
-		}
+	g, ok := m.(*xlog.GeneralMessage)
+	if !ok {
+		return slog.LevelDebug
 	}
-	h.l.Log(context.Background(), lvl, m.String())
+	switch g.Severity {
+	case xlog.Severity_Error:
+		s := m.String()
+		for _, n := range noisy {
+			if strings.Contains(s, n) {
+				return slog.LevelDebug
+			}
+		}
+		return slog.LevelError
+	case xlog.Severity_Warning:
+		return slog.LevelWarn
+	}
+	return slog.LevelDebug
+}
+
+func (h xrayHandler) Handle(m xlog.Message) {
+	h.l.Log(context.Background(), xrayLevel(m), m.String())
 }
 
 // Since — короткая длительность для логов: 1.2s, 340ms.

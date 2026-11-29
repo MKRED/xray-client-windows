@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xray VPN</title>
+<style>
+/* Тёмная палитра Android-приложения */
+:root{color-scheme:dark;--bg:#0F1115;--s:#181B21;--s2:#12151A;--b:#262A33;--chip:#232833;--t:#E7E9EE;--m:#9AA1AD;--a:#3DDC84;--at:#7EE2A8;--abg:#1C2A22;--w:#F5B971;--wbg:#2E261A;--e:#FF8A80;--ebg:#2E1C1C;--bl:#6EA8FE}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--t);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+.app{display:grid;grid-template-columns:92px minmax(0,1fr);height:100%}
+.rail{background:var(--s2);border-right:1px solid var(--b);display:flex;flex-direction:column;justify-content:center;gap:6px;padding:8px}
+.rail button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;color:var(--m);font-size:12px;border-radius:12px}
+.rail button i{display:grid;place-items:center;width:56px;height:30px;border-radius:15px}
+.rail button[aria-current=true]{color:var(--at)}
+.rail button[aria-current=true] i{background:var(--abg)}
+.rail button:hover i{background:#1b1f27}
+.rail button:focus-visible i{outline:2px solid var(--at)}
+svg.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+main{overflow-y:auto;padding:16px 28px 28px}
+.scr{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hd h1{flex:1;margin:0;font-size:20px;font-weight:700}
+.ib{all:unset;cursor:pointer;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:var(--t)}
+.ib:hover{background:#1d2129}
+.center{display:flex;flex-direction:column;align-items:center;gap:14px}
+.st{font-size:26px;font-weight:700;text-align:center}
+.sub{color:var(--m);text-align:center;font-variant-numeric:tabular-nums}
+.pw{all:unset;cursor:pointer;width:180px;height:180px;border-radius:50%;border:3px solid #3A3F4A;background:#15181E;padding:13px;box-sizing:border-box}
+.pw div{width:100%;height:100%;border-radius:50%;background:#1C1F26;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--m);font-weight:600}
+.pw svg{width:52px;height:52px}
+.on .pw{border-color:var(--a)}
+.on .pw div{background:var(--abg);color:var(--at)}
+.on .st{color:var(--at)}
+.wait .pw{border-color:var(--w);animation:pulse 1.2s infinite}
+.wait .st{color:var(--w)}
+@keyframes pulse{50%{border-color:#5a4a30}}
+.pw[disabled]{cursor:default;opacity:.5}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:var(--s);border:1px solid var(--b);color:var(--t);font-size:13px;cursor:pointer}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--m)}
+.on .chip .dot{background:var(--a)}
+.card{background:var(--s);border:1px solid var(--b);border-radius:16px;padding:14px 16px}
+.card.warn{background:var(--wbg);border-color:#5a4a30}
+.card.err{background:var(--ebg);border-color:#5a3030}
+.col{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;align-items:center;gap:14px}
+.grow{flex:1}
+.nm{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.n2{font-size:14px;font-weight:600}
+.mt{font-size:13px;color:var(--m)}
+.ping{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.g{color:var(--at)}.y{color:var(--w)}.r{color:var(--e)}.mu{color:var(--m)}
+.btn{all:unset;cursor:pointer;padding:9px 16px;border-radius:12px;background:var(--a);color:var(--bg);font-weight:600;text-align:center;white-space:nowrap}
+.btn.o{background:none;border:1px solid #5A6070;color:var(--t);padding:8px 15px}
+.btn.s{padding:6px 12px}
+.btn:hover{filter:brightness(1.1)}
+.btn[disabled]{opacity:.5;cursor:default}
+h2{margin:6px 0 -4px;font-size:13px;font-weight:600;color:var(--m)}
+.list{display:flex;flex-direction:column;padding:0}
+.list .it{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--b)}
+.list .it:first-child{border-top:0}
+.list .it.pick{cursor:pointer}
+.list .it.pick:hover{background:#1c2027}
+.list .it.sel{background:var(--abg)}
+.rad{width:16px;height:16px;border-radius:50%;border:2px solid #5A6070;flex:none}
+.sel .rad{border-color:var(--a);box-shadow:inset 0 0 0 3px var(--abg),inset 0 0 0 8px var(--a)}
+.tag{font-size:11.5px;padding:2px 8px;border-radius:6px;background:var(--chip);color:var(--m);white-space:nowrap}
+.seg{display:flex;background:var(--s2);border:1px solid var(--b);border-radius:12px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button{all:unset;cursor:pointer;flex:1;text-align:center;padding:7px 10px;border-radius:9px;color:var(--m);font-size:13px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--abg);color:var(--at);font-weight:600}
+.sw{width:40px;height:22px;border-radius:11px;background:#3A3F4A;position:relative;flex:none;cursor:pointer;border:0;padding:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#cfd3da;transition:left .15s}
+.sw[aria-checked=true]{background:var(--a)}
+.sw[aria-checked=true]::after{left:21px;background:var(--bg)}
+input.f,textarea.f,select.f{font:inherit;background:var(--s2);border:1px solid #5A6070;border-radius:10px;padding:8px 12px;color:var(--t);outline:none;user-select:text}
+input.f,textarea.f{flex:1;width:100%}
+input.f:focus,textarea.f:focus,select.f:focus{border-color:var(--a)}
+textarea.f{min-height:96px;resize:vertical;font:12.5px/1.5 Consolas,monospace}
+.x{all:unset;cursor:pointer;color:var(--m);width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
+.x:hover{background:#262a33;color:var(--t)}
+.log{background:#0b0d10;border:1px solid var(--b);border-radius:12px;padding:10px 12px;font:12.5px/1.6 Consolas,"Cascadia Mono",monospace;overflow:auto;white-space:pre;height:calc(100vh - 210px);min-height:240px;user-select:text}
+.log .tm{color:#6b7280}.log .s{color:var(--bl)}.log .c{color:#c4a7ff}.log .wn{color:var(--w)}.log .er{color:var(--e)}.log .db{color:#6b7280}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#262a33;border:1px solid #3a3f4a;color:var(--t);padding:9px 16px;border-radius:12px;font-size:13px;max-width:80%;box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.empty{text-align:center;color:var(--m);padding:28px 16px}
+@media(max-width:600px){.app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}.rail{order:2;flex-direction:row;justify-content:space-around;border-right:0;border-top:1px solid var(--b);padding:6px 2px}.rail button i{width:48px}main{padding:12px 16px 20px}.pw{width:160px;height:160px}.log{height:50vh}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" id="rail"></nav>
+  <main id="main"></main>
+</div>
+<div class="toast" id="toast"></div>
+<script type="module">
+// ---- Связь с программой: в Wails — App.Call → служба; в превью — пример данных ----
+let backend;
+try {
+  if (!/wails/.test(location.host)) throw 0;
+  const {Call} = await import('/wails/runtime.js');
+  const fn = (m, ...a) => Call.ByName('main.App.' + m, ...a);
+  backend = {
+    call: async (method, params) => JSON.parse(await fn('Call', method, params === undefined ? '' : JSON.stringify(params)) || 'null'),
+    installService: () => fn('InstallService'),
+    openLogs: () => fn('OpenLogs'),
+    processes: () => fn('Processes'),
+    autostart: () => fn('Autostart'),
+    setAutostart: v => fn('SetAutostart', v),
+    version: () => fn('Version'),
+  };
+} catch { backend = window.XRAY_MOCK || makeMock(); }
+
+// ---- Иконки ----
+const P = {
+  power:['M12 3v9','M6.3 7.3a8 8 0 1 0 11.4 0'],
+  servers:['M5 4h14a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-2a2 2 0 0 1 2 -2z','M5 14h14a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-2a2 2 0 0 1 2 -2z'],
+  link:['M10 13a5 5 0 0 0 7.5 0.5l3 -3a5 5 0 0 0 -7 -7l-1.7 1.7','M14 11a5 5 0 0 0 -7.5 -0.5l-3 3a5 5 0 0 0 7 7l1.7 -1.7'],
+  lines:['M4 6h16','M4 12h16','M4 18h10'],
+  settings:['M4 6h10','M18 6h2','M4 18h4','M12 18h8','M4 12h2','M10 12h10','M14 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0','M8 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0','M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0'],
+  refresh:['M21 12a9 9 0 1 1 -2.6 -6.4','M21 3v6h-6'],
+  chevron:['M9 6l6 6l-6 6'],
+  x:['M6 6l12 12','M18 6l-12 12'],
+  alert:['M12 9v4','M12 17h.01','M10.3 3.9l-8.1 14a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7 -3l-8.1 -14a2 2 0 0 0 -3.4 0z'],
+};
+const ic = n => `<svg class="ic" viewBox="0 0 24 24">${P[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+
+const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['sources','Источники','link'],['logs','Логи','lines'],['settings','Настройки','settings']];
+const splitNames = {all:'Все приложения', only:'Только выбранные', except:'Кроме выбранных'};
+const S = {tab:'home', st:null, noService:false, busy:'', lvl:'all', logs:[], autostart:false, procs:[], uiVersion:''};
+
+// ---- Утилиты ----
+let toastT;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }
+async function call(method, params){
+  try { const r = await backend.call(method, params); S.noService = false; return r; }
+  catch(e){ const m = String(e?.message ?? e); if (/служба не запущена/.test(m)) { S.noService = true; render(); } else toast(m); throw e; }
+}
+const pc = p => p<0?'r':p===0?'mu':p<150?'g':'y';
+const pt = p => p<0?'недоступен':p===0?'—':p+' мс';
+const uptime = s => [s/3600,s%3600/60,s%60].map(x=>String(Math.floor(x)).padStart(2,'0')).join(':');
+function ago(iso){
+  if (!iso || iso.startsWith('0001')) return 'ещё не загружалась';
+  const m = Math.round((Date.now()-new Date(iso))/60000);
+  return m<1?'только что':m<60?m+' мин назад':Math.round(m/60)+' ч назад';
+}
+function size(b){ if(b<1024) return b+' Б'; const u=['КБ','МБ','ГБ','ТБ']; let i=-1; do{b/=1024;i++}while(b>=1024&&i<3); return b.toFixed(b<10?1:0)+' '+u[i]; }
+const proto = s => [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks'})[s.protocol]||s.protocol, s.security==='reality'?'Reality':s.security==='tls'?'TLS':'', s.network].filter(Boolean).join(' · ');
+const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-checked="${!!v}" aria-label="${esc(label)}"></button>`;
+
+async function refresh(){
+  try { S.st = await call('status'); } catch {}
+  render();
+}
+async function saveSettings(patch, msg){
+  const n = {...S.st.settings, ...patch};
+  try {
+    const r = await call('saveSettings', n);
+    toast(r?.restarted ? 'Сохранено, ядро перезапущено' : (msg || 'Сохранено'));
+  } catch {}
+  refresh();
+}
+
+// ---- Экраны ----
+function serviceCard(){
+  return `<div class="card warn col"><div class="row">${ic('alert')}<div class="grow"><div class="n2">Служба не запущена</div>
+   <div class="mt">VPN работает в фоновой службе Windows: она держит TUN, даже когда окно закрыто. Установка попросит права администратора.</div></div></div>
+   <button class="btn" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Устанавливаю…':'Установить службу'}</button></div>`;
+}
+const screens = {
+home(){
+  const st = S.st, s = st?.settings;
+  const cur = st?.servers?.find(x=>x.tag===st.current);
+  const state = st?.state || 'off';
+  const cls = state==='on'?'on':state==='connecting'?'wait':'';
+  const title = {on:'Подключено', connecting:'Подключение…', error:'Ошибка', off:'Отключено'}[state];
+  const subline = state==='on' ? `В сети ${uptime(st.uptimeSec)} · ↑ ${size(st.up)} ↓ ${size(st.down)}` : state==='connecting' ? 'Загружаю подписку и запускаю ядро' : 'Нажмите, чтобы подключиться';
+  const noServers = st && !st.servers?.length;
+  return `<div class="scr ${cls}">
+  <div class="hd"><h1>Xray VPN</h1><button class="ib" title="Обновить подписку" data-act="refreshSub">${ic('refresh')}</button></div>
+  ${S.noService ? serviceCard() : ''}
+  ${state==='error' && st.error ? `<div class="card err row">${ic('alert')}<div class="grow"><div class="n2">Не удалось подключиться</div><div class="mt">${esc(st.error)}</div></div></div>` : ''}
+  ${s?.tun && !st.elevated ? `<div class="card warn row">${ic('alert')}<div class="grow mt">Служба запущена без прав администратора, TUN не заработает. Переустановите службу.</div></div>` : ''}
+  <div class="center">
+    <div><div class="st">${title}</div><div class="sub">${subline}</div></div>
+    <button class="pw" data-act="power" ${S.noService||!st||state==='connecting'?'disabled':''} aria-label="${state==='on'?'Отключить':'Подключить'}"><div>${ic('power')}${state==='on'?'Отключить':'Подключить'}</div></button>
+    ${s ? `<div class="chips"><span class="chip" data-tab="settings"><span class="dot"></span>${splitNames[s.split]}${s.split!=='all'?': '+s.apps.length:''}</span>
+    <span class="chip" data-tab="settings">${s.tun?'TUN':'Без TUN'} · прокси 127.0.0.1:${s.proxyPort}</span></div>` : ''}
+  </div>
+  ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${esc(proto(cur))}</div></div><span class="ping ${pc(cur.pingMs)}" style="font-size:18px">${pt(cur.pingMs)}</span>${ic('chevron')}</div>`
+   : noServers && !S.noService ? `<div class="card row" style="cursor:pointer" data-tab="sources"><div class="grow"><div class="n2">Нет серверов</div><div class="mt">Добавьте подписку или ссылку на сервер</div></div>${ic('chevron')}</div>` : ''}
+  </div>`;
+},
+servers(){
+  const st = S.st, on = st?.state==='on';
+  const list = st?.servers || [];
+  return `<div class="scr"><div class="hd"><h1>Серверы</h1><button class="btn o" data-act="ping" ${!on||S.busy?'disabled':''}>${S.busy==='ping'?'Проверяю…':'Проверить пинг'}</button></div>
+  <div class="mt">${on ? 'Смена сервера не трогает TUN: открытые соединения, в том числе PuTTY, продолжают работать.' : 'Пинг проверяется через ядро, поэтому сначала подключитесь. Выбор сервера запомнится.'}</div>
+  ${list.length ? `<div class="card list">${list.map(s=>`<div class="it pick ${s.tag===st.current?'sel':''}" data-srv="${esc(s.tag)}"><span class="rad"></span><div class="grow"><div class="nm">${esc(s.name)}</div><div class="mt">${esc(proto(s))}${on && (s.up||s.down) ? ` · ↑ ${size(s.up)} ↓ ${size(s.down)}` : ''}</div></div><span class="ping ${pc(s.pingMs)}">${pt(s.pingMs)}</span></div>`).join('')}</div>`
+   : `<div class="card empty">Серверов пока нет. Добавьте подписку на вкладке «Источники».</div>`}
+  </div>`;
+},
+sources(){
+  const st = S.st, s = st?.settings;
+  if (!s) return `<div class="scr"><div class="hd"><h1>Источники</h1></div>${S.noService?serviceCard():''}</div>`;
+  const hours = [0,1,3,6,12,24];
+  return `<div class="scr"><div class="hd"><h1>Источники</h1></div>
+  <h2>Подписка</h2>
+  <div class="card col">
+    <input class="f" id="subUrl" placeholder="https://… ссылка на подписку" value="${esc(s.subscription)}" spellcheck="false">
+    <div class="row" style="flex-wrap:wrap"><div class="grow mt">${s.subscription ? `${st.servers?.length||0} серверов · обновлена ${ago(st.subAt)}` : 'Не задана'}</div>
+      <label class="mt">Автообновление <select class="f" id="subHours" style="padding:5px 8px">${hours.map(h=>`<option value="${h}" ${s.subUpdateHours===h?'selected':''}>${h?'каждые '+h+' ч':'выключено'}</option>`).join('')}</select></label>
+      <button class="btn o s" data-act="refreshSub" ${!s.subscription||S.busy?'disabled':''}>${S.busy==='refreshSub'?'Обновляю…':'Обновить'}</button></div>
+    ${st.subError ? `<div class="mt r">${esc(st.subError)}</div>` : ''}
+    <div class="mt">Обновление меняет список серверов на лету: TUN не пересоздаётся, открытые соединения не рвутся.</div>
+  </div>
+  <h2>Свои серверы</h2>
+  <div class="card col">
+    <textarea class="f" id="links" placeholder="По одной ссылке на строку: vless://, vmess://, trojan://, ss://" spellcheck="false">${esc((s.links||[]).join('\n'))}</textarea>
+  </div>
+  <button class="btn" data-act="saveSources" style="align-self:flex-start">Сохранить</button>
+  </div>`;
+},
+logs(){
+  const L = S.logs.filter(l => S.lvl==='all' || / (WARN|ERROR) /.test(l));
+  const line = l => {
+    const m = l.match(/^(\S+ \S+) (\S+)\s+(\S+)\s+(.*)$/);
+    if (!m) return esc(l);
+    const lv = {WARN:'wn', ERROR:'er', DEBUG:'db'}[m[2]] || '';
+    return `<span class="tm">${esc(m[1])}</span> <span class="${lv}">${m[2].padEnd(5)}</span> <span class="${m[3]==='core'?'c':'s'}">${m[3].padEnd(4)}</span> ${esc(m[4])}`;
+  };
+  return `<div class="scr"><div class="hd"><h1>Логи</h1><button class="btn o" data-act="copyLogs">Копировать</button><button class="btn o" data-act="openLogs">Папка</button></div>
+  <div class="seg" style="max-width:340px"><button data-lvl="all" aria-pressed="${S.lvl==='all'}">Все</button><button data-lvl="warn" aria-pressed="${S.lvl==='warn'}">Предупреждения и ошибки</button></div>
+  <div class="log" id="log">${L.length ? L.map(line).join('\n') : '<span class="tm">Пусто</span>'}</div>
+  <div class="mt">%ProgramData%\\XrayClient\\logs · по 5 МБ, 5 файлов · ссылки, UUID и пути подписок скрыты</div></div>`;
+},
+settings(){
+  const st = S.st, s = st?.settings;
+  if (!s) return `<div class="scr"><div class="hd"><h1>Настройки</h1></div>${S.noService?serviceCard():''}</div>`;
+  const opts = S.procs.filter(p => !s.apps.includes(p));
+  return `<div class="scr"><div class="hd"><h1>Настройки</h1></div>
+  <h2>Раздельное туннелирование</h2>
+  <div class="card col">
+   <div class="seg">${Object.entries(splitNames).map(([k,t])=>`<button data-split="${k}" aria-pressed="${s.split===k}">${t}</button>`).join('')}</div>
+   <div class="mt">${s.split==='all'?'Через VPN идёт весь трафик из TUN.':s.split==='only'?'Через VPN идут только эти программы, остальные напрямую, но тоже через TUN.':'Эти программы идут напрямую, остальные через VPN.'} Применяется без переподключения.</div>
+   ${s.split==='all' ? '' : `<div class="list" style="margin:0 -16px">${s.apps.length ? s.apps.map(a=>`<div class="it"><div class="grow n2">${esc(a)}</div><button class="x" data-rmapp="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') : '<div class="it mt">Список пуст</div>'}</div>
+   <div class="row"><input class="f" id="appIn" list="procs" placeholder="program.exe или выберите из запущенных" spellcheck="false"><datalist id="procs">${opts.map(p=>`<option value="${esc(p)}">`).join('')}</datalist><button class="btn o" data-act="addApp">Добавить</button></div>`}
+  </div>
+  <h2>Подключение</h2>
+  <div class="card list">
+   <div class="it"><div class="grow"><div class="n2">TUN</div><div class="mt">Нужен для выбора программ. Без него работает только локальный прокси</div></div>${sw('tun',s.tun,'TUN')}</div>
+   <div class="it"><div class="grow"><div class="n2">Локальный прокси</div><div class="mt">socks и http на 127.0.0.1, без пароля</div></div><input class="f" id="port" value="${s.proxyPort}" inputmode="numeric" style="flex:none;width:84px;text-align:center" aria-label="Порт"></div>
+   <div class="it"><div class="grow"><div class="n2">Блокировать QUIC</div><div class="mt">Браузеры переходят на TCP, так стабильнее через VPN</div></div>${sw('blockQuic',s.blockQuic,'QUIC')}</div>
+   <div class="it"><div class="grow"><div class="n2">Подключаться при запуске</div><div class="mt">Служба подключится сама после включения компьютера</div></div>${sw('autoConnect',s.autoConnect,'Автоподключение')}</div>
+  </div>
+  <h2>Прочее</h2>
+  <div class="card list">
+   <div class="it"><div class="grow"><div class="n2">Значок в трее при входе в Windows</div><div class="mt">Окно запускается свёрнутым</div></div>${sw('autostart',S.autostart,'Автозапуск')}</div>
+   <div class="it"><div class="grow"><div class="n2">Подробный лог</div><div class="mt">Каждое соединение ядра, включая адреса сайтов</div></div>${sw('verbose',s.verbose,'Подробный лог')}</div>
+  </div>
+  <div class="mt">Версия ${esc(st.version)} · Xray-core 26.11.9</div>
+  </div>`;
+}};
+
+function render(){
+  $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}</i>${t}</button>`).join('');
+  // не перерисовывать экран, пока человек печатает
+  const a = document.activeElement;
+  if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;
+  const log = $('log'), atBottom = !log || log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  $('main').innerHTML = screens[S.tab]();
+  const nl = $('log'); if (nl && atBottom) nl.scrollTop = nl.scrollHeight;
+}
+
+async function busy(name, fn){ S.busy=name; render(); try { await fn(); } catch {} S.busy=''; await refresh(); }
+
+const actions = {
+  async power(){ await busy('power', ()=> call(S.st.state==='on'?'disconnect':'connect')); },
+  async ping(){ await busy('ping', ()=> call('ping')); },
+  async refreshSub(){ await busy('refreshSub', async ()=>{ const d = await call('refresh'); toast(S.st?.state==='on' ? `Подписка обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
+  async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба установлена'); } catch(e){ toast(String(e?.message??e)); } }); },
+  async saveSources(){ await saveSettings({subscription: $('subUrl').value.trim(), links: $('links').value.split('\n').map(x=>x.trim()).filter(Boolean)}, 'Сохранено, список серверов обновляется'); },
+  async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
+  async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
+  async openLogs(){ try { await backend.openLogs(); } catch(e){ toast(String(e?.message??e)); } },
+};
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp]');
+  if (!t || t.disabled) return;
+  const d = t.dataset;
+  if (d.tab){ S.tab = d.tab; render(); onTab(); return; }
+  if (d.act) return actions[d.act]?.();
+  if (d.lvl){ S.lvl = d.lvl; render(); return; }
+  if (d.srv){ if (d.srv===S.st.current) return; try { await call('use', {tag:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); } catch {} return refresh(); }
+  if (d.split){ try { await call('split', {mode:d.split, apps:S.st.settings.apps}); } catch {} return refresh(); }
+  if (d.rmapp) return saveSettings({apps:S.st.settings.apps.filter(a=>a!==d.rmapp)}, 'Убрано без переподключения');
+  if (d.sw){
+    const v = t.getAttribute('aria-checked') !== 'true';
+    if (d.sw==='autostart'){ try { await backend.setAutostart(v); S.autostart=v; } catch(e){ toast(String(e?.message??e)); } render(); return; }
+    return saveSettings({[d.sw]: v});
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
+  if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
+});
+document.addEventListener('keydown', e => { if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
+
+async function onTab(){
+  if (S.tab==='settings'){ try { S.procs = await backend.processes(); S.autostart = await backend.autostart(); } catch {} render(); }
+  if (S.tab==='logs') pollLogs();
+}
+async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; } catch {} render(); }
+
+setInterval(()=>{ if (!document.hidden && !S.busy) { refresh(); if (S.tab==='logs') pollLogs(); } }, 1500);
+refresh();
+
+// ---- Пример данных для превью без программы ----
+function makeMock(){
+  const mk = (name, protocol, security, network, ping) => ({name, protocol, security, network, address:'example.net', pingMs:ping, up:0, down:0});
+  const base = [mk('🇳🇱 Нидерланды','vless','reality','tcp',48), mk('🇫🇮 Финляндия','vless','reality','xhttp',39), mk('🇩🇪 Германия','vless','tls','ws',61),
+    mk('🇺🇸 США, Нью-Йорк','trojan','tls','grpc',172), mk('🇵🇱 Польша','vmess','tls','ws',-1), mk('🇰🇿 Казахстан','vless','reality','tcp',88), mk('Мой VPS','vless','reality','tcp',57)];
+  const m = {state:'on', current:'srv-1', start:Date.now()-5047000, up:0, down:0, subAt:new Date(Date.now()-7200000).toISOString(),
+    settings:{subscription:'https://sub.example.com/***', links:['vless://…@my-vps.example:443#Мой VPS'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, verbose:false, autoConnect:true}};
+  const tags = () => base.map((s,i)=>({...s, tag:(m.state==='on'?'srv-':'off-')+(i+1)}));
+  const logs = [
+    '2026-11-30 09:12:03.118 INFO  svc  служба запущена version=0.1.0 data=C:\\ProgramData\\XrayClient',
+    '2026-11-30 09:12:03.580 INFO  svc  подписка загружена url=https://sub.example.com/*** servers=7 took=462ms',
+    '2026-11-30 09:12:04.811 INFO  svc  ядро запущено servers=7 tun=true proxy=10808 split=only apps=putty.exe,chrome.exe,telegram.exe took=1.231s',
+    '2026-11-30 09:12:04.811 INFO  svc  текущий сервер server=🇳🇱 Нидерланды',
+    '2026-11-30 10:02:11.342 WARN  core [Warning] common/errors: The feature gRPC transport is deprecated',
+    '2026-11-30 11:12:05.004 INFO  svc  подписка обновлена без перезапуска added=1 removed=1 kept=6 current=🇳🇱 Нидерланды',
+    '2026-11-30 11:20:40.517 INFO  svc  переключение: новые соединения идут через другой сервер, открытые и TUN не тронуты from=🇫🇮 Финляндия to=🇳🇱 Нидерланды',
+    '2026-11-30 11:21:02.093 ERROR core [Error] proxy/vmess: failed to dial: i/o timeout',
+  ];
+  const wait = ms => new Promise(r=>setTimeout(r,ms));
+  return {
+    async call(method, p){
+      await wait(method==='status'?0:300);
+      switch(method){
+      case 'status': {
+        const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
+        const list = tags().map((s,i)=> m.state==='on' && i===0 ? {...s, up:up*21000, down:up*380000} : s);
+        return {version:'0.1.0', state:m.state, uptimeSec:up, current:m.state==='on'?m.current:m.current.replace('srv-','off-'), servers:list, up:up*21000, down:up*380000, subAt:m.subAt, settings:m.settings, elevated:true};
+      }
+      case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); m.current=m.current.replace('off-','srv-'); return null;
+      case 'disconnect': m.state='off'; return null;
+      case 'use': m.current = p.tag.replace('off-', m.state==='on'?'srv-':'off-'); return null;
+      case 'split': m.settings = {...m.settings, split:p.mode, apps:p.apps}; return null;
+      case 'ping': await wait(900); base.forEach(s=>{ if(s.pingMs>=0) s.pingMs = Math.max(20, s.pingMs + Math.round(Math.random()*20-10)); }); return null;
+      case 'refresh': await wait(600); m.subAt = new Date().toISOString(); return {Added:0, Removed:0, Kept:7};
+      case 'saveSettings': { const restarted = m.state==='on' && (p.tun!==m.settings.tun || p.proxyPort!==m.settings.proxyPort || p.blockQuic!==m.settings.blockQuic || p.verbose!==m.settings.verbose); m.settings = p; return {restarted}; }
+      case 'logs': return logs;
+      }
+    },
+    async installService(){},
+    async openLogs(){ toast('В программе откроется папка логов'); },
+    async processes(){ return ['putty.exe','chrome.exe','telegram.exe','discord.exe','steam.exe','code.exe','winscp.exe']; },
+    async autostart(){ return true; },
+    async setAutostart(){},
+    async version(){ return '0.1.0'; },
+  };
+}
+</script>
+</body>
+</html>

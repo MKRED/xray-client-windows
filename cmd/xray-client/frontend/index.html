@@ -54,6 +54,10 @@ main{overflow-y:auto;padding:16px 28px 28px}
 .nm{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .n2{font-size:14px;font-weight:600}
 .mt{font-size:13px;color:var(--m)}
+.bar{height:6px;border-radius:3px;background:var(--chip);overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;background:var(--a);border-radius:3px;transition:width .4s}
+.bar.ind i{width:35%!important;animation:ind 1.2s ease-in-out infinite}
+@keyframes ind{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
 .ping{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .g{color:var(--at)}.y{color:var(--w)}.r{color:var(--e)}.mu{color:var(--m)}
 .btn{all:unset;cursor:pointer;padding:9px 16px;border-radius:12px;background:var(--a);color:var(--bg);font-weight:600;text-align:center;white-space:nowrap}
@@ -168,6 +172,8 @@ async function refresh(){
     S.st = st;
     // служба уже новой версии — окно перезапускается из нового файла
     if (newer(st.version, S.uiVersion)) { S.updating = 0; backend.restartWindow?.().catch(()=>{}); }
+    // служба ушла на перезапуск: дальше ждём её новую версию
+    else if (st.update.state==='installing' && st.update.stage==='restart' && !S.updating) { S.updating = st.update.version; S.updatingAt = Date.now(); }
   } catch {}
   render();
 }
@@ -186,9 +192,18 @@ function serviceCard(){
    <div class="mt">VPN работает в фоновой службе Windows: она держит TUN, даже когда окно закрыто. Установка попросит права администратора.</div></div></div>
    <button class="btn" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Устанавливаю…':'Установить службу'}</button></div>`;
 }
+const STAGES = {download:'Скачиваю', verify:'Проверяю контрольную сумму', install:'Заменяю файлы', restart:'Перезапускаю службу'};
+function progressCard(v, stage, pct){
+  const det = stage==='download';
+  const hint = stage==='restart' ? 'VPN вернётся через несколько секунд, окно откроется заново само.' : 'VPN пока работает как обычно.';
+  return `<div class="card"><div class="row"><div class="n2 grow">Обновление до v${esc(v)}</div><div class="mt" style="font-variant-numeric:tabular-nums">${STAGES[stage]||'Готовлю'}${det?' '+pct+'%':'…'}</div></div>
+    <div class="bar${det?'':' ind'}" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${det?`aria-valuenow="${pct}"`:''}><i style="width:${det?pct:100}%"></i></div>
+    <div class="mt" style="margin-top:8px">${hint}</div></div>`;
+}
 function updateCard(st){
   const u = st?.update;
-  if (S.updating) return `<div class="card row"><div class="grow"><div class="n2">Устанавливаю v${esc(S.updating)}…</div><div class="mt">Служба перезапускается, VPN вернётся через несколько секунд. Окно откроется заново само.</div></div></div>`;
+  if (S.updating) return progressCard(S.updating, 'restart', 100);
+  if (u?.state==='installing') return progressCard(u.version, u.stage, u.progress||0);
   if (!u || u.state!=='available') return '';
   return `<div class="card col"><div class="row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Доступно обновление v${esc(u.version)}</div>
     <div class="mt">VPN переподключится на несколько секунд, открытые соединения оборвутся один раз.</div></div>
@@ -291,7 +306,7 @@ settings(){
   <h2>Обновления</h2>
   <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Версия ${esc(st.version)} · Xray-core 26.11.9</div>
     <div class="mt">${updLine(st.update)}</div></div>
-    ${st.update.state==='available' ? `<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(st.update.version)}</button>`
+    ${st.update.state==='installing'||S.updating ? '' : st.update.state==='available' ? `<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(st.update.version)}</button>`
       : `<button class="btn o" data-act="checkUpdate" ${S.busy||st.update.state==='checking'?'disabled':''}>${S.busy==='checkUpdate'||st.update.state==='checking'?'Проверяю…':'Проверить'}</button>`}
   </div>
   </div>`;
@@ -301,6 +316,7 @@ function updLine(u){
   if (u.state==='error') return 'Не удалось проверить: ' + esc(u.error);
   if (u.state==='available') return 'Доступна версия ' + esc(u.version);
   if (u.state==='checking') return 'Проверяю…';
+  if (u.state==='installing') return 'Устанавливаю v' + esc(u.version) + '…';
   return (u.checkedAt && !u.checkedAt.startsWith('0001') ? 'Установлена последняя версия, проверено ' + ago(u.checkedAt) : 'Проверка при запуске и раз в 6 часов');
 }
 function render(){
@@ -329,9 +345,9 @@ const actions = {
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
   async checkUpdate(){ await busy('checkUpdate', async ()=>{ const u = await call('checkUpdate'); toast(u?.state==='available' ? 'Доступна версия ' + u.version : 'Установлена последняя версия'); }); },
   async applyUpdate(){
-    const v = S.st.update.version;
+    // служба возвращается сразу, ход установки приходит в status
     S.busy = 'applyUpdate'; render();
-    try { await call('applyUpdate'); S.updating = v; S.updatingAt = Date.now(); }
+    try { await call('applyUpdate'); S.st.update = {...S.st.update, state:'installing', stage:'download', progress:0}; }
     catch {}
     S.busy = ''; render();
   },
@@ -410,7 +426,15 @@ function makeMock(){
       case 'saveSettings': { const restarted = m.state==='on' && (p.tun!==m.settings.tun || p.proxyPort!==m.settings.proxyPort || p.blockQuic!==m.settings.blockQuic || p.verbose!==m.settings.verbose); m.settings = p; return {restarted}; }
       case 'logs': return logs;
       case 'checkUpdate': await wait(700); m.update = {...m.update, checkedAt:new Date().toISOString()}; return m.update;
-      case 'applyUpdate': await wait(1200); m.update = {state:'idle', checkedAt:new Date().toISOString()}; return null;
+      case 'applyUpdate': {
+        m.update = {...m.update, state:'installing', stage:'download', progress:0};
+        const t = setInterval(()=>{ const u = m.update;
+          if (u.stage==='download' && u.progress<100) u.progress = Math.min(100, u.progress+7);
+          else if (u.stage==='download') u.stage='verify';
+          else if (u.stage==='verify') u.stage='install';
+          else if (u.stage==='install') u.stage='restart';
+          else { clearInterval(t); m.update = {state:'idle', checkedAt:new Date().toISOString()}; } }, 400);
+        return null; }
       }
     },
     async installService(){},

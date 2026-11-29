@@ -569,42 +569,54 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 	}
 }
 
-// ApplyUpdate скачивает найденную версию, проверяет её, подменяет файлы
-// и перезапускает службу. VPN на время перезапуска отключается.
+// ApplyUpdate запускает установку найденной версии в фоне и сразу возвращается;
+// ход виден в Status().Update (stage, progress). VPN на время перезапуска отключается.
 func (c *Controller) ApplyUpdate(ctx context.Context) error {
 	c.mu.Lock()
-	r := c.rel
-	if r == nil || c.upd.State != "available" {
-		c.mu.Unlock()
+	defer c.mu.Unlock()
+	if c.rel == nil || c.upd.State != "available" {
 		return errors.New("нет доступного обновления")
 	}
-	c.upd.State, c.upd.Error = "installing", ""
-	dir := c.InstallDir
-	c.mu.Unlock()
+	c.upd.State, c.upd.Stage, c.upd.Progress, c.upd.Error = "installing", "download", 0, ""
+	go c.applyUpdate(c.rel)
+	return nil
+}
 
-	fail := func(err error) error {
+func (c *Controller) setStage(stage string, pct int) {
+	c.mu.Lock()
+	c.upd.Stage, c.upd.Progress = stage, pct
+	c.mu.Unlock()
+}
+
+func (c *Controller) applyUpdate(r *update.Release) {
+	fail := func(err error) {
 		c.mu.Lock()
-		c.upd.State, c.upd.Error = "available", err.Error()
+		c.upd.State, c.upd.Stage, c.upd.Progress, c.upd.Error = "available", "", 0, err.Error()
 		c.mu.Unlock()
 		slog.Error("обновление", "version", r.Version, "err", err)
-		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
 	slog.Info("обновление: скачиваю", "version", r.Version)
 	start := time.Now()
-	staged, err := update.Download(ctx, r, filepath.Join(c.dir, "update"))
+	staged, err := update.Download(ctx, r, filepath.Join(c.dir, "update"), c.setStage)
 	if err != nil {
-		return fail(err)
+		fail(err)
+		return
 	}
 	defer os.RemoveAll(staged)
-	if err := update.Install(staged, dir); err != nil {
-		return fail(err)
+	c.setStage("install", 100)
+	if err := update.Install(staged, c.InstallDir); err != nil {
+		fail(err)
+		return
 	}
 	slog.Info("обновление: файлы заменены, перезапускаю службу", "version", r.Version, "took", logx.Since(start))
+	c.setStage("restart", 100)
 	if c.Restart == nil {
-		return fail(errors.New("перезапуск службы недоступен"))
+		fail(errors.New("перезапуск службы недоступен"))
+		return
 	}
 	if err := c.Restart(); err != nil {
-		return fail(fmt.Errorf("перезапуск службы: %w", err))
+		fail(fmt.Errorf("перезапуск службы: %w", err))
 	}
-	return nil
 }

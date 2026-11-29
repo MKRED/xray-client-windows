@@ -128,10 +128,17 @@ func parse(v string) ([3]int, bool) {
 	return out, true
 }
 
+// Progress получает этапы и долю скачанного архива (0–100).
+type Progress func(stage string, percent int)
+
 // Download скачивает архив, сверяет sha256 с checksums.txt и распаковывает
 // в dir/<версия>. Возвращает папку с файлами программы.
-func Download(ctx context.Context, r *Release, dir string) (string, error) {
-	sums, err := fetch(ctx, r.SumsURL, 64<<10)
+func Download(ctx context.Context, r *Release, dir string, progress Progress) (string, error) {
+	if progress == nil {
+		progress = func(string, int) {}
+	}
+	progress("download", 0)
+	sums, err := fetch(ctx, r.SumsURL, 64<<10, nil)
 	if err != nil {
 		return "", fmt.Errorf("checksums.txt: %w", err)
 	}
@@ -146,10 +153,11 @@ func Download(ctx context.Context, r *Release, dir string) (string, error) {
 	if want == "" {
 		return "", fmt.Errorf("в checksums.txt нет %s", r.ZipName)
 	}
-	data, err := fetch(ctx, r.ZipURL, 200<<20)
+	data, err := fetch(ctx, r.ZipURL, 200<<20, func(p int) { progress("download", p) })
 	if err != nil {
 		return "", fmt.Errorf("архив: %w", err)
 	}
+	progress("verify", 100)
 	got := sha256.Sum256(data)
 	if hex.EncodeToString(got[:]) != want {
 		return "", errors.New("контрольная сумма архива не совпала, обновление отменено")
@@ -163,7 +171,7 @@ func Download(ctx context.Context, r *Release, dir string) (string, error) {
 	return out, nil
 }
 
-func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
+func fetch(ctx context.Context, url string, limit int64, onPercent func(int)) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -177,7 +185,11 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	var body io.Reader = io.LimitReader(resp.Body, limit+1)
+	if onPercent != nil && resp.ContentLength > 0 {
+		body = &counter{r: body, total: resp.ContentLength, on: onPercent, last: -1}
+	}
+	b, err := io.ReadAll(body)
 	if err != nil {
 		return nil, err
 	}
@@ -303,4 +315,23 @@ func Cleanup(target string) {
 	for _, p := range old {
 		os.Remove(p)
 	}
+}
+
+// counter сообщает процент прочитанного, только когда он меняется.
+type counter struct {
+	r     io.Reader
+	n     int64
+	total int64
+	last  int
+	on    func(int)
+}
+
+func (c *counter) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	if pct := int(c.n * 100 / c.total); pct != c.last && pct <= 100 {
+		c.last = pct
+		c.on(pct)
+	}
+	return n, err
 }

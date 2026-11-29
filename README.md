@@ -37,6 +37,6 @@ GOOS=windows GOARCH=amd64 go build -o xray-proto.exe ./cmd/xray-proto
 ```
 
 CI (`.github/workflows/build.yml`) собирает `xray-proto.exe` под Windows, кладёт рядом
-`wintun.dll` и выкладывает zip как артефакт сборки; по тегу `v*` — как пре-релиз.
+`wintun.dll` и выкладывает zip как артефакт сборки. Пре-релиз: Actions → build → Run workflow с тегом вида `v0.0.1` (или пуш такого тега).
 
 Как тестировать прототип — [docs/PROTOTYPE.md](docs/PROTOTYPE.md).

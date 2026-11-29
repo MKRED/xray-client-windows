@@ -84,4 +84,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release create "$TAG" dist/*.zip dist/checksums.txt --target "$GITHUB_SHA" --title "$TAG" --prerelease --generate-notes
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Релиз уже создан вручную на сайте — просто прикладываем файлы
+            gh release upload "$TAG" dist/*.zip dist/checksums.txt --clobber
+          else
+            gh release create "$TAG" dist/*.zip dist/checksums.txt --target "$GITHUB_SHA" --title "$TAG" --prerelease --generate-notes
+          fi

@@ -76,4 +76,15 @@ type Status struct {
 	SubError  string    `json:"subError,omitempty"`
 	Settings  Settings  `json:"settings"`
 	Elevated  bool      `json:"elevated"`
+	Update    Update    `json:"update"`
+}
+
+// Update — состояние обновления программы.
+type Update struct {
+	State     string    `json:"state"` // idle, checking, available, installing, error
+	Version   string    `json:"version,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	Page      string    `json:"page,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	CheckedAt time.Time `json:"checkedAt"`
 }

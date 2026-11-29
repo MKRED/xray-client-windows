@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -139,4 +141,53 @@ func uninstall() error {
 	}
 	fmt.Println("служба удалена")
 	return nil
+}
+
+// spawnRestart запускает отдельный процесс «xray-svc restart» из папки программы
+// (там уже новая версия). Он переживает остановку службы и запускает её снова.
+func spawnRestart() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	exe = filepath.Join(filepath.Dir(exe), "xray-svc.exe")
+	cmd := exec.Command(exe, "restart")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+func restartService() error {
+	time.Sleep(time.Second) // дать службе ответить окну
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if st, err := s.Control(svc.Stop); err == nil {
+		for i := 0; i < 60 && st.State != svc.Stopped; i++ {
+			time.Sleep(500 * time.Millisecond)
+			if st, err = s.Query(); err != nil {
+				break
+			}
+		}
+	}
+	var last error
+	for i := 0; i < 10; i++ {
+		if last = s.Start(); last == nil {
+			return nil
+		}
+		time.Sleep(time.Second)
+	}
+	return last
 }

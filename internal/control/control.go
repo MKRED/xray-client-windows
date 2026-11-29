@@ -20,6 +20,7 @@ import (
 	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/logx"
 	"github.com/mkred/xray-client-windows/internal/sub"
+	"github.com/mkred/xray-client-windows/internal/update"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
@@ -46,12 +47,20 @@ type Controller struct {
 	subAt    time.Time
 	subErr   string
 	stop     chan struct{}
+
+	// Обновление программы
+	InstallDir string       // папка с exe; пусто — обновление выключено
+	UpdateAPI  string       // список релизов (для тестов)
+	Restart    func() error // перезапуск службы после подмены файлов
+	upd        api.Update
+	rel        *update.Release
 }
 
 // New читает настройки из dir/settings.json. Лог ожидается в dir/logs/app.log.
 func New(dir, version string, elevated bool) *Controller {
 	c := &Controller{Version: version, Elevated: elevated, dir: dir,
-		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{}, stop: make(chan struct{})}
+		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{}, stop: make(chan struct{}),
+		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
 	s, err := loadSettings(c.settingsPath())
 	if err != nil {
 		slog.Error("настройки не прочитаны, использую стандартные", "err", err)
@@ -75,6 +84,10 @@ func (c *Controller) Run() {
 	} else {
 		go c.refreshList()
 	}
+	if c.InstallDir != "" {
+		update.Cleanup(c.InstallDir)
+		go c.CheckUpdate(context.Background())
+	}
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
@@ -82,6 +95,12 @@ func (c *Controller) Run() {
 		case <-c.stop:
 			return
 		case <-t.C:
+			c.mu.Lock()
+			due := c.InstallDir != "" && c.upd.State != "installing" && c.upd.State != "checking" && time.Since(c.upd.CheckedAt) >= 6*time.Hour
+			c.mu.Unlock()
+			if due {
+				go c.CheckUpdate(context.Background())
+			}
 			c.mu.Lock()
 			h, at, on := c.s.SubUpdateHours, c.subAt, c.e != nil
 			hasSub := c.s.Subscription != ""
@@ -370,7 +389,7 @@ func (c *Controller) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := Status{Version: c.Version, State: c.state, Error: c.err, SubAt: c.subAt, SubError: c.subErr,
-		Settings: c.s, Elevated: c.Elevated}
+		Settings: c.s, Elevated: c.Elevated, Update: c.upd}
 	if c.e == nil {
 		for i, p := range c.profiles {
 			srv := server(offlineTag(i), p, c.pings[p.Key()])
@@ -504,6 +523,88 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return c.Logs(p.N)
 	case "logDir":
 		return c.LogDir(), nil
+	case "checkUpdate":
+		c.CheckUpdate(ctx)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.upd.State == "error" {
+			return nil, errors.New(c.upd.Error)
+		}
+		return c.upd, nil
+	case "applyUpdate":
+		return nil, c.ApplyUpdate(ctx)
 	}
 	return nil, fmt.Errorf("неизвестный метод %q", method)
+}
+
+// CheckUpdate ищет новую версию на GitHub.
+func (c *Controller) CheckUpdate(ctx context.Context) {
+	c.mu.Lock()
+	if c.InstallDir == "" || c.upd.State == "checking" || c.upd.State == "installing" {
+		c.mu.Unlock()
+		return
+	}
+	c.upd.State, c.upd.Error = "checking", ""
+	api_, cur := c.UpdateAPI, c.Version
+	c.mu.Unlock()
+
+	r, err := update.Latest(ctx, api_, cur)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.upd.CheckedAt = time.Now()
+	switch {
+	case err != nil:
+		c.upd.State, c.upd.Error = "error", err.Error()
+		slog.Warn("проверка обновлений", "err", err)
+	case r == nil:
+		c.upd = api.Update{State: "idle", CheckedAt: c.upd.CheckedAt}
+		c.rel = nil
+	default:
+		if c.rel == nil || c.rel.Version != r.Version {
+			slog.Info("найдено обновление", "version", r.Version)
+		}
+		c.rel = r
+		c.upd = api.Update{State: "available", Version: r.Version, Notes: r.Notes, Page: r.Page, CheckedAt: c.upd.CheckedAt}
+	}
+}
+
+// ApplyUpdate скачивает найденную версию, проверяет её, подменяет файлы
+// и перезапускает службу. VPN на время перезапуска отключается.
+func (c *Controller) ApplyUpdate(ctx context.Context) error {
+	c.mu.Lock()
+	r := c.rel
+	if r == nil || c.upd.State != "available" {
+		c.mu.Unlock()
+		return errors.New("нет доступного обновления")
+	}
+	c.upd.State, c.upd.Error = "installing", ""
+	dir := c.InstallDir
+	c.mu.Unlock()
+
+	fail := func(err error) error {
+		c.mu.Lock()
+		c.upd.State, c.upd.Error = "available", err.Error()
+		c.mu.Unlock()
+		slog.Error("обновление", "version", r.Version, "err", err)
+		return err
+	}
+	slog.Info("обновление: скачиваю", "version", r.Version)
+	start := time.Now()
+	staged, err := update.Download(ctx, r, filepath.Join(c.dir, "update"))
+	if err != nil {
+		return fail(err)
+	}
+	defer os.RemoveAll(staged)
+	if err := update.Install(staged, dir); err != nil {
+		return fail(err)
+	}
+	slog.Info("обновление: файлы заменены, перезапускаю службу", "version", r.Version, "took", logx.Since(start))
+	if c.Restart == nil {
+		return fail(errors.New("перезапуск службы недоступен"))
+	}
+	if err := c.Restart(); err != nil {
+		return fail(fmt.Errorf("перезапуск службы: %w", err))
+	}
+	return nil
 }

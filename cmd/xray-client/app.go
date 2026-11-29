@@ -17,6 +17,9 @@ type App struct {
 	client *ipc.Client // долгие действия: подключение, пинг, подписка
 	fast   *ipc.Client // состояние и лог, чтобы не ждать долгие действия
 	win    *application.WebviewWindow
+	app    *application.App
+
+	restarted bool // окно уже перезапускалось ради новой версии
 }
 
 // Call передаёт вызов службе и возвращает ответ как JSON.
@@ -60,3 +63,18 @@ func (a *App) Autostart() bool { return autostart() }
 
 // SetAutostart включает или выключает запуск при входе.
 func (a *App) SetAutostart(on bool) error { return setAutostart(on) }
+
+// RestartWindow перезапускает окно из новой версии файла после обновления службы.
+// Срабатывает один раз за жизнь процесса, чтобы не зациклиться.
+func (a *App) RestartWindow() error {
+	if a.restarted || afterUpdate {
+		return nil
+	}
+	a.restarted = true
+	hidden := a.win != nil && !a.win.IsVisible()
+	if err := relaunch(hidden); err != nil {
+		return err
+	}
+	a.app.Quit()
+	return nil
+}

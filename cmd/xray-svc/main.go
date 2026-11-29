@@ -33,6 +33,9 @@ func main() {
 		err = uninstall()
 	case "debug":
 		err = serve(nil, true)
+	case "restart":
+		// запускается самой службой после обновления: остановить и запустить заново
+		err = restartService()
 	case "":
 		err = runService()
 	default:
@@ -59,6 +62,10 @@ func serve(stop <-chan struct{}, console bool) error {
 	slog.Info("служба запущена", "version", version, "data", dir)
 
 	c := control.New(dir, version, isElevated())
+	if exe, err := os.Executable(); err == nil {
+		c.InstallDir = filepath.Dir(exe)
+	}
+	c.Restart = spawnRestart
 	l, err := ipc.Listen(ipc.DefaultAddr)
 	if err != nil {
 		slog.Error("канал управления", "err", err)

@@ -18,8 +18,8 @@ export function blockList(st){
       ${any?'':`<button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button>`}</div>
       ${rows || `<div class="mt">${foot}</div>`}
       ${def?.maxPingMs ? `<div><span class="cond">только если пинг < ${def.maxPingMs} мс</span></div>` : ''}</div>`;
-  }).join('') + `<button class="btn o" data-act="addBlock" style="justify-content:center">${ic('plus')} Добавить блок</button>
-  <div class="mt dim">Нажмите на блок, чтобы изменить или удалить его. «Любой рабочий» всегда последний.</div>`;
+  }).join('') + `<button class="btn o" data-act="addBlock" data-flip="add" style="justify-content:center">${ic('plus')} Добавить блок</button>
+  <div class="mt dim" data-flip="addhint">Нажмите на блок, чтобы изменить или удалить его. «Любой рабочий» всегда последний.</div>`;
 }
 // Какие серверы подходят под черновик блока (для превью в редакторе; служба считает так же)
 export function blockPreview(st, b){

@@ -237,7 +237,10 @@ const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-
 
 async function refresh(){
   try {
+    const gen = S.gen;
     const st = await call('status');
+    // пока идёт действие человека или ответ устарел — не затирать то, что он уже видит
+    if (gen !== S.gen || S.pending) return;
     // Go отдаёт пустые списки как null
     st.servers ||= []; st.settings ||= {}; st.settings.apps ||= []; st.settings.subscriptions ||= []; st.settings.excluded ||= [];
     st.settings.subscriptions.forEach(b => b.exclude ||= []);
@@ -250,13 +253,28 @@ async function refresh(){
   } catch {}
   render();
 }
-async function saveSettings(patch, msg){
+// act — действие человека: сначала сразу показываем результат (apply меняет S.st),
+// потом отправляем в службу. Ответ службы приходит следующим refresh; при ошибке
+// refresh вернёт как было.
+async function act(apply, fn){
+  S.gen = (S.gen||0) + 1; S.pending = (S.pending||0) + 1;
+  try { apply?.(); } catch {}
+  render(true);
+  try { await fn(); } catch {}
+  S.pending--; await refresh();
+}
+function saveSettings(patch, msg){
   const n = {...S.st.settings, ...patch};
-  try {
+  return act(()=>{ S.st.settings = n; }, async ()=>{
     const r = await call('saveSettings', n);
     toast(r?.restarted ? 'Сохранено, ядро перезапущено' : (msg || 'Сохранено'));
-  } catch {}
-  refresh();
+  });
+}
+// Серверы, которые не используются, — как считает служба (для мгновенного отклика)
+function markOff(st){
+  const subs = Object.fromEntries(st.settings.subscriptions.map(b=>[b.id,b]));
+  st.servers.forEach(x=>{ const b = subs[x.source], word = x.off?.startsWith('word:') ? x.off : '';
+    x.off = b && !b.enabled ? 'sub' : st.settings.excluded.includes(x.id) ? 'manual' : word; });
 }
 
 // ---- Источники: подписка и сервер ----
@@ -343,7 +361,7 @@ function closeDlg(){ $('ov').hidden = true; $('ov').innerHTML = ''; dlgOk = null
 async function dlgSubmit(){
   const vals = [...$('ov').querySelectorAll('.f')].map(x=>x.value);
   const f = dlgOk; closeDlg();
-  if (f) { try { await f(vals); } catch {} refresh(); }
+  if (f) await act(null, ()=>f(vals));
 }
 async function clip(){
   try { return await navigator.clipboard.readText(); } catch {}
@@ -592,12 +610,12 @@ function render(force){
 
 const curSub = () => S.st.settings.subscriptions.find(x=>x.id===S.src.sub);
 const curSrv = () => S.st.servers.find(x=>x.id===S.src.srv);
-async function busy(name, fn){ S.busy=name; render(); try { await fn(); } catch {} S.busy=''; await refresh(); }
+async function busy(name, fn){ S.gen=(S.gen||0)+1; S.busy=name; render(); try { await fn(); } catch {} S.busy=''; await refresh(); }
 
 const actions = {
   async power(){
     const on = S.st.state==='on';
-    if (!on) S.st = {...S.st, state:'connecting', error:''};
+    S.st = on ? {...S.st, state:'off', uptimeSec:0} : {...S.st, state:'connecting', error:''};
     await busy('power', ()=> call(on?'disconnect':'connect'));
   },
   async ping(){ await busy('ping', ()=> call('ping')); },
@@ -605,7 +623,7 @@ const actions = {
   async refreshOne(){ await busy('refreshOne', async ()=>{ const d = await call('refresh', {id:S.src.sub}); toast(S.st?.state==='on' ? `Обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
   menu(){ S.menu = !S.menu; render(); },
   back(){ S.src = S.src?.srv && S.src.from ? {sub:S.src.from} : null; render(); },
-  addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…'},{ph:'Название (необязательно)'}]}, async ([url,name]) => {
+  addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…'},{ph:'Название (необязательно)'}]}, async ([url,name]) => { toast('Загружаю подписку…');
     const r = await call('addSubscription', {url:url.trim(), name}); toast(r?.error ? 'Добавлена, но не загрузилась: '+r.error : 'Подписка добавлена'); }); },
   addLink(){ S.menu=false; render(); dialog({title:'Добавить сервер', ok:'Добавить', fields:[{ph:'vless://, vmess://, trojan://, ss://', area:true, hint:'Можно несколько ссылок, каждую с новой строки'}]}, async ([text]) => {
     const r = await call('addLinks', {text}); toast(r.added ? 'Добавлено: '+plural(r.added,'сервер','сервера','серверов',1) : 'Эти серверы уже есть'); }); },
@@ -616,14 +634,14 @@ const actions = {
       else { const r = await call('addLinks', {text:t}); toast(r.added ? 'Добавлено: '+plural(r.added,'сервер','сервера','серверов',1) : 'Эти серверы уже есть'); }
     } catch {}
     refresh(); },
-  renameSub(){ const b = curSub(); dialog({title:'Название подписки', fields:[{ph:'Название', v:b.name}]}, ([n]) => n.trim() && call('updateSubscription', {id:b.id, name:n})); },
+  renameSub(){ const b = curSub(); dialog({title:'Название подписки', fields:[{ph:'Название', v:b.name}]}, ([n]) => { if (!n.trim()) return; b.name = n.trim(); render(true); return call('updateSubscription', {id:b.id, name:n}); }); },
   copySub(){ copy(curSub().url, 'Ссылка на подписку скопирована'); },
-  addWord(){ const b = curSub(); dialog({title:'Исключать серверы, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Россия или осталось. Регистр не важен.'}]}, ([w]) => w.trim() && call('updateSubscription', {id:b.id, exclude:[...b.exclude, w.trim()]})); },
-  delSub(){ const b = curSub(); dialog({title:`Удалить подписку «${b.name}»?`, text:'Её серверы пропадут из списка. Это нельзя отменить.', ok:'Удалить', danger:true}, async () => { await call('removeSubscription', {id:b.id}); S.src = null; toast('Подписка удалена'); }); },
-  async useSrv(){ const auto = S.st.settings.mode!=='manual'; try { await call('use', {id:S.src.srv}); toast((S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран') + (auto?'. Режим: вручную':'')); } catch {} refresh(); },
-  renameSrv(){ const p = curSrv(); dialog({title:'Название сервера', fields:[{ph:'Название', v:p.name}]}, ([n]) => n.trim() && call('updateServer', {id:p.id, name:n})); },
+  addWord(){ const b = curSub(); dialog({title:'Исключать серверы, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Россия или осталось. Регистр не важен.'}]}, ([w]) => { if (!w.trim()) return; const ex = [...b.exclude, w.trim()]; b.exclude = ex; render(true); return call('updateSubscription', {id:b.id, exclude:ex}); }); },
+  delSub(){ const b = curSub(); dialog({title:`Удалить подписку «${b.name}»?`, text:'Её серверы пропадут из списка. Это нельзя отменить.', ok:'Удалить', danger:true}, async () => { S.src = null; S.st.settings.subscriptions = S.st.settings.subscriptions.filter(x=>x.id!==b.id); S.st.servers = S.st.servers.filter(x=>x.source!==b.id); render(true); await call('removeSubscription', {id:b.id}); toast('Подписка удалена'); }); },
+  useSrv(){ const auto = S.st.settings.mode!=='manual', id = S.src.srv; return act(()=>{ S.st.current = id; S.st.settings.mode = 'manual'; }, async ()=>{ await call('use', {id}); toast((S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран') + (auto?'. Режим: вручную':'')); }); },
+  renameSrv(){ const p = curSrv(); dialog({title:'Название сервера', fields:[{ph:'Название', v:p.name}]}, ([n]) => { if (!n.trim()) return; p.name = n.trim(); render(true); return call('updateServer', {id:p.id, name:n}); }); },
   async copySrv(){ try { copy(await call('serverLink', {id:S.src.srv}), 'Ссылка на сервер скопирована'); } catch {} },
-  delSrv(){ const p = curSrv(); dialog({title:`Удалить сервер «${p.name}»?`, text:'Его можно будет добавить снова по ссылке.', ok:'Удалить', danger:true}, async () => { await call('removeServer', {id:p.id}); S.src = null; toast('Сервер удалён'); }); },
+  delSrv(){ const p = curSrv(); dialog({title:`Удалить сервер «${p.name}»?`, text:'Его можно будет добавить снова по ссылке.', ok:'Удалить', danger:true}, async () => { S.src = null; S.st.servers = S.st.servers.filter(x=>x.id!==p.id); render(true); await call('removeServer', {id:p.id}); toast('Сервер удалён'); }); },
   async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба установлена'); } catch(e){ toast(String(e?.message??e)); } }); },
   async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
@@ -646,7 +664,7 @@ const actions = {
   async saveBlk(){ const b = S.blk.draft; S.busy='saveBlk'; render();
     try { await call('saveBlock', {...b, keywords:b.keywords.map(w=>w.trim()).filter(Boolean)}); toast(S.blk.isNew?'Блок добавлен':'Блок сохранён'); S.blk = null; } catch {}
     S.busy=''; await refresh(); },
-  delBlk(){ const b = S.blk.draft; dialog({title:'Удалить блок?', text:'Серверы останутся, исчезнет только правило выбора.', ok:'Удалить', danger:true}, async () => { await call('deleteBlock', {id:b.id}); S.blk = null; toast('Блок удалён'); }); },
+  delBlk(){ const b = S.blk.draft; dialog({title:'Удалить блок?', text:'Серверы останутся, исчезнет только правило выбора.', ok:'Удалить', danger:true}, async () => { S.blk = null; S.st.settings.blocks = S.st.settings.blocks.filter(x=>x.id!==b.id); S.st.blocks = (S.st.blocks||[]).filter(x=>x.id!==b.id); render(true); await call('deleteBlock', {id:b.id}); toast('Блок удалён'); }); },
 };
 
 document.addEventListener('click', async e => {
@@ -656,7 +674,9 @@ document.addEventListener('click', async e => {
   if (!t || t.disabled) return;
   const d = t.dataset;
   if (d.dlg) return d.dlg==='1' ? dlgSubmit() : closeDlg();
-  if (d.mvblk){ e.stopPropagation(); try { await call('moveBlock', {id:d.mvblk, dir:+d.dir}); } catch {} return refresh(); }
+  if (d.mvblk){ e.stopPropagation(); const dir = +d.dir;
+    const mv = a => { const i = a.findIndex(x=>x.id===d.mvblk), j = i+dir; if (i>=0 && j>=0 && j<a.length && a[j].id!=='any') [a[i],a[j]] = [a[j],a[i]]; };
+    return act(()=>{ mv(S.st.settings.blocks); if (S.st.blocks) mv(S.st.blocks); }, ()=>call('moveBlock', {id:d.mvblk, dir})); }
   if (d.openblk){ const b = S.st.settings.blocks.find(x=>x.id===d.openblk); if (b){ S.blk = {draft:structuredClone(b), isNew:false}; render(); $('main').scrollTop = 0; } return; }
   if (d.newblk){ S.blk = {draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }
   if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
@@ -665,21 +685,23 @@ document.addEventListener('click', async e => {
   if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
   if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; return; }
-  if (d.subon){ try { await call('updateSubscription', {id:d.subon, enabled:t.getAttribute('aria-checked')!=='true'}); } catch {} return refresh(); }
-  if (d.srvon){ try { await call('updateServer', {id:d.srvon, enabled:t.getAttribute('aria-checked')!=='true'}); } catch {} return refresh(); }
-  if (d.rmword){ const b = curSub(); try { await call('updateSubscription', {id:b.id, exclude:b.exclude.filter(w=>w!==d.rmword)}); } catch {} return refresh(); }
+  if (d.subon){ const en = t.getAttribute('aria-checked')!=='true';
+    return act(()=>{ const b = S.st.settings.subscriptions.find(x=>x.id===d.subon); if (b) b.enabled = en; markOff(S.st); }, ()=>call('updateSubscription', {id:d.subon, enabled:en})); }
+  if (d.srvon){ const en = t.getAttribute('aria-checked')!=='true', ex = S.st.settings.excluded;
+    return act(()=>{ S.st.settings.excluded = en ? ex.filter(x=>x!==d.srvon) : [...ex, d.srvon]; markOff(S.st); }, ()=>call('updateServer', {id:d.srvon, enabled:en})); }
+  if (d.rmword){ const b = curSub(), ex = b.exclude.filter(w=>w!==d.rmword); return act(()=>{ b.exclude = ex; }, ()=>call('updateSubscription', {id:b.id, exclude:ex})); }
   if (d.act) return actions[d.act]?.();
   if (d.lvl){ S.lvl = d.lvl; render(); return; }
-  if (d.srv){ if (d.srv===S.st.current) return; try { await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); } catch {} return refresh(); }
-  if (d.mode){ if (d.mode===S.st.settings.mode) return; try { await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : 'Сервер выбираете вы'); } catch {} return refresh(); }
-  if (d.split){ try { await call('split', {mode:d.split, apps:S.st.settings.apps}); } catch {} return refresh(); }
+  if (d.srv){ if (d.srv===S.st.current) return; return act(()=>{ S.st.current = d.srv; }, async ()=>{ await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); }); }
+  if (d.mode){ if (d.mode===S.st.settings.mode) return; return act(()=>{ S.st.settings.mode = d.mode; if (d.mode!=='manual') S.st.checking = true; }, async ()=>{ await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : d.mode==='priority' ? 'Служба выбирает по блокам приоритета' : 'Сервер выбираете вы'); }); }
+  if (d.split){ return act(()=>{ S.st.settings.split = d.split; }, ()=>call('split', {mode:d.split, apps:S.st.settings.apps})); }
   if (d.rmapp) return saveSettings({apps:S.st.settings.apps.filter(a=>a!==d.rmapp)}, 'Убрано без переподключения');
   if (d.sw){
     const v = t.getAttribute('aria-checked') !== 'true';
     if (d.sw==='blkPing'){ S.blk.draft.maxPingMs = v ? 150 : 0; render(); return; }
-    if (d.sw==='bypassRu'){ S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; render();
-      try { await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); } catch {} return refresh(); }
-    if (d.sw==='autostart'){ try { await backend.setAutostart(v); S.autostart=v; } catch(e){ toast(String(e?.message??e)); } render(); return; }
+    if (d.sw==='bypassRu') return act(()=>{ S.st.settings.bypassRu = v; S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; },
+      async ()=>{ await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); });
+    if (d.sw==='autostart'){ const was = S.autostart; S.autostart = v; render(true); try { await backend.setAutostart(v); } catch(e){ S.autostart = was; toast(String(e?.message??e)); } render(); return; }
     return saveSettings({[d.sw]: v});
   }
 });

@@ -237,7 +237,10 @@ const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-
 
 async function refresh(){
   try {
+    const gen = S.gen;
     const st = await call('status');
+    // пока идёт действие человека или ответ устарел — не затирать то, что он уже видит
+    if (gen !== S.gen || S.pending) return;
     // Go отдаёт пустые списки как null
     st.servers ||= []; st.settings ||= {}; st.settings.apps ||= []; st.settings.subscriptions ||= []; st.settings.excluded ||= [];
     st.settings.subscriptions.forEach(b => b.exclude ||= []);
@@ -250,13 +253,37 @@ async function refresh(){
   } catch {}
   render();
 }
-async function saveSettings(patch, msg){
+// act — действие человека: сначала сразу показываем результат (apply меняет S.st),
+// потом отправляем в службу. Действия уходят в службу строго по очереди, в порядке
+// нажатий. Статус перечитывается, когда очередь опустела; при ошибке он вернёт как было.
+async function act(apply, fn){
+  S.gen = (S.gen||0) + 1; S.pending = (S.pending||0) + 1;
+  try { apply?.(); } catch {}
+  render(true);
+  const run = (S.queue || Promise.resolve()).then(async ()=>{ try { await fn(); } catch {} });
+  S.queue = run;
+  await run;
+  if (--S.pending === 0) await refresh();
+}
+// Настройки: если прошлое сохранение ещё ждёт очереди, новое не встаёт следом, а заменяет
+// его содержимое. Пять быстрых нажатий на TUN — не больше двух перезапусков ядра,
+// и в службе остаётся то, что видно на экране.
+function saveSettings(patch, msg){
   const n = {...S.st.settings, ...patch};
-  try {
-    const r = await call('saveSettings', n);
-    toast(r?.restarted ? 'Сохранено, ядро перезапущено' : (msg || 'Сохранено'));
-  } catch {}
-  refresh();
+  S.nextSettings = n; S.nextMsg = msg;
+  if (S.settingsQueued){ S.gen = (S.gen||0) + 1; S.st.settings = n; render(true); return; }
+  S.settingsQueued = true;
+  return act(()=>{ S.st.settings = n; }, async ()=>{
+    S.settingsQueued = false;
+    const m = S.nextSettings, msg2 = S.nextMsg, r = await call('saveSettings', m);
+    toast(r?.restarted ? 'Сохранено, ядро перезапущено' : (msg2 || 'Сохранено'));
+  });
+}
+// Серверы, которые не используются, — как считает служба (для мгновенного отклика)
+function markOff(st){
+  const subs = Object.fromEntries(st.settings.subscriptions.map(b=>[b.id,b]));
+  st.servers.forEach(x=>{ const b = subs[x.source], word = x.off?.startsWith('word:') ? x.off : '';
+    x.off = b && !b.enabled ? 'sub' : st.settings.excluded.includes(x.id) ? 'manual' : word; });
 }
 
 // ---- Источники: подписка и сервер ----
@@ -343,7 +370,7 @@ function closeDlg(){ $('ov').hidden = true; $('ov').innerHTML = ''; dlgOk = null
 async function dlgSubmit(){
   const vals = [...$('ov').querySelectorAll('.f')].map(x=>x.value);
   const f = dlgOk; closeDlg();
-  if (f) { try { await f(vals); } catch {} refresh(); }
+  if (f) await act(null, ()=>f(vals));
 }
 async function clip(){
   try { return await navigator.clipboard.readText(); } catch {}
@@ -408,28 +435,36 @@ function blockPreview(st, b){
     case 'server': return on.filter(p=>p.id===b.server);
     case 'allKeywords': return on.filter(has);
     case 'manual': return on.filter(p=>!p.source);
-    case 'mostStable': { const s = st.blocks?.find(x=>x.id===b.id); return s ? s.servers.map(id=>on.find(p=>p.id===id)).filter(Boolean) : null; }
+    case 'mostStable': return st.stable ? st.stable.slice(0, b.topN).map(id=>on.find(p=>p.id===id)).filter(Boolean) : null;
   }
   return [];
+}
+// Список «Подходят» — отдельно, чтобы обновлять его на лету, пока человек печатает слова
+function blockPrevHtml(st, b){
+  const prev = blockPreview(st, b);
+  return b.type!=='server' ? `<div class="row"><h2 class="grow" style="margin:6px 0 -4px">${prev===null ? 'ПОДХОДЯТ: после сохранения' : 'ПОДХОДЯТ: '+plural(prev.length,'сервер','сервера','серверов',1).toUpperCase()}</h2></div>
+  ${prev?.length ? `<div class="card list">${prev.slice(0,30).map(p=>{ const over = b.maxPingMs && p.pingMs>0 && p.pingMs>=b.maxPingMs;
+    return `<div class="it"><div class="grow nm ${over?'mu':''}" style="font-size:14px;font-weight:500">${esc(p.name)}</div><span class="ping ${over?'mu':pc(p.pingMs)}">${over?p.pingMs+' мс > порога':pt(p.pingMs)}</span></div>`; }).join('')}${prev.length>30?`<div class="it mt">ещё ${prev.length-30}</div>`:''}</div>` : prev ? '<div class="mt">Ни один сервер не подходит</div>' : ''}` : '';
+}
+function blockValid(b){
+  const needSub = ['subKeywords','subscription','server'].includes(b.type);
+  return (!needSub || b.sub) && (b.type!=='server' || b.server) && (!['subKeywords','allKeywords'].includes(b.type) || b.keywords.some(w=>w.trim()));
 }
 function blockView(st, v){
   if (v.pick) return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button><h1 class="grow">Новый блок</h1></div>
     <div class="mt">Добавится в конец, перед «Любой рабочий». Потом его можно переместить.</div>
     <div class="card list types">${Object.entries(blockTypes).map(([k,[t,d]])=>`<div class="it pick" data-newblk="${k}"><div class="grow"><div class="n2">${t}</div><div class="mt">${d}</div></div>${ic('chevron')}</div>`).join('')}</div></div>`;
   const b = v.draft, subs = st.settings.subscriptions, needSub = ['subKeywords','subscription','server'].includes(b.type);
-  const prev = blockPreview(st, b);
-  const valid = (!needSub || b.sub) && (b.type!=='server' || b.server) && (!['subKeywords','allKeywords'].includes(b.type) || b.keywords.some(w=>w.trim()));
+  const valid = blockValid(b);
   const subServers = st.servers.filter(p=>p.source===b.sub);
   return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button>
     <div class="grow"><div class="lbl g">${esc(blockTypes[b.type][0].toUpperCase())}</div><h1 style="margin:0">${v.isNew?'Новый блок':'Настройка блока'}</h1></div>
-    <button class="btn" data-act="saveBlk" ${valid&&!S.busy?'':'disabled'}>Сохранить</button></div>
+    <button class="btn" id="blkSave" data-act="saveBlk" ${valid&&!S.busy?'':'disabled'}>Сохранить</button></div>
   ${needSub ? `<div class="card col"><div class="n2">Подписка</div><select class="f" id="blkSub">${subs.length?'':'<option value="">Подписок нет</option>'}${subs.map(x=>`<option value="${esc(x.id)}" ${x.id===b.sub?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
   ${['subKeywords','allKeywords'].includes(b.type) ? `<div class="card col"><div class="n2">В названии есть любое из слов</div><input class="f" id="blkWords" placeholder="Нидерланды, Германия" value="${esc(b.keywords.join(', '))}" spellcheck="false"><div class="mt">Через запятую, регистр не важен. Выключенные серверы сюда не попадут.</div></div>` : ''}
   ${b.type==='mostStable' ? `<div class="card col"><div class="n2">Сколько серверов брать</div><div class="seg">${[3,5,10].map(n=>`<button data-topn="${n}" aria-pressed="${b.topN===n}">Топ-${n}</button>`).join('')}</div><div class="mt">Нужно хотя бы 3 проверки сервера за сутки: служба проверяет серверы в фоне, пока VPN включён.</div></div>` : ''}
   ${b.type==='server' ? `<h2>СЕРВЕР</h2>${subServers.length ? `<div class="card list">${subServers.map(p=>`<div class="it pick ${p.id===b.server?'sel':''}" data-blksrv="${esc(p.id)}"><span class="rad"></span><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}">${esc(p.name)}</div>${p.off?'<div class="mt y">выключен — в блоке не будет работать</div>':''}</div><span class="ping ${pc(p.pingMs)}">${pt(p.pingMs)}</span></div>`).join('')}</div>` : '<div class="mt y">В подписке нет серверов</div>'}` : ''}
-  ${b.type!=='server' ? `<div class="row"><h2 class="grow" style="margin:6px 0 -4px">${prev===null ? 'ПОДХОДЯТ: после сохранения' : 'ПОДХОДЯТ: '+plural(prev.length,'сервер','сервера','серверов',1).toUpperCase()}</h2></div>
-  ${prev?.length ? `<div class="card list">${prev.slice(0,30).map(p=>{ const over = b.maxPingMs && p.pingMs>0 && p.pingMs>=b.maxPingMs;
-    return `<div class="it"><div class="grow nm ${over?'mu':''}" style="font-size:14px;font-weight:500">${esc(p.name)}</div><span class="ping ${over?'mu':pc(p.pingMs)}">${over?p.pingMs+' мс > порога':pt(p.pingMs)}</span></div>`; }).join('')}${prev.length>30?`<div class="it mt">ещё ${prev.length-30}</div>`:''}</div>` : prev ? '<div class="mt">Ни один сервер не подходит</div>' : ''}` : ''}
+  <div id="blkPrev" style="display:contents">${blockPrevHtml(st, b)}</div>
   <h2>УСЛОВИЯ БЛОКА</h2>
   <div class="card col"><div class="row"><div class="grow"><div class="n2">Только если пинг ниже порога</div><div class="mt">Серверы медленнее порога не считаются рабочими</div></div>${sw('blkPing',!!b.maxPingMs,'Порог пинга')}</div>
     ${b.maxPingMs ? `<div class="seg">${[100,150,200,300].map(ms=>`<button data-maxping="${ms}" aria-pressed="${b.maxPingMs===ms}">${ms} мс</button>`).join('')}</div>` : ''}</div>
@@ -572,11 +607,11 @@ function updLine(u){
   if (u.state==='installing') return 'Устанавливаю v' + esc(u.version) + '…';
   return (u.checkedAt && !u.checkedAt.startsWith('0001') ? 'Установлена последняя версия, проверено ' + ago(u.checkedAt) : 'Проверка при запуске и раз в 6 часов');
 }
-function render(){
+function render(force){
   $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}</i>${t}</button>`).join('');
-  // не перерисовывать экран, пока человек печатает
+  // не перерисовывать экран, пока человек печатает (force — перерисовка по его же действию)
   const a = document.activeElement;
-  if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;
+  if (!force && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;
   const log = $('log'), atBottom = !log || log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   $('main').innerHTML = screens[S.tab]();
   const nl = $('log'); if (nl && atBottom) nl.scrollTop = nl.scrollHeight;
@@ -584,12 +619,12 @@ function render(){
 
 const curSub = () => S.st.settings.subscriptions.find(x=>x.id===S.src.sub);
 const curSrv = () => S.st.servers.find(x=>x.id===S.src.srv);
-async function busy(name, fn){ S.busy=name; render(); try { await fn(); } catch {} S.busy=''; await refresh(); }
+async function busy(name, fn){ S.gen=(S.gen||0)+1; S.busy=name; render(); try { await fn(); } catch {} S.busy=''; await refresh(); }
 
 const actions = {
   async power(){
     const on = S.st.state==='on';
-    if (!on) S.st = {...S.st, state:'connecting', error:''};
+    S.st = on ? {...S.st, state:'off', uptimeSec:0} : {...S.st, state:'connecting', error:''};
     await busy('power', ()=> call(on?'disconnect':'connect'));
   },
   async ping(){ await busy('ping', ()=> call('ping')); },
@@ -597,7 +632,7 @@ const actions = {
   async refreshOne(){ await busy('refreshOne', async ()=>{ const d = await call('refresh', {id:S.src.sub}); toast(S.st?.state==='on' ? `Обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
   menu(){ S.menu = !S.menu; render(); },
   back(){ S.src = S.src?.srv && S.src.from ? {sub:S.src.from} : null; render(); },
-  addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…'},{ph:'Название (необязательно)'}]}, async ([url,name]) => {
+  addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…'},{ph:'Название (необязательно)'}]}, async ([url,name]) => { toast('Загружаю подписку…');
     const r = await call('addSubscription', {url:url.trim(), name}); toast(r?.error ? 'Добавлена, но не загрузилась: '+r.error : 'Подписка добавлена'); }); },
   addLink(){ S.menu=false; render(); dialog({title:'Добавить сервер', ok:'Добавить', fields:[{ph:'vless://, vmess://, trojan://, ss://', area:true, hint:'Можно несколько ссылок, каждую с новой строки'}]}, async ([text]) => {
     const r = await call('addLinks', {text}); toast(r.added ? 'Добавлено: '+plural(r.added,'сервер','сервера','серверов',1) : 'Эти серверы уже есть'); }); },
@@ -608,14 +643,14 @@ const actions = {
       else { const r = await call('addLinks', {text:t}); toast(r.added ? 'Добавлено: '+plural(r.added,'сервер','сервера','серверов',1) : 'Эти серверы уже есть'); }
     } catch {}
     refresh(); },
-  renameSub(){ const b = curSub(); dialog({title:'Название подписки', fields:[{ph:'Название', v:b.name}]}, ([n]) => n.trim() && call('updateSubscription', {id:b.id, name:n})); },
+  renameSub(){ const b = curSub(); dialog({title:'Название подписки', fields:[{ph:'Название', v:b.name}]}, ([n]) => { if (!n.trim()) return; b.name = n.trim(); render(true); return call('updateSubscription', {id:b.id, name:n}); }); },
   copySub(){ copy(curSub().url, 'Ссылка на подписку скопирована'); },
-  addWord(){ const b = curSub(); dialog({title:'Исключать серверы, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Россия или осталось. Регистр не важен.'}]}, ([w]) => w.trim() && call('updateSubscription', {id:b.id, exclude:[...b.exclude, w.trim()]})); },
-  delSub(){ const b = curSub(); dialog({title:`Удалить подписку «${b.name}»?`, text:'Её серверы пропадут из списка. Это нельзя отменить.', ok:'Удалить', danger:true}, async () => { await call('removeSubscription', {id:b.id}); S.src = null; toast('Подписка удалена'); }); },
-  async useSrv(){ const auto = S.st.settings.mode!=='manual'; try { await call('use', {id:S.src.srv}); toast((S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран') + (auto?'. Режим: вручную':'')); } catch {} refresh(); },
-  renameSrv(){ const p = curSrv(); dialog({title:'Название сервера', fields:[{ph:'Название', v:p.name}]}, ([n]) => n.trim() && call('updateServer', {id:p.id, name:n})); },
+  addWord(){ const b = curSub(); dialog({title:'Исключать серверы, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Россия или осталось. Регистр не важен.'}]}, ([w]) => { if (!w.trim()) return; const ex = [...b.exclude, w.trim()]; b.exclude = ex; render(true); return call('updateSubscription', {id:b.id, exclude:ex}); }); },
+  delSub(){ const b = curSub(); dialog({title:`Удалить подписку «${b.name}»?`, text:'Её серверы пропадут из списка. Это нельзя отменить.', ok:'Удалить', danger:true}, async () => { S.src = null; S.st.settings.subscriptions = S.st.settings.subscriptions.filter(x=>x.id!==b.id); S.st.servers = S.st.servers.filter(x=>x.source!==b.id); render(true); await call('removeSubscription', {id:b.id}); toast('Подписка удалена'); }); },
+  useSrv(){ const auto = S.st.settings.mode!=='manual', id = S.src.srv; return act(()=>{ S.st.current = id; S.st.settings.mode = 'manual'; }, async ()=>{ await call('use', {id}); toast((S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран') + (auto?'. Режим: вручную':'')); }); },
+  renameSrv(){ const p = curSrv(); dialog({title:'Название сервера', fields:[{ph:'Название', v:p.name}]}, ([n]) => { if (!n.trim()) return; p.name = n.trim(); render(true); return call('updateServer', {id:p.id, name:n}); }); },
   async copySrv(){ try { copy(await call('serverLink', {id:S.src.srv}), 'Ссылка на сервер скопирована'); } catch {} },
-  delSrv(){ const p = curSrv(); dialog({title:`Удалить сервер «${p.name}»?`, text:'Его можно будет добавить снова по ссылке.', ok:'Удалить', danger:true}, async () => { await call('removeServer', {id:p.id}); S.src = null; toast('Сервер удалён'); }); },
+  delSrv(){ const p = curSrv(); dialog({title:`Удалить сервер «${p.name}»?`, text:'Его можно будет добавить снова по ссылке.', ok:'Удалить', danger:true}, async () => { S.src = null; S.st.servers = S.st.servers.filter(x=>x.id!==p.id); render(true); await call('removeServer', {id:p.id}); toast('Сервер удалён'); }); },
   async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба установлена'); } catch(e){ toast(String(e?.message??e)); } }); },
   async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
@@ -638,7 +673,7 @@ const actions = {
   async saveBlk(){ const b = S.blk.draft; S.busy='saveBlk'; render();
     try { await call('saveBlock', {...b, keywords:b.keywords.map(w=>w.trim()).filter(Boolean)}); toast(S.blk.isNew?'Блок добавлен':'Блок сохранён'); S.blk = null; } catch {}
     S.busy=''; await refresh(); },
-  delBlk(){ const b = S.blk.draft; dialog({title:'Удалить блок?', text:'Серверы останутся, исчезнет только правило выбора.', ok:'Удалить', danger:true}, async () => { await call('deleteBlock', {id:b.id}); S.blk = null; toast('Блок удалён'); }); },
+  delBlk(){ const b = S.blk.draft; dialog({title:'Удалить блок?', text:'Серверы останутся, исчезнет только правило выбора.', ok:'Удалить', danger:true}, async () => { S.blk = null; S.st.settings.blocks = S.st.settings.blocks.filter(x=>x.id!==b.id); S.st.blocks = (S.st.blocks||[]).filter(x=>x.id!==b.id); render(true); await call('deleteBlock', {id:b.id}); toast('Блок удалён'); }); },
 };
 
 document.addEventListener('click', async e => {
@@ -648,7 +683,9 @@ document.addEventListener('click', async e => {
   if (!t || t.disabled) return;
   const d = t.dataset;
   if (d.dlg) return d.dlg==='1' ? dlgSubmit() : closeDlg();
-  if (d.mvblk){ e.stopPropagation(); try { await call('moveBlock', {id:d.mvblk, dir:+d.dir}); } catch {} return refresh(); }
+  if (d.mvblk){ e.stopPropagation(); const dir = +d.dir;
+    const mv = a => { const i = a.findIndex(x=>x.id===d.mvblk), j = i+dir; if (i>=0 && j>=0 && j<a.length && a[j].id!=='any') [a[i],a[j]] = [a[j],a[i]]; };
+    return act(()=>{ mv(S.st.settings.blocks); if (S.st.blocks) mv(S.st.blocks); }, ()=>call('moveBlock', {id:d.mvblk, dir})); }
   if (d.openblk){ const b = S.st.settings.blocks.find(x=>x.id===d.openblk); if (b){ S.blk = {draft:structuredClone(b), isNew:false}; render(); $('main').scrollTop = 0; } return; }
   if (d.newblk){ S.blk = {draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }
   if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
@@ -657,26 +694,33 @@ document.addEventListener('click', async e => {
   if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
   if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; return; }
-  if (d.subon){ try { await call('updateSubscription', {id:d.subon, enabled:t.getAttribute('aria-checked')!=='true'}); } catch {} return refresh(); }
-  if (d.srvon){ try { await call('updateServer', {id:d.srvon, enabled:t.getAttribute('aria-checked')!=='true'}); } catch {} return refresh(); }
-  if (d.rmword){ const b = curSub(); try { await call('updateSubscription', {id:b.id, exclude:b.exclude.filter(w=>w!==d.rmword)}); } catch {} return refresh(); }
+  if (d.subon){ const en = t.getAttribute('aria-checked')!=='true';
+    return act(()=>{ const b = S.st.settings.subscriptions.find(x=>x.id===d.subon); if (b) b.enabled = en; markOff(S.st); }, ()=>call('updateSubscription', {id:d.subon, enabled:en})); }
+  if (d.srvon){ const en = t.getAttribute('aria-checked')!=='true', ex = S.st.settings.excluded;
+    return act(()=>{ S.st.settings.excluded = en ? ex.filter(x=>x!==d.srvon) : [...ex, d.srvon]; markOff(S.st); }, ()=>call('updateServer', {id:d.srvon, enabled:en})); }
+  if (d.rmword){ const b = curSub(), ex = b.exclude.filter(w=>w!==d.rmword); return act(()=>{ b.exclude = ex; }, ()=>call('updateSubscription', {id:b.id, exclude:ex})); }
   if (d.act) return actions[d.act]?.();
   if (d.lvl){ S.lvl = d.lvl; render(); return; }
-  if (d.srv){ if (d.srv===S.st.current) return; try { await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); } catch {} return refresh(); }
-  if (d.mode){ if (d.mode===S.st.settings.mode) return; try { await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : 'Сервер выбираете вы'); } catch {} return refresh(); }
-  if (d.split){ try { await call('split', {mode:d.split, apps:S.st.settings.apps}); } catch {} return refresh(); }
+  if (d.srv){ if (d.srv===S.st.current) return; return act(()=>{ S.st.current = d.srv; }, async ()=>{ await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); }); }
+  if (d.mode){ if (d.mode===S.st.settings.mode) return; return act(()=>{ S.st.settings.mode = d.mode; if (d.mode!=='manual') S.st.checking = true; }, async ()=>{ await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : d.mode==='priority' ? 'Служба выбирает по блокам приоритета' : 'Сервер выбираете вы'); }); }
+  if (d.split){ return act(()=>{ S.st.settings.split = d.split; }, ()=>call('split', {mode:d.split, apps:S.st.settings.apps})); }
   if (d.rmapp) return saveSettings({apps:S.st.settings.apps.filter(a=>a!==d.rmapp)}, 'Убрано без переподключения');
   if (d.sw){
     const v = t.getAttribute('aria-checked') !== 'true';
     if (d.sw==='blkPing'){ S.blk.draft.maxPingMs = v ? 150 : 0; render(); return; }
-    if (d.sw==='bypassRu'){ S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; render();
-      try { await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); } catch {} return refresh(); }
-    if (d.sw==='autostart'){ try { await backend.setAutostart(v); S.autostart=v; } catch(e){ toast(String(e?.message??e)); } render(); return; }
+    if (d.sw==='bypassRu') return act(()=>{ S.st.settings.bypassRu = v; S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; },
+      async ()=>{ await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); });
+    if (d.sw==='autostart'){ const was = S.autostart; S.autostart = v; render(true); try { await backend.setAutostart(v); } catch(e){ S.autostart = was; toast(String(e?.message??e)); } render(); return; }
     return saveSettings({[d.sw]: v});
   }
 });
+// Слова блока: превью и кнопка «Сохранить» обновляются на каждую букву, поле не перерисовывается
+document.addEventListener('input', e => {
+  if (e.target.id==='blkWords' && S.blk){ S.blk.draft.keywords = e.target.value.split(',');
+    $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; }
+});
 document.addEventListener('change', e => {
-  if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(); }
+  if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(true); }
   if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(','); render(); }
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
@@ -754,7 +798,7 @@ function makeMock(){
       case 'status': {
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
-        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m)};
+        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
       case 'disconnect': m.state='off'; return null;

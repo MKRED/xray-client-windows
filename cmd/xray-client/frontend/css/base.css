@@ -9,12 +9,14 @@
    (CC-BY 4.0, см. TwemojiCountryFlags-LICENSE.md) только для символов флагов */
 @font-face{font-family:"Twemoji Country Flags";unicode-range:U+1F1E6-1F1FF,U+1F3F4,U+E0062-E007F;src:url(../TwemojiCountryFlags.woff2) format("woff2");font-display:swap}
 
+/* Палитра и фон страницы — вне слоёв: стили без слоя всегда сильнее слоёных,
+   и чужой CSS (например, у страницы предпросмотра) не перекрасит окно в белое. Тёмная палитра Android-приложения */
+:root{color-scheme:dark;--bg:#0F1115;--s:#181B21;--s2:#12151A;--b:#262A33;--chip:#232833;--t:#E7E9EE;--m:#9AA1AD;--a:#3DDC84;--at:#7EE2A8;--abg:#1C2A22;--w:#F5B971;--wbg:#2E261A;--e:#FF8A80;--ebg:#2E1C1C;--bl:#6EA8FE}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+
 @layer base {
-  /* Тёмная палитра Android-приложения */
-  :root{color-scheme:dark;--bg:#0F1115;--s:#181B21;--s2:#12151A;--b:#262A33;--chip:#232833;--t:#E7E9EE;--m:#9AA1AD;--a:#3DDC84;--at:#7EE2A8;--abg:#1C2A22;--w:#F5B971;--wbg:#2E261A;--e:#FF8A80;--ebg:#2E1C1C;--bl:#6EA8FE}
   *{box-sizing:border-box;min-width:0}
-  html,body{margin:0;height:100%}
-  body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
   h2{margin:6px 0 -4px;font-size:13px;font-weight:600;color:var(--m)}
 }
 

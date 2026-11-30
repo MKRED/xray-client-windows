@@ -254,20 +254,29 @@ async function refresh(){
   render();
 }
 // act — действие человека: сначала сразу показываем результат (apply меняет S.st),
-// потом отправляем в службу. Ответ службы приходит следующим refresh; при ошибке
-// refresh вернёт как было.
+// потом отправляем в службу. Действия уходят в службу строго по очереди, в порядке
+// нажатий. Статус перечитывается, когда очередь опустела; при ошибке он вернёт как было.
 async function act(apply, fn){
   S.gen = (S.gen||0) + 1; S.pending = (S.pending||0) + 1;
   try { apply?.(); } catch {}
   render(true);
-  try { await fn(); } catch {}
-  S.pending--; await refresh();
+  const run = (S.queue || Promise.resolve()).then(async ()=>{ try { await fn(); } catch {} });
+  S.queue = run;
+  await run;
+  if (--S.pending === 0) await refresh();
 }
+// Настройки: если прошлое сохранение ещё ждёт очереди, новое не встаёт следом, а заменяет
+// его содержимое. Пять быстрых нажатий на TUN — не больше двух перезапусков ядра,
+// и в службе остаётся то, что видно на экране.
 function saveSettings(patch, msg){
   const n = {...S.st.settings, ...patch};
+  S.nextSettings = n; S.nextMsg = msg;
+  if (S.settingsQueued){ S.gen = (S.gen||0) + 1; S.st.settings = n; render(true); return; }
+  S.settingsQueued = true;
   return act(()=>{ S.st.settings = n; }, async ()=>{
-    const r = await call('saveSettings', n);
-    toast(r?.restarted ? 'Сохранено, ядро перезапущено' : (msg || 'Сохранено'));
+    S.settingsQueued = false;
+    const m = S.nextSettings, msg2 = S.nextMsg, r = await call('saveSettings', m);
+    toast(r?.restarted ? 'Сохранено, ядро перезапущено' : (msg2 || 'Сохранено'));
   });
 }
 // Серверы, которые не используются, — как считает служба (для мгновенного отклика)

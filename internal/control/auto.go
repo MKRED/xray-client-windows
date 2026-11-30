@@ -39,10 +39,16 @@ type choice struct {
 func (c *Controller) startMonitorLocked(e *engine.Engine) {
 	c.mon = make(chan struct{})
 	go c.monitor(e, c.mon)
-	if c.s.Mode == api.ModeFastest {
-		// Как pick(current = null) в Android-версии: при подключении сразу самый быстрый.
+	if c.s.Mode != api.ModeManual {
+		// Как pick(current = null) в Android-версии: при подключении сразу лучший по режиму.
 		// Ядро уже работает на прошлом сервере, так что интернет есть всё время проверки.
-		go c.reselect(e, "", true)
+		c.checking++ // окно сразу видит «Проверяю», ещё до запуска горутины
+		go func() {
+			c.reselect(e, "", true)
+			c.mu.Lock()
+			c.checking--
+			c.mu.Unlock()
+		}()
 	}
 }
 
@@ -98,6 +104,7 @@ func (c *Controller) measure(e *engine.Engine, tag string) int {
 	}
 	c.mu.Lock()
 	c.pings[p.Key()] = ms
+	c.recordPingLocked(p.ID(), ms, time.Now())
 	c.mu.Unlock()
 	return ms
 }
@@ -189,7 +196,14 @@ func (c *Controller) reselect(e *engine.Engine, cause string, first bool) {
 		return
 	}
 	mode, selected := c.s.Mode, c.s.Selected
+	// «Проверяю» в окне — пока не принято решение, а не только пока идут замеры
+	c.checking++
 	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.checking--
+		c.mu.Unlock()
+	}()
 
 	cur := e.Current()
 	var ch *choice
@@ -206,10 +220,13 @@ func (c *Controller) reselect(e *engine.Engine, cause string, first bool) {
 		if tag != "" {
 			ch = &choice{tag, "ручной выбор"}
 		}
+	case api.ModePriority:
+		ch = c.priority(e, cur, first, cause != "")
 	default:
 		tags := e.Tags()
 		ch = fastest(cur, tags, c.measureAll(e, tags), first)
 	}
+	defer c.saveStats()
 	if ch == nil || ch.tag == cur {
 		slog.Debug("автовыбор: остаёмся", "mode", mode, "server", c.name(e, cur))
 		return
@@ -241,7 +258,7 @@ func (c *Controller) name(e *engine.Engine, tag string) string {
 
 // SetMode меняет режим выбора и сразу применяет его.
 func (c *Controller) SetMode(mode string) error {
-	if mode != api.ModeFastest && mode != api.ModeManual {
+	if mode != api.ModeFastest && mode != api.ModePriority && mode != api.ModeManual {
 		return fmt.Errorf("неизвестный режим %q", mode)
 	}
 	c.mu.Lock()

@@ -93,6 +93,20 @@ func relaunch(hidden bool) error {
 	return exec.Command(exe, args...).Start()
 }
 
+// saveAndShow кладёт файл в папку «Загрузки» пользователя и выделяет его в проводнике.
+func saveAndShow(name string, data []byte) (string, error) {
+	dir := filepath.Join(os.Getenv("USERPROFILE"), "Downloads")
+	if p, err := windows.KnownFolderPath(windows.FOLDERID_Downloads, 0); err == nil {
+		dir = p
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", err
+	}
+	exec.Command("explorer.exe", "/select,", path).Start()
+	return path, nil
+}
+
 func openLogs() error {
 	dir := filepath.Join(dataDir(), "logs")
 	return exec.Command("explorer.exe", dir).Start()

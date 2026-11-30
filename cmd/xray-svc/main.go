@@ -34,8 +34,9 @@ func main() {
 	case "debug":
 		err = serve(nil, true)
 	case "restart":
-		// запускается самой службой после обновления: остановить и запустить заново
-		err = restartService()
+		// запускается самой службой после обновления: остановить, запустить заново
+		// и откатить файлы, если новая версия не поднялась
+		err = restartAndVerify()
 	case "":
 		err = runService()
 	default:

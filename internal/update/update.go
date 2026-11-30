@@ -309,11 +309,13 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// Cleanup удаляет *.old после обновления; занятые файлы останутся до следующего раза.
+// Cleanup удаляет *.old и *.failed после обновления; занятые файлы останутся до следующего раза.
 func Cleanup(target string) {
-	old, _ := filepath.Glob(filepath.Join(target, "*.old"))
-	for _, p := range old {
-		os.Remove(p)
+	for _, pat := range []string{"*.old", "*.failed"} {
+		old, _ := filepath.Glob(filepath.Join(target, pat))
+		for _, p := range old {
+			os.Remove(p)
+		}
 	}
 }
 

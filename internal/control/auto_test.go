@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,17 @@ import (
 	"github.com/mkred/xray-client-windows/internal/geo"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
+
+// Интервалы проверок и адрес пинга — общие для всех тестов пакета: фоновые проверки
+// одного теста могут доработать во время следующего.
+func TestMain(m *testing.M) {
+	fullCheck, checkEvery = 300*time.Millisecond, func(int) time.Duration { return 100 * time.Millisecond }
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	engine.PingURL = hs.URL
+	code := m.Run()
+	hs.Close()
+	os.Exit(code)
+}
 
 func TestBetterInGroup(t *testing.T) {
 	d := map[string]int{"a": 200, "b": 120, "c": 100, "x": -1}
@@ -65,12 +77,6 @@ func TestBetterInGroup(t *testing.T) {
 // соединение (PuTTY) продолжает жить. Вместо TUN — локальный прокси, задержку серверов
 // задаёт прокладка перед каждым сервером Shadowsocks.
 func TestAutoSwitchKeepsOpenConnection(t *testing.T) {
-	oldFull, oldEvery, oldURL := fullCheck, checkEvery, engine.PingURL
-	fullCheck, checkEvery = 400*time.Millisecond, func(int) time.Duration { return 100 * time.Millisecond }
-	defer func() { fullCheck, checkEvery, engine.PingURL = oldFull, oldEvery, oldURL }()
-	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
-	defer hs.Close()
-	engine.PingURL = hs.URL
 
 	echo := echoServer(t)
 	portA, portB := freePort(t), freePort(t)

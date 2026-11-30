@@ -6,12 +6,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func makeZip(t *testing.T, files map[string]string) []byte {
@@ -119,5 +122,59 @@ func TestBadChecksumRejected(t *testing.T) {
 	}
 	if _, err := Download(context.Background(), r, t.TempDir(), nil); err == nil {
 		t.Fatal("bad checksum accepted")
+	}
+}
+
+func TestFinishRollsBack(t *testing.T) {
+	data, inst := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(inst, "xray-svc.exe"), []byte("new"), 0o644)
+	os.WriteFile(filepath.Join(inst, "xray-svc.exe.old"), []byte("old"), 0o644)
+	os.WriteFile(filepath.Join(inst, "wintun.dll"), []byte("dll"), 0o644) // не менялся
+	WritePending(data, Pending{From: "0.3.0", To: "0.4.0"})
+	var stopped, started int
+	err := Finish(data, inst, 1500*time.Millisecond, nil,
+		func(context.Context) (string, error) { return "", errors.New("pipe not found") },
+		func() error { stopped++; return nil }, func() error { started++; return nil })
+	if err == nil || stopped != 1 || started != 1 {
+		t.Fatal(err, stopped, started)
+	}
+	if b, _ := os.ReadFile(filepath.Join(inst, "xray-svc.exe")); string(b) != "old" {
+		t.Fatalf("not rolled back: %s", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(inst, "wintun.dll")); string(b) != "dll" {
+		t.Fatal("untouched file changed")
+	}
+	f := ReadFailed(data)
+	if f == nil || f.To != "0.4.0" || !strings.Contains(f.Reason, "pipe not found") || ReadPending(data) != nil {
+		t.Fatalf("%+v", f)
+	}
+	Cleanup(inst)
+	if _, err := os.Stat(filepath.Join(inst, "xray-svc.exe.failed")); !os.IsNotExist(err) {
+		t.Fatal("failed file not cleaned")
+	}
+}
+
+func TestFinishOK(t *testing.T) {
+	data, inst := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(inst, "xray-svc.exe"), []byte("new"), 0o644)
+	os.WriteFile(filepath.Join(inst, "xray-svc.exe.old"), []byte("old"), 0o644)
+	WritePending(data, Pending{From: "0.3.0", To: "0.4.0"})
+	calls := 0
+	err := Finish(data, inst, 5*time.Second, nil, func(context.Context) (string, error) {
+		calls++
+		if calls < 2 {
+			return "0.3.0", nil // старая ещё отвечает
+		}
+		return "0.4.0", nil
+	}, nil, nil)
+	if err != nil || ReadPending(data) != nil || ReadFailed(data) != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(inst, "xray-svc.exe")); string(b) != "new" {
+		t.Fatal("rolled back without reason")
+	}
+	// Без pending (обычный перезапуск) ничего не проверяем
+	if Finish(data, inst, time.Second, nil, nil, nil, nil) != nil {
+		t.Fatal()
 	}
 }

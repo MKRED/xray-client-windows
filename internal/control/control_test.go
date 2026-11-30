@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/ipc"
+	"github.com/mkred/xray-client-windows/internal/update"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
@@ -176,9 +180,9 @@ func TestUpdateFlow(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	install := t.TempDir()
+	install, data := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(install, "xray-svc.exe"), []byte("old"), 0o644)
-	c := New(t.TempDir(), "0.1.1", false)
+	c := New(data, "0.1.1", false)
 	c.InstallDir, c.UpdateAPI = install, srv.URL+"/releases"
 	var restarted atomic.Bool
 	c.Restart = func() error { restarted.Store(true); return nil }
@@ -219,6 +223,28 @@ func TestUpdateFlow(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe"))
 	if string(b) != "new-svc" || !restarted.Load() {
 		t.Fatalf("installed %q restarted=%v", b, restarted.Load())
+	}
+	// Новая версия проверит запуск по pending и при неудаче откатит файлы
+	if p := update.ReadPending(data); p == nil || p.From != "0.1.1" || p.To != "0.2.0" {
+		t.Fatalf("pending %+v", p)
+	}
+	err := update.Finish(data, install, time.Second, nil,
+		func(context.Context) (string, error) { return "", errors.New("служба упала") }, nil, nil)
+	if err == nil {
+		t.Fatal("no rollback")
+	}
+	if b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe")); string(b) != "old" {
+		t.Fatalf("rollback: %q", b)
+	}
+	// Служба после отката говорит, что случилось, и эту версию больше не предлагает
+	c2 := New(data, "0.1.1", false)
+	c2.InstallDir, c2.UpdateAPI = install, srv.URL+"/releases"
+	if u := c2.Status().Update; !strings.Contains(u.Failed, "v0.2.0 не запустилась, возвращена v0.1.1: ") {
+		t.Fatalf("%+v", u)
+	}
+	c2.CheckUpdate(context.Background())
+	if u := c2.Status().Update; u.State != "idle" || u.Failed == "" {
+		t.Fatalf("bad version offered again: %+v", u)
 	}
 }
 
@@ -331,5 +357,42 @@ func TestSources(t *testing.T) {
 	}
 	if st := c2.Status(); len(st.Servers) != 1 || len(st.Settings.Subscriptions) != 2 {
 		t.Fatalf("after remove: %+v", st)
+	}
+}
+
+func TestExportLogs(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "logs"), 0o755)
+	os.WriteFile(filepath.Join(dir, "logs", "app.log"), []byte("now\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "logs", "app.1.log"), []byte("before\n"), 0o644)
+	c := New(dir, "0.4.0", false)
+	c.AddLinks("vless://11111111-2222-3333-4444-555555555555@nl.example.com:443?security=reality#NL")
+	c.s.Subscriptions = append(c.s.Subscriptions, api.Subscription{ID: "a", Name: "P", URL: "https://sub.example.com/api/sub/SECRETTOKEN"})
+	z, err := c.ExportLogs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(z.Data), int64(len(z.Data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, f := range zr.File {
+		r, _ := f.Open()
+		b, _ := io.ReadAll(r)
+		names[f.Name] = string(b)
+	}
+	if names["logs/app.log"] != "now\n" || names["logs/app.1.log"] != "before\n" || !strings.Contains(names["info.txt"], "0.4.0") {
+		t.Fatal(names)
+	}
+	set := names["settings.json"]
+	if strings.Contains(set, "SECRETTOKEN") || strings.Contains(set, "11111111-2222") || !strings.Contains(set, "sub.example.com") {
+		t.Fatal(set)
+	}
+	if c.s.Subscriptions[0].URL != "https://sub.example.com/api/sub/SECRETTOKEN" {
+		t.Fatal("экспорт испортил настройки")
+	}
+	if !strings.HasSuffix(z.Name, ".zip") {
+		t.Fatal(z.Name)
 	}
 }

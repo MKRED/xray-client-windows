@@ -1,0 +1,380 @@
+package control
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mkred/xray-client-windows/internal/api"
+	"github.com/mkred/xray-client-windows/internal/engine"
+)
+
+// Режим «Приоритет» — перенос ServerSelector.priority и Blocks.kt из Android-версии.
+
+// upChecks — сколько проверок подряд блок выше должен быть рабочим, чтобы на него вернуться.
+const upChecks = 2
+
+// anyBlock — закреплённый последним «Любой рабочий».
+var anyBlock = api.Block{ID: api.AnyBlock, Type: api.BlockSubscription}
+
+const anyTitle = "Любой рабочий"
+
+// cand — рабочий (не выключенный) сервер для блоков.
+type cand struct {
+	id, name, source string
+}
+
+// poolLocked — включённые серверы по порядку источников, без повторов.
+func (c *Controller) poolLocked() []cand {
+	var out []cand
+	seen := map[string]bool{}
+	for _, e := range c.entriesLocked() {
+		if e.off != "" || seen[e.p.Key()] {
+			continue
+		}
+		seen[e.p.Key()] = true
+		out = append(out, cand{e.p.ID(), e.p.Name, e.source})
+	}
+	return out
+}
+
+func (c *Controller) blocksLocked() []api.Block { return append(slices.Clone(c.s.Blocks), anyBlock) }
+
+// candidatesLocked — серверы блока (только включённые, без проверки пинга).
+func (c *Controller) candidatesLocked(b api.Block, pool []cand) []cand {
+	if b.ID == api.AnyBlock {
+		return pool
+	}
+	filter := func(ok func(cand) bool) []cand {
+		var out []cand
+		for _, p := range pool {
+			if ok(p) {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	switch b.Type {
+	case api.BlockSubKeywords:
+		return filter(func(p cand) bool { return p.source == b.Sub && matchWord(p.name, b.Keywords) != "" })
+	case api.BlockSubscription:
+		return filter(func(p cand) bool { return p.source == b.Sub })
+	case api.BlockServer:
+		return filter(func(p cand) bool { return p.id == b.Server })
+	case api.BlockAllKeywords:
+		return filter(func(p cand) bool { return matchWord(p.name, b.Keywords) != "" })
+	case api.BlockManual:
+		return filter(func(p cand) bool { return p.source == "" })
+	case api.BlockMostStable:
+		ids := make([]string, len(pool))
+		for i, p := range pool {
+			ids[i] = p.id
+		}
+		top := c.mostStableLocked(ids, max(b.TopN, 1), time.Now())
+		var out []cand
+		for _, id := range top {
+			i := slices.IndexFunc(pool, func(p cand) bool { return p.id == id })
+			out = append(out, pool[i])
+		}
+		return out
+	}
+	return nil
+}
+
+// passes — пингу сервера разрешено участвовать в блоке.
+func passes(b api.Block, ms int) bool { return ms > 0 && (b.MaxPingMs == 0 || ms < b.MaxPingMs) }
+
+func (c *Controller) blockTitleLocked(b api.Block) string {
+	if b.ID == api.AnyBlock {
+		return anyTitle
+	}
+	sub := "подписка не выбрана"
+	if s := c.subLocked(b.Sub); s != nil {
+		sub = s.Name
+	}
+	var words []string
+	for _, w := range b.Keywords {
+		if w = strings.TrimSpace(w); w != "" {
+			words = append(words, w)
+		}
+	}
+	ws := strings.Join(words, ", ")
+	if ws == "" {
+		ws = "слова не заданы"
+	}
+	switch b.Type {
+	case api.BlockSubKeywords:
+		return sub + " · " + ws
+	case api.BlockSubscription:
+		return sub
+	case api.BlockServer:
+		for _, e := range c.entriesLocked() {
+			if e.p.ID() == b.Server {
+				return e.p.Name
+			}
+		}
+		return "сервер не найден"
+	case api.BlockAllKeywords:
+		return "Все подписки · " + ws
+	case api.BlockMostStable:
+		return fmt.Sprintf("Топ-%d по доступности за 24 ч", max(b.TopN, 1))
+	case api.BlockManual:
+		return "Добавленные по ссылке"
+	}
+	return b.Type
+}
+
+// pingByIDLocked — последние замеры по id сервера.
+func (c *Controller) pingByIDLocked() map[string]int {
+	out := map[string]int{}
+	for _, e := range c.entriesLocked() {
+		if v, ok := c.pings[e.p.Key()]; ok {
+			out[e.p.ID()] = v
+		}
+	}
+	return out
+}
+
+// blockStatesLocked — блоки для окна: подходящие и рабочие серверы, состояние.
+func (c *Controller) blockStatesLocked(current string) []api.BlockState {
+	pool := c.poolLocked()
+	pings := c.pingByIDLocked()
+	blocks := c.blocksLocked()
+	active := -1
+	if current != "" && c.e != nil {
+		for i, b := range blocks {
+			if slices.ContainsFunc(c.candidatesLocked(b, pool), func(p cand) bool { return p.id == current }) {
+				active = i
+				break
+			}
+		}
+	}
+	out := make([]api.BlockState, 0, len(blocks))
+	for i, b := range blocks {
+		cands := c.candidatesLocked(b, pool)
+		st := api.BlockState{ID: b.ID, Title: c.blockTitleLocked(b), Servers: []string{}, Working: []string{}}
+		tested := true
+		for _, p := range cands {
+			st.Servers = append(st.Servers, p.id)
+			ms, ok := pings[p.id]
+			if !ok || ms == 0 {
+				tested = false
+			}
+			if passes(b, ms) {
+				st.Working = append(st.Working, p.id)
+			}
+		}
+		slices.SortStableFunc(st.Working, func(a, z string) int { return pings[a] - pings[z] })
+		switch {
+		case i == active:
+			st.Status = "active"
+		case len(cands) == 0:
+			st.Status = "empty"
+		case len(st.Working) > 0:
+			st.Status = "ok"
+		case tested:
+			st.Status = "noWorking"
+		default:
+			st.Status = "notTested"
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// priority — выбор режима «Приоритет». cur — тег текущего сервера (пусто при подключении
+// first), immediate — без ожидания подтверждения (смена настроек).
+func (c *Controller) priority(e *engine.Engine, cur string, first, immediate bool) *choice {
+	c.mu.Lock()
+	pool := c.poolLocked()
+	blocks := c.blocksLocked()
+	cands := make([][]cand, len(blocks))
+	for i, b := range blocks {
+		cands[i] = c.candidatesLocked(b, pool)
+	}
+	tagOf := map[string]string{}
+	idOf := map[string]string{}
+	for _, t := range e.Tags() {
+		if p, ok := e.Profile(t); ok {
+			tagOf[p.ID()], idOf[t] = t, p.ID()
+		}
+	}
+	c.mu.Unlock()
+
+	delays := map[string]int{} // по id
+	measured := func(list []cand) {
+		var tags []string
+		for _, p := range list {
+			if _, done := delays[p.id]; !done && tagOf[p.id] != "" {
+				tags = append(tags, tagOf[p.id])
+			}
+		}
+		if len(tags) > 0 {
+			for t, d := range c.measureAll(e, tags) {
+				delays[idOf[t]] = d
+			}
+		}
+	}
+	bestOf := func(b api.Block, list []cand) string {
+		best := ""
+		for _, p := range list {
+			if d := delays[p.id]; passes(b, d) && tagOf[p.id] != "" && (best == "" || d < delays[best]) {
+				best = p.id
+			}
+		}
+		return best
+	}
+
+	// Первый блок, где есть рабочий сервер
+	target, targetIdx := "", -1
+	for i, b := range blocks {
+		if len(cands[i]) == 0 {
+			continue
+		}
+		measured(cands[i])
+		if best := bestOf(b, cands[i]); best != "" {
+			target, targetIdx = best, i
+			break
+		}
+	}
+	if targetIdx < 0 {
+		// Ни одного рабочего: при работающем VPN остаёмся на текущем
+		return nil
+	}
+	name := anyTitle
+	if blocks[targetIdx].ID != api.AnyBlock {
+		name = fmt.Sprintf("блок %d", targetIdx+1)
+	}
+	if first {
+		c.resetPending()
+		return &choice{tagOf[target], name}
+	}
+
+	// В каком блоке сейчас текущий сервер (первый подходящий по порядку)
+	curID := idOf[cur]
+	if _, ok := delays[curID]; !ok && curID != "" {
+		measured([]cand{{id: curID}})
+	}
+	curIdx := -1
+	for i, b := range blocks {
+		if slices.ContainsFunc(cands[i], func(p cand) bool { return p.id == curID }) && passes(b, delays[curID]) {
+			curIdx = i
+			break
+		}
+	}
+	switch {
+	case curIdx < 0:
+		// Текущий никуда не подходит (упал, выключен, не проходит условия) — сразу уходим
+		c.resetPending()
+		if delays[curID] <= 0 {
+			return &choice{tagOf[target], "не отвечал"}
+		}
+		return &choice{tagOf[target], "не подходит под блоки"}
+	case targetIdx < curIdx:
+		// Ожил блок выше — возвращаемся после нескольких проверок подряд
+		if immediate {
+			c.resetPending()
+			return &choice{tagOf[target], name + " выше по приоритету"}
+		}
+		c.mu.Lock()
+		if c.pendingUp == blocks[targetIdx].ID {
+			c.pendingCount++
+		} else {
+			c.pendingUp, c.pendingCount = blocks[targetIdx].ID, 1
+		}
+		n := c.pendingCount
+		c.mu.Unlock()
+		if n >= upChecks {
+			c.resetPending()
+			return &choice{tagOf[target], name + " снова доступен"}
+		}
+		slog.Info("блок выше доступен, жду подтверждения", "block", name, "checks", fmt.Sprintf("%d/%d", n, upChecks))
+		return nil
+	default:
+		// Тот же блок — правило «заметно быстрее»
+		c.resetPending()
+		return betterInGroup(cur, tagOf[target], tagDelays(delays, tagOf))
+	}
+}
+
+func tagDelays(byID map[string]int, tagOf map[string]string) map[string]int {
+	out := make(map[string]int, len(byID))
+	for id, d := range byID {
+		if t := tagOf[id]; t != "" {
+			out[t] = d
+		}
+	}
+	return out
+}
+
+func (c *Controller) resetPending() {
+	c.mu.Lock()
+	c.pendingUp, c.pendingCount = "", 0
+	c.mu.Unlock()
+}
+
+// SaveBlock добавляет блок (пустой ID) или меняет существующий.
+func (c *Controller) SaveBlock(b api.Block) (string, error) {
+	switch b.Type {
+	case api.BlockSubKeywords, api.BlockSubscription, api.BlockServer, api.BlockAllKeywords, api.BlockMostStable, api.BlockManual:
+	default:
+		return "", fmt.Errorf("неизвестный вид блока %q", b.Type)
+	}
+	if b.Keywords == nil {
+		b.Keywords = []string{}
+	}
+	if b.Type == api.BlockMostStable && b.TopN <= 0 {
+		b.TopN = 5
+	}
+	b.MaxPingMs = max(b.MaxPingMs, 0)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b.ID == "" || b.ID == api.AnyBlock {
+		b.ID = api.NewID()
+		c.s.Blocks = append(c.s.Blocks, b)
+	} else if i := slices.IndexFunc(c.s.Blocks, func(x api.Block) bool { return x.ID == b.ID }); i >= 0 {
+		c.s.Blocks[i] = b
+	} else {
+		return "", errors.New("блок не найден")
+	}
+	slog.Info("блок приоритета сохранён", "block", c.blockTitleLocked(b))
+	return b.ID, c.blocksChangedLocked()
+}
+
+// DeleteBlock удаляет блок.
+func (c *Controller) DeleteBlock(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(c.s.Blocks)
+	c.s.Blocks = slices.DeleteFunc(c.s.Blocks, func(x api.Block) bool { return x.ID == id })
+	if len(c.s.Blocks) == n {
+		return errors.New("блок не найден")
+	}
+	return c.blocksChangedLocked()
+}
+
+// MoveBlock сдвигает блок на dir позиций (-1 — выше, 1 — ниже).
+func (c *Controller) MoveBlock(id string, dir int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.IndexFunc(c.s.Blocks, func(x api.Block) bool { return x.ID == id })
+	j := i + dir
+	if i < 0 || j < 0 || j >= len(c.s.Blocks) {
+		return errors.New("блок нельзя сдвинуть")
+	}
+	c.s.Blocks[i], c.s.Blocks[j] = c.s.Blocks[j], c.s.Blocks[i]
+	return c.blocksChangedLocked()
+}
+
+func (c *Controller) blocksChangedLocked() error {
+	if err := c.saveLocked(); err != nil {
+		return err
+	}
+	if c.e != nil && c.s.Mode == api.ModePriority {
+		go c.reselect(c.e, "изменены блоки", false)
+	}
+	return nil
+}

@@ -125,6 +125,20 @@ textarea.f{min-height:96px;resize:vertical;font:12.5px/1.5 Consolas,monospace}
 .kvv{font-size:13px;text-align:right;word-break:break-all;max-width:65%;user-select:text}
 .spin{width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp 0.8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
+.blk{display:flex;flex-direction:column;gap:8px}
+.blk.on{border-color:var(--a);background:linear-gradient(var(--abg),var(--abg)) padding-box}
+.blk .top{display:flex;align-items:center;gap:12px}
+.num{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:var(--chip);flex:none}
+.blk.on .num{background:var(--a);color:var(--bg)}
+.lbl{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbl.g{color:var(--at)}.lbl.r{color:var(--e)}.lbl.y{color:var(--w)}
+.mini{display:flex;flex-direction:column;gap:4px;padding-left:40px}
+.mini div{display:flex;gap:10px;font-size:13px;color:var(--m)}
+.mini div b{font-weight:400;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini div.cur b{color:var(--t)}
+.ib2{all:unset;cursor:pointer;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--m)}
+.ib2:hover{background:var(--chip)}.ib2[disabled]{opacity:.3;cursor:default}
+.types .it{align-items:flex-start}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:10;padding:16px}
 .ov[hidden]{display:none}
 .dlg{background:var(--s);border:1px solid #3a3f4a;border-radius:18px;padding:20px;width:min(440px,100%);box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
@@ -152,6 +166,7 @@ try {
     call: async (method, params) => JSON.parse(await fn('Call', method, params === undefined ? '' : JSON.stringify(params)) || 'null'),
     installService: () => fn('InstallService'),
     openLogs: () => fn('OpenLogs'),
+    saveLogs: () => fn('SaveLogs'),
     processes: () => fn('Processes'),
     autostart: () => fn('Autostart'),
     setAutostart: v => fn('SetAutostart', v),
@@ -174,6 +189,9 @@ const P = {
   back:['M15 6l-6 6l6 6'],
   pencil:['M4 20h4l10.5 -10.5a2.8 2.8 0 0 0 -4 -4l-10.5 10.5v4','M13.5 6.5l4 4'],
   copy:['M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z','M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2'],
+  up:['M6 15l6 -6l6 6'],
+  down:['M6 9l6 6l6 -6'],
+  check:['M5 12l5 5l9 -10'],
   alert:['M12 9v4','M12 17h.01','M10.3 3.9l-8.1 14a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7 -3l-8.1 -14a2 2 0 0 0 -3.4 0z'],
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24">${P[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
@@ -202,7 +220,16 @@ function ago(iso){
   const m = Math.round((Date.now()-new Date(iso))/60000);
   return m<1?'только что':m<60?m+' мин назад':Math.round(m/60)+' ч назад';
 }
-const modeNames = {fastest:'Быстрый', manual:'Вручную'};
+const modeNames = {fastest:'Быстрый', priority:'Приоритет', manual:'Вручную'};
+const blockTypes = {
+  subKeywords:['Серверы подписки по словам','Из одной подписки — только серверы, в названии которых есть нужные слова'],
+  subscription:['Вся подписка','Все включённые серверы подписки'],
+  server:['Конкретный сервер','Один выбранный сервер из выбранной подписки'],
+  allKeywords:['По словам во всех подписках','Например, все «Нидерланды» от любых провайдеров'],
+  mostStable:['Самые стабильные','Топ-N по доступности за 24 ч из статистики проверок'],
+  manual:['Мои серверы','Добавленные по ссылке, без подписки'],
+};
+const blockStatus = {active:['АКТИВЕН','g'], ok:['ГОТОВ',''], noWorking:['НЕТ РАБОЧИХ','r'], notTested:['НЕ ПРОВЕРЕН',''], empty:['НЕТ СЕРВЕРОВ','y']};
 function switchLine(w){ return w ? `${hm(w.at)}: ${esc(w.from)} → ${esc(w.to)}, ${esc(w.reason)}` : ''; }
 function size(b){ if(b<1024) return b+' Б'; const u=['КБ','МБ','ГБ','ТБ']; let i=-1; do{b/=1024;i++}while(b>=1024&&i<3); return b.toFixed(b<10?1:0)+' '+u[i]; }
 const proto = s => [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks'})[s.protocol]||s.protocol, s.security==='reality'?'Reality':s.security==='tls'?'TLS':'', s.network].filter(Boolean).join(' · ');
@@ -356,6 +383,60 @@ function updateCard(st){
      <button class="btn" data-act="applyUpdate" ${S.busy?'disabled':''}>Обновить</button></div>
 </div>`;
 }
+// ---- Блоки приоритета ----
+function blockList(st){
+  const blocks = st.blocks || [], n = st.settings.blocks.length, srv = id => st.servers.find(x=>x.id===id);
+  return blocks.map((b,i)=>{
+    const any = b.id==='any', def = st.settings.blocks.find(x=>x.id===b.id), [sl,sc] = blockStatus[b.status]||['',''];
+    const best = srv(b.working[0]);
+    const cond = def?.maxPingMs ? ' · только если пинг < '+def.maxPingMs+' мс' : '';
+    const foot = !b.servers.length ? 'Ни один сервер не подходит' : plural(b.servers.length,'сервер','сервера','серверов',1) + (best?' · лучший: '+pt(best.pingMs):'') + cond;
+    return `<div class="card blk ${b.status==='active'?'on':''} ${any?'':'pick'}" ${any?'':`data-openblk="${esc(b.id)}"`} style="${any?'':'cursor:pointer'}">
+      <div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${sc}">${any?'ЗАКРЕПЛЁН':esc(blockTypes[def?.type]?.[0].toUpperCase()||'')} · ${sl}</div><div class="nm">${esc(b.title)}</div></div>
+      ${any?'':`<button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button>`}</div>
+      ${b.working.length ? `<div class="mini">${b.working.slice(0,3).map(id=>{ const p = srv(id); return p ? `<div class="${id===st.current&&st.state==='on'?'cur':''}"><b>${esc(p.name)}</b><span class="${pc(p.pingMs)}">${pt(p.pingMs)}${id===st.current&&st.state==='on'?' ✓':''}</span></div>` : ''; }).join('')}${b.working.length>3?`<div>ещё ${b.working.length-3}</div>`:''}</div>` : ''}
+      <div class="mt" style="padding-left:40px">${foot}</div></div>`;
+  }).join('') + `<button class="btn o" data-act="addBlock" style="justify-content:center">${ic('plus')} Добавить блок</button>
+  <div class="mt dim">Нажмите на блок, чтобы изменить или удалить его. «Любой рабочий» всегда последний.</div>`;
+}
+// Какие серверы подходят под черновик блока (для превью в редакторе; служба считает так же)
+function blockPreview(st, b){
+  const on = st.servers.filter(x=>!x.off), has = p => (b.keywords||[]).some(w=>w.trim() && p.name.toLowerCase().includes(w.trim().toLowerCase()));
+  switch(b.type){
+    case 'subKeywords': return on.filter(p=>p.source===b.sub && has(p));
+    case 'subscription': return on.filter(p=>p.source===b.sub);
+    case 'server': return on.filter(p=>p.id===b.server);
+    case 'allKeywords': return on.filter(has);
+    case 'manual': return on.filter(p=>!p.source);
+    case 'mostStable': { const s = st.blocks?.find(x=>x.id===b.id); return s ? s.servers.map(id=>on.find(p=>p.id===id)).filter(Boolean) : null; }
+  }
+  return [];
+}
+function blockView(st, v){
+  if (v.pick) return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button><h1 class="grow">Новый блок</h1></div>
+    <div class="mt">Добавится в конец, перед «Любой рабочий». Потом его можно переместить.</div>
+    <div class="card list types">${Object.entries(blockTypes).map(([k,[t,d]])=>`<div class="it pick" data-newblk="${k}"><div class="grow"><div class="n2">${t}</div><div class="mt">${d}</div></div>${ic('chevron')}</div>`).join('')}</div></div>`;
+  const b = v.draft, subs = st.settings.subscriptions, needSub = ['subKeywords','subscription','server'].includes(b.type);
+  const prev = blockPreview(st, b);
+  const valid = (!needSub || b.sub) && (b.type!=='server' || b.server) && (!['subKeywords','allKeywords'].includes(b.type) || b.keywords.some(w=>w.trim()));
+  const subServers = st.servers.filter(p=>p.source===b.sub);
+  return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button>
+    <div class="grow"><div class="lbl g">${esc(blockTypes[b.type][0].toUpperCase())}</div><h1 style="margin:0">${v.isNew?'Новый блок':'Настройка блока'}</h1></div>
+    <button class="btn" data-act="saveBlk" ${valid&&!S.busy?'':'disabled'}>Сохранить</button></div>
+  ${needSub ? `<div class="card col"><div class="n2">Подписка</div><select class="f" id="blkSub">${subs.length?'':'<option value="">Подписок нет</option>'}${subs.map(x=>`<option value="${esc(x.id)}" ${x.id===b.sub?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+  ${['subKeywords','allKeywords'].includes(b.type) ? `<div class="card col"><div class="n2">В названии есть любое из слов</div><input class="f" id="blkWords" placeholder="Нидерланды, Германия" value="${esc(b.keywords.join(', '))}" spellcheck="false"><div class="mt">Через запятую, регистр не важен. Выключенные серверы сюда не попадут.</div></div>` : ''}
+  ${b.type==='mostStable' ? `<div class="card col"><div class="n2">Сколько серверов брать</div><div class="seg">${[3,5,10].map(n=>`<button data-topn="${n}" aria-pressed="${b.topN===n}">Топ-${n}</button>`).join('')}</div><div class="mt">Нужно хотя бы 3 проверки сервера за сутки: служба проверяет серверы в фоне, пока VPN включён.</div></div>` : ''}
+  ${b.type==='server' ? `<h2>СЕРВЕР</h2>${subServers.length ? `<div class="card list">${subServers.map(p=>`<div class="it pick ${p.id===b.server?'sel':''}" data-blksrv="${esc(p.id)}"><span class="rad"></span><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}">${esc(p.name)}</div>${p.off?'<div class="mt y">выключен — в блоке не будет работать</div>':''}</div><span class="ping ${pc(p.pingMs)}">${pt(p.pingMs)}</span></div>`).join('')}</div>` : '<div class="mt y">В подписке нет серверов</div>'}` : ''}
+  ${b.type!=='server' ? `<div class="row"><h2 class="grow" style="margin:6px 0 -4px">${prev===null ? 'ПОДХОДЯТ: после сохранения' : 'ПОДХОДЯТ: '+plural(prev.length,'сервер','сервера','серверов',1).toUpperCase()}</h2></div>
+  ${prev?.length ? `<div class="card list">${prev.slice(0,30).map(p=>{ const over = b.maxPingMs && p.pingMs>0 && p.pingMs>=b.maxPingMs;
+    return `<div class="it"><div class="grow nm ${over?'mu':''}" style="font-size:14px;font-weight:500">${esc(p.name)}</div><span class="ping ${over?'mu':pc(p.pingMs)}">${over?p.pingMs+' мс > порога':pt(p.pingMs)}</span></div>`; }).join('')}${prev.length>30?`<div class="it mt">ещё ${prev.length-30}</div>`:''}</div>` : prev ? '<div class="mt">Ни один сервер не подходит</div>' : ''}` : ''}
+  <h2>УСЛОВИЯ БЛОКА</h2>
+  <div class="card col"><div class="row"><div class="grow"><div class="n2">Только если пинг ниже порога</div><div class="mt">Серверы медленнее порога не считаются рабочими</div></div>${sw('blkPing',!!b.maxPingMs,'Порог пинга')}</div>
+    ${b.maxPingMs ? `<div class="seg">${[100,150,200,300].map(ms=>`<button data-maxping="${ms}" aria-pressed="${b.maxPingMs===ms}">${ms} мс</button>`).join('')}</div>` : ''}</div>
+  ${v.isNew ? '' : `<button class="btn o" data-act="delBlk" style="align-self:flex-start;color:var(--e)">Удалить блок</button>`}
+  </div>`;
+}
+
 const screens = {
 home(){
   const st = S.st, s = st?.settings;
@@ -382,17 +463,19 @@ home(){
   </div>`;
 },
 servers(){
+  if (S.blk) return blockView(S.st, S.blk);
   const st = S.st, on = st?.state==='on';
   const list = (st?.servers || []).filter(x=>!x.off);
   const mode = st?.settings?.mode || 'fastest', manual = mode==='manual', checking = st?.checking || S.busy==='ping';
   const hint = manual ? 'Нажмите на сервер, чтобы выбрать.'
+    : mode==='priority' ? 'Первый блок с рабочим сервером, внутри — самый быстрый. Если текущий не отвечает, служба сразу уходит ниже, а на блок выше возвращается после 2 успешных проверок подряд.'
     : `Выбирается самый быстрый. Текущий проверяется каждые ${st.settings.checkSec||30} с, все серверы раз в 3 минуты. Переключение, только если другой быстрее на 30% и больше чем на 50 мс, или текущий не отвечает.`;
   return `<div class="scr"><div class="hd"><h1>Серверы</h1><button class="btn o" data-act="ping" ${!on||checking?'disabled':''}>${checking?'Проверяю…':'Проверить пинг'}</button></div>
-  <div class="seg" style="max-width:320px">${Object.entries(modeNames).map(([k,t])=>`<button data-mode="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')}</div>
+  <div class="seg" style="max-width:420px">${Object.entries(modeNames).map(([k,t])=>`<button data-mode="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')}</div>
   <div class="mt">${hint}</div>
   ${on && !manual && st.switch ? `<div class="card row">${ic('refresh')}<div class="grow"><div class="n2">Последнее переключение</div><div class="mt">${switchLine(st.switch)}</div></div></div>` : ''}
   <div class="mt dim">${on ? 'Смена сервера не трогает TUN: открытые соединения, в том числе PuTTY, продолжают работать.' : 'Пинг проверяется через ядро, поэтому сначала подключитесь.'}</div>
-  ${list.length ? `<div class="card list">${list.map(s=>`<div class="it ${manual?'pick':''} ${s.id===st.current?'sel':''}" ${manual?`data-srv="${esc(s.id)}"`:''}>${manual?'<span class="rad"></span>':''}<div class="grow"><div class="nm">${esc(s.name)}</div><div class="mt">${esc(proto(s))}${on && (s.up||s.down) ? ` · ↑ ${size(s.up)} ↓ ${size(s.down)}` : ''}</div></div><span class="ping ${pc(s.pingMs)}">${pt(s.pingMs)}</span></div>`).join('')}</div>`
+  ${mode==='priority' ? blockList(st) : list.length ? `<div class="card list">${list.map(s=>`<div class="it ${manual?'pick':''} ${s.id===st.current?'sel':''}" ${manual?`data-srv="${esc(s.id)}"`:''}>${manual?'<span class="rad"></span>':''}<div class="grow"><div class="nm">${esc(s.name)}</div><div class="mt">${esc(proto(s))}${on && (s.up||s.down) ? ` · ↑ ${size(s.up)} ↓ ${size(s.down)}` : ''}</div></div><span class="ping ${pc(s.pingMs)}">${pt(s.pingMs)}</span></div>`).join('')}</div>`
    : `<div class="card empty">Рабочих серверов нет. Добавьте подписку или включите серверы на вкладке «Источники».</div>`}
   </div>`;
 },
@@ -433,7 +516,7 @@ logs(){
     const lv = {WARN:'wn', ERROR:'er', DEBUG:'db'}[m[2]] || '';
     return `<span class="tm">${esc(m[1])}</span> <span class="${lv}">${m[2].padEnd(5)}</span> <span class="${m[3]==='core'?'c':'s'}">${m[3].padEnd(4)}</span> ${esc(m[4])}`;
   };
-  return `<div class="scr"><div class="hd"><h1>Логи</h1><button class="btn o" data-act="copyLogs">Копировать</button><button class="btn o" data-act="openLogs">Папка</button></div>
+  return `<div class="scr"><div class="hd"><h1>Логи</h1><button class="btn o" data-act="copyLogs">Копировать</button><button class="btn o" data-act="saveLogs" ${S.busy==='saveLogs'?'disabled':''}>${S.busy==='saveLogs'?'Собираю…':'Сохранить zip'}</button><button class="btn o" data-act="openLogs">Папка</button></div>
   <div class="seg" style="max-width:340px"><button data-lvl="all" aria-pressed="${S.lvl==='all'}">Все</button><button data-lvl="warn" aria-pressed="${S.lvl==='warn'}">Предупреждения и ошибки</button></div>
   <div class="log" id="log">${L.length ? L.map(line).join('\n') : '<span class="tm">Пусто</span>'}</div>
   <div class="mt">%ProgramData%\\XrayClient\\logs · по 5 МБ, 5 файлов · ссылки, UUID и пути подписок скрыты</div></div>`;
@@ -481,6 +564,7 @@ function geoLine(st){
   return 'Базы скачаются при включении.';
 }
 function updLine(u){
+  if (u.failed && u.state==='idle') return `<span class="y">${esc(u.failed)}</span>`;
   if (u.state==='error') return (u.version ? 'Не удалось скачать v' + esc(u.version) + ': ' : 'Не удалось проверить: ') + esc(u.error);
   if (u.state==='ready') return 'Скачана версия ' + esc(u.version) + ', установится по кнопке';
   if (u.state==='downloading') return 'Скачиваю v' + esc(u.version) + '…';
@@ -548,16 +632,29 @@ const actions = {
     render();
   },
   async openLogs(){ try { await backend.openLogs(); } catch(e){ toast(String(e?.message??e)); } },
+  async saveLogs(){ S.busy='saveLogs'; render(); try { const p = await backend.saveLogs(); toast('Сохранено в «Загрузки»: ' + String(p).split(/[\\/]/).pop()); } catch(e){ toast(String(e?.message??e)); } S.busy=''; render(); },
+  addBlock(){ S.blk = {pick:true}; render(); $('main').scrollTop = 0; },
+  blkBack(){ S.blk = null; render(); },
+  async saveBlk(){ const b = S.blk.draft; S.busy='saveBlk'; render();
+    try { await call('saveBlock', {...b, keywords:b.keywords.map(w=>w.trim()).filter(Boolean)}); toast(S.blk.isNew?'Блок добавлен':'Блок сохранён'); S.blk = null; } catch {}
+    S.busy=''; await refresh(); },
+  delBlk(){ const b = S.blk.draft; dialog({title:'Удалить блок?', text:'Серверы останутся, исчезнет только правило выбора.', ok:'Удалить', danger:true}, async () => { await call('deleteBlock', {id:b.id}); S.blk = null; toast('Блок удалён'); }); },
 };
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
   if (d.dlg) return d.dlg==='1' ? dlgSubmit() : closeDlg();
-  if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; S.tab = d.tab; render(); onTab(); return; }
+  if (d.mvblk){ e.stopPropagation(); try { await call('moveBlock', {id:d.mvblk, dir:+d.dir}); } catch {} return refresh(); }
+  if (d.openblk){ const b = S.st.settings.blocks.find(x=>x.id===d.openblk); if (b){ S.blk = {draft:structuredClone(b), isNew:false}; render(); $('main').scrollTop = 0; } return; }
+  if (d.newblk){ S.blk = {draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }
+  if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
+  if (d.maxping){ S.blk.draft.maxPingMs = +d.maxping; render(); return; }
+  if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
+  if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
   if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; return; }
   if (d.subon){ try { await call('updateSubscription', {id:d.subon, enabled:t.getAttribute('aria-checked')!=='true'}); } catch {} return refresh(); }
@@ -571,6 +668,7 @@ document.addEventListener('click', async e => {
   if (d.rmapp) return saveSettings({apps:S.st.settings.apps.filter(a=>a!==d.rmapp)}, 'Убрано без переподключения');
   if (d.sw){
     const v = t.getAttribute('aria-checked') !== 'true';
+    if (d.sw==='blkPing'){ S.blk.draft.maxPingMs = v ? 150 : 0; render(); return; }
     if (d.sw==='bypassRu'){ S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; render();
       try { await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); } catch {} return refresh(); }
     if (d.sw==='autostart'){ try { await backend.setAutostart(v); S.autostart=v; } catch(e){ toast(String(e?.message??e)); } render(); return; }
@@ -578,10 +676,12 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(); }
+  if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(','); render(); }
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
 });
-document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.src) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
+document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && S.src) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
 
 async function onTab(){
   if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }
@@ -596,6 +696,20 @@ setInterval(()=>{
 refresh();
 
 // ---- Пример данных для превью без программы ----
+// В превью блоки считает окно; в программе это делает служба
+function mockBlocks(m){
+  const st = {servers:m.servers, settings:m.settings, blocks:[]};
+  const all = [...m.settings.blocks, {id:'any', type:'any'}];
+  let active = -1;
+  return all.map((b,i)=>{
+    let c = b.id==='any' ? m.servers.filter(x=>!x.off) : b.type==='mostStable' ? m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).slice(0,b.topN) : blockPreview(st, b) || [];
+    const work = c.filter(x=>x.pingMs>0 && (!b.maxPingMs || x.pingMs<b.maxPingMs)).sort((a,z)=>a.pingMs-z.pingMs);
+    if (active<0 && m.state==='on' && c.some(x=>x.id===m.current)) active = i;
+    const sub = m.settings.subscriptions.find(x=>x.id===b.sub)?.name || 'подписка не выбрана', ws = (b.keywords||[]).join(', ') || 'слова не заданы';
+    const title = {any:'Любой рабочий', allKeywords:'Все подписки · '+ws, subKeywords:sub+' · '+ws, subscription:sub, server:m.servers.find(x=>x.id===b.server)?.name||'сервер не найден', mostStable:'Топ-'+b.topN+' по доступности за 24 ч', manual:'Добавленные по ссылке'}[b.type];
+    return {id:b.id, title, servers:c.map(x=>x.id), working:work.map(x=>x.id), status: i===active?'active':!c.length?'empty':work.length?'ok':c.every(x=>x.pingMs)?'noWorking':'notTested'};
+  });
+}
 function makeMock(){
   let n = 0;
   const mk = (source, name, protocol, security, network, ping, off) => ({id:'s'+(++n), source, off, name, protocol, security, network, address:'nl-'+n+'.example.net', port:443,
@@ -608,7 +722,10 @@ function makeMock(){
       {id:'b2', name:'Своя панель', url:'https://panel.example.org/sub/****', enabled:true, exclude:[], updatedAt:new Date(now-1500000).toISOString()},
       {id:'c3', name:'Запасная', url:'https://reserve.example.net/s/****', enabled:false, exclude:[], updatedAt:new Date(now-86400000*2).toISOString()},
     ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, verbose:false, autoConnect:true,
-    mode:'fastest', checkSec:30, bypassRu:true, geoUpdatedAt:new Date(now-86400000).toISOString()},
+    mode:'priority', checkSec:30, bypassRu:true,
+    blocks:[{id:'k1', type:'allKeywords', keywords:['Нидерланды','Финляндия'], topN:0, maxPingMs:0},
+      {id:'k2', type:'subscription', sub:'b2', keywords:[], maxPingMs:150},
+      {id:'k3', type:'mostStable', keywords:[], topN:3, maxPingMs:0}], geoUpdatedAt:new Date(now-86400000).toISOString()},
     switch:{at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇫🇮 Финляндия', reason:'быстрее на 87 мс'}, geo:{}};
   m.servers = [mk('a1','🇳🇱 Нидерланды','vless','reality','tcp',48), mk('a1','🇫🇮 Финляндия','vless','reality','xhttp',39), mk('a1','🇩🇪 Германия','vless','tls','ws',61),
     mk('a1','ℹ️ Подписка: осталось 12 дней','vless','reality','tcp',0,'word:осталось'), mk('a1','🇵🇱 Польша','vmess','tls','ws',-1,'manual'),
@@ -637,11 +754,14 @@ function makeMock(){
       case 'status': {
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
-        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo};
+        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m)};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
       case 'disconnect': m.state='off'; return null;
       case 'use': m.current = p.id; m.settings.mode = 'manual'; return null;
+      case 'saveBlock': { const b = {...p}; if (!b.id) { b.id = 'k'+Date.now(); m.settings.blocks.push(b); } else m.settings.blocks = m.settings.blocks.map(x=>x.id===b.id?b:x); return {id:b.id}; }
+      case 'deleteBlock': m.settings.blocks = m.settings.blocks.filter(x=>x.id!==p.id); return null;
+      case 'moveBlock': { const a = m.settings.blocks, i = a.findIndex(x=>x.id===p.id), j = i+p.dir; if (j>=0 && j<a.length) [a[i],a[j]] = [a[j],a[i]]; return null; }
       case 'setMode': m.settings.mode = p.mode; if (p.mode==='fastest' && m.state==='on') { m.checking = true; setTimeout(()=>{ m.checking = false; const best = m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,b)=>a.pingMs-b.pingMs)[0];
         if (best && best.id!==m.current) { const cur = m.servers.find(x=>x.id===m.current); if (!(cur?.pingMs>0) || (best.pingMs < cur.pingMs*0.7 && cur.pingMs-best.pingMs>50)) { m.switch = {at:new Date().toISOString(), from:cur?.name, to:best.name, reason:cur?.pingMs>0?'быстрее на '+(cur.pingMs-best.pingMs)+' мс':'не отвечал'}; m.current = best.id; } } }, 1500); } return null;
       case 'setBypassRu': if (p.on && !m.settings.geoUpdatedAt) { m.geo = {busy:true}; await wait(1200); m.geo = {}; m.settings.geoUpdatedAt = new Date().toISOString(); } m.settings.bypassRu = p.on; return null;
@@ -671,6 +791,7 @@ function makeMock(){
     },
     async installService(){},
     async openLogs(){ toast('В программе откроется папка логов'); },
+    async saveLogs(){ await new Promise(r=>setTimeout(r,700)); return 'C:\\Users\\Mikhail\\Downloads\\xray-logs-2026-11-30-1042.zip'; },
     async processes(){ return ['putty.exe','chrome.exe','telegram.exe','discord.exe','steam.exe','code.exe','winscp.exe']; },
     async autostart(){ return true; },
     async setAutostart(){},

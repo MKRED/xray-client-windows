@@ -310,3 +310,16 @@ func writeGeo(t *testing.T, dir, cidr string) {
 		t.Fatal(err)
 	}
 }
+
+// Фоновая проверка может попасть на отключение: пинг остановленного ядра — ошибка, не падение.
+func TestPingAfterClose(t *testing.T) {
+	a, _ := links.Parse("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:1#A")
+	e, err := Start(xconf.Options{ProxyPort: freePort(t), Split: xconf.SplitAll}, []links.Profile{a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	if _, err := e.Ping(context.Background(), "srv-1"); err == nil {
+		t.Fatal("ping after close succeeded")
+	}
+}

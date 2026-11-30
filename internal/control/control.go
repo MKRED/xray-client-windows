@@ -56,6 +56,11 @@ type Controller struct {
 	geo      api.Geo
 	geoTried time.Time
 
+	// Режим «Приоритет»: блок выше, который ждёт подтверждения, и сколько раз подряд он был рабочим
+	pendingUp    string
+	pendingCount int
+	stats        map[string][]pingBucket // проверки по часам, по id сервера
+
 	// Обновление программы
 	InstallDir string       // папка с exe; пусто — обновление выключено
 	UpdateAPI  string       // список релизов (для тестов)
@@ -63,13 +68,14 @@ type Controller struct {
 	upd        api.Update
 	rel        *update.Release
 	staged     string // распакованная новая версия, ждёт «Обновить»
+	badVersion string // версия, которая не запустилась и была откачена
 }
 
 // New читает настройки из dir/settings.json. Лог ожидается в dir/logs/app.log.
 func New(dir, version string, elevated bool) *Controller {
 	c := &Controller{Version: version, Elevated: elevated, dir: dir,
 		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
-		lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stop: make(chan struct{}),
+		lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
 	// Ядро ищет ext:-файлы (базы российских сайтов) здесь
 	os.Setenv("XRAY_LOCATION_ASSET", dir)
@@ -79,6 +85,12 @@ func New(dir, version string, elevated bool) *Controller {
 	}
 	c.s = s
 	c.loadCache()
+	c.loadStats()
+	if f := update.ReadFailed(dir); f != nil {
+		c.badVersion = f.To
+		c.upd.Failed = fmt.Sprintf("v%s не запустилась, возвращена v%s: %s", f.To, f.From, f.Reason)
+		slog.Error("обновление откачено", "to", f.To, "from", f.From, "reason", f.Reason)
+	}
 	if s.LegacyMigrated {
 		slog.Info("настройки перенесены: подписка и ссылки стали источниками")
 		c.saveLocked()
@@ -102,7 +114,10 @@ func (c *Controller) Run() {
 		go c.refreshMissing(context.Background())
 	}
 	if c.InstallDir != "" {
-		update.Cleanup(c.InstallDir)
+		// Пока новая версия проверяется (update-pending.json), старые файлы нужны для отката
+		if update.ReadPending(c.dir) == nil {
+			update.Cleanup(c.InstallDir)
+		}
 		os.RemoveAll(filepath.Join(c.dir, "update")) // скачанное до перезапуска службы
 		go c.CheckUpdate(context.Background())
 	}
@@ -118,6 +133,9 @@ func (c *Controller) Run() {
 			c.mu.Unlock()
 			if due {
 				go c.CheckUpdate(context.Background())
+			}
+			if c.InstallDir != "" && update.ReadPending(c.dir) == nil {
+				update.Cleanup(c.InstallDir)
 			}
 			c.refreshDue()
 			if c.geoDue() {
@@ -135,6 +153,7 @@ func (c *Controller) Close() {
 		close(c.stop)
 	}
 	c.Disconnect()
+	c.saveStats()
 }
 
 // Connect запускает ядро; если уже запущено — ничего не делает.
@@ -381,6 +400,11 @@ func (c *Controller) Status() Status {
 	if st.Current == "" {
 		st.Current = firstOn
 	}
+	cur := ""
+	if c.e != nil {
+		cur = st.Current
+	}
+	st.Blocks = c.blockStatesLocked(cur)
 	return st
 }
 
@@ -401,7 +425,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	old := c.s
 	// источники и выбор меняются своими методами
 	n.Selected, n.Subscriptions, n.Manual, n.Excluded = old.Selected, old.Subscriptions, old.Manual, old.Excluded
-	n.Mode, n.CheckSec, n.BypassRu, n.GeoUpdatedAt = old.Mode, old.CheckSec, old.BypassRu, old.GeoUpdatedAt
+	n.Mode, n.CheckSec, n.BypassRu, n.GeoUpdatedAt, n.Blocks = old.Mode, old.CheckSec, old.BypassRu, old.GeoUpdatedAt, old.Blocks
 	c.s = n
 	if err := saveSettings(c.settingsPath(), n); err != nil {
 		c.mu.Unlock()
@@ -486,6 +510,30 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return nil, c.SetBypassRu(ctx, p.On)
 	case "updateGeo":
 		return nil, c.UpdateGeo(ctx)
+	case "exportLogs":
+		return c.ExportLogs()
+	case "saveBlock":
+		var b api.Block
+		if err := json.Unmarshal(params, &b); err != nil {
+			return nil, err
+		}
+		id, err := c.SaveBlock(b)
+		return map[string]string{"id": id}, err
+	case "deleteBlock":
+		var p struct{ ID string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.DeleteBlock(p.ID)
+	case "moveBlock":
+		var p struct {
+			ID  string
+			Dir int
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.MoveBlock(p.ID, p.Dir)
 	case "refresh":
 		var p struct{ ID string }
 		if len(params) > 0 {
@@ -599,8 +647,8 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 		}
 		c.upd.CheckedAt = now
 		slog.Warn("проверка обновлений", "err", err)
-	case r == nil:
-		c.upd = api.Update{State: "idle", CheckedAt: now}
+	case r == nil || r.Version == c.badVersion:
+		c.upd = api.Update{State: "idle", CheckedAt: now, Failed: prev.Failed}
 		c.rel, c.staged = nil, ""
 	case prev.State == "ready" && prev.Version == r.Version && c.staged != "":
 		c.upd = prev
@@ -610,6 +658,11 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 			slog.Info("найдено обновление", "version", r.Version)
 		}
 		dismissed := prev.Dismissed && prev.Version == r.Version
+		if c.badVersion != "" {
+			// Вышла версия новее неудачной: про откат можно забыть
+			update.ClearFailed(c.dir)
+			c.badVersion = ""
+		}
 		c.rel, c.staged = r, ""
 		c.upd = api.Update{State: "downloading", Stage: "download", Version: r.Version, Notes: r.Notes, Page: r.Page,
 			Dismissed: dismissed, CheckedAt: now}
@@ -676,6 +729,7 @@ func (c *Controller) install(version, staged string) {
 		c.mu.Lock()
 		c.upd.State, c.upd.Stage, c.upd.Error = "ready", "", err.Error()
 		c.mu.Unlock()
+		update.ClearPending(c.dir)
 		slog.Error("обновление", "version", version, "err", err)
 	}
 	if err := update.Install(staged, c.InstallDir); err != nil {
@@ -683,6 +737,10 @@ func (c *Controller) install(version, staged string) {
 		return
 	}
 	slog.Info("обновление: файлы заменены, перезапускаю службу", "version", version)
+	// Новая версия проверит, что служба поднялась, иначе вернёт эти файлы
+	if err := update.WritePending(c.dir, update.Pending{From: c.Version, To: version}); err != nil {
+		slog.Warn("обновление: без отката", "err", err)
+	}
 	c.setStage("restart", 100)
 	if c.Restart == nil {
 		fail(errors.New("перезапуск службы недоступен"))

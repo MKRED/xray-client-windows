@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mkred/xray-client-windows/internal/api"
+	"github.com/mkred/xray-client-windows/internal/ipc"
+	"github.com/mkred/xray-client-windows/internal/update"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -164,15 +168,50 @@ func spawnRestart() error {
 
 func restartService() error {
 	time.Sleep(time.Second) // дать службе ответить окну
+	if err := stopService(); err != nil {
+		return err
+	}
+	return startService()
+}
+
+// restartAndVerify — перезапуск после обновления. Этот процесс уже новая версия: если
+// новая служба не ответила своей версией за 30 секунд, возвращаем прежние файлы.
+func restartAndVerify() error {
+	err := restartService()
+	exe, e := os.Executable()
+	if e != nil {
+		return errors.Join(err, e)
+	}
+	return update.Finish(dataDir(), filepath.Dir(exe), 30*time.Second, err, serviceVersion, stopService, startService)
+}
+
+func serviceVersion(ctx context.Context) (string, error) {
+	cl := ipc.NewClient(ipc.DefaultAddr)
+	defer cl.Close()
+	var st api.Status
+	err := cl.Call(ctx, "status", nil, &st)
+	return st.Version, err
+}
+
+func openService() (*mgr.Mgr, *mgr.Service, error) {
 	m, err := mgr.Connect()
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := m.OpenService(serviceName)
+	if err != nil {
+		m.Disconnect()
+		return nil, nil, err
+	}
+	return m, s, nil
+}
+
+func stopService() error {
+	m, s, err := openService()
 	if err != nil {
 		return err
 	}
 	defer m.Disconnect()
-	s, err := m.OpenService(serviceName)
-	if err != nil {
-		return err
-	}
 	defer s.Close()
 	if st, err := s.Control(svc.Stop); err == nil {
 		for i := 0; i < 60 && st.State != svc.Stopped; i++ {
@@ -182,6 +221,16 @@ func restartService() error {
 			}
 		}
 	}
+	return nil
+}
+
+func startService() error {
+	m, s, err := openService()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	defer s.Close()
 	var last error
 	for i := 0; i < 10; i++ {
 		if last = s.Start(); last == nil {

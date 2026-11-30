@@ -30,10 +30,11 @@ type Settings struct {
 	AutoConnect    bool            `json:"autoConnect"` // подключаться при старте службы
 	Selected       string          `json:"selected"`    // id выбранного вручную сервера
 
-	// Выбор сервера, как в Android-версии: fastest — самый быстрый из рабочих, manual — Selected.
-	// Меняется методом setMode.
-	Mode     string `json:"mode"`
-	CheckSec int    `json:"checkSec"` // как часто проверять текущий сервер, с (не меньше 10)
+	// Выбор сервера, как в Android-версии: fastest — самый быстрый из рабочих,
+	// priority — первый блок с рабочим сервером, manual — Selected. Меняется методом setMode.
+	Mode     string  `json:"mode"`
+	CheckSec int     `json:"checkSec"` // как часто проверять текущий сервер, с (не меньше 10)
+	Blocks   []Block `json:"blocks"`   // блоки режима «Приоритет» сверху вниз, без «Любой рабочий»
 
 	// Российские сайты напрямую, мимо VPN. Меняется методом setBypassRu.
 	BypassRu     bool      `json:"bypassRu"`
@@ -74,13 +75,47 @@ type ManualServer struct {
 
 // Режимы выбора сервера.
 const (
-	ModeFastest = "fastest"
-	ModeManual  = "manual"
+	ModeFastest  = "fastest"
+	ModePriority = "priority"
+	ModeManual   = "manual"
 )
+
+// Block — блок режима «Приоритет», как PriorityBlock в Android-версии. Блоки проверяются
+// сверху вниз; берётся первый, где есть рабочий сервер, а внутри блока — самый быстрый.
+// В конце всегда неявно стоит «Любой рабочий» (AnyBlock).
+type Block struct {
+	ID        string   `json:"id"`
+	Type      string   `json:"type"`
+	Sub       string   `json:"sub,omitempty"`       // id подписки: subKeywords, subscription, server
+	Keywords  []string `json:"keywords"`            // subKeywords, allKeywords
+	Server    string   `json:"server,omitempty"`    // id сервера: server
+	TopN      int      `json:"topN,omitempty"`      // mostStable: 3, 5 или 10
+	MaxPingMs int      `json:"maxPingMs,omitempty"` // 0 — без условия
+}
+
+// Виды блоков.
+const (
+	BlockSubKeywords  = "subKeywords"  // серверы подписки по словам
+	BlockSubscription = "subscription" // вся подписка
+	BlockServer       = "server"       // конкретный сервер
+	BlockAllKeywords  = "allKeywords"  // по словам во всех подписках
+	BlockMostStable   = "mostStable"   // топ-N по доступности за 24 ч
+	BlockManual       = "manual"       // мои серверы (по ссылке)
+	AnyBlock          = "any"          // id закреплённого «Любой рабочий»
+)
+
+// BlockState — блок глазами службы: какие серверы в него входят и какие рабочие.
+type BlockState struct {
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Status  string   `json:"status"`  // active, ok, noWorking, notTested, empty
+	Servers []string `json:"servers"` // id подходящих серверов
+	Working []string `json:"working"` // id рабочих, от быстрого к медленному
+}
 
 // Defaults — настройки первого запуска.
 func Defaults() Settings {
-	return Settings{Mode: ModeFastest, CheckSec: 30, SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
+	return Settings{Mode: ModeFastest, CheckSec: 30, Blocks: []Block{}, SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
 		Apps: []string{}, Subscriptions: []Subscription{}, Manual: []ManualServer{}, Excluded: []string{}}
 }
 
@@ -143,8 +178,16 @@ func (s *Settings) Normalize() {
 	if s.SubUpdateHours < 0 {
 		s.SubUpdateHours = 0
 	}
+	if s.Blocks == nil {
+		s.Blocks = []Block{}
+	}
+	for i := range s.Blocks {
+		if s.Blocks[i].Keywords == nil {
+			s.Blocks[i].Keywords = []string{}
+		}
+	}
 	switch s.Mode {
-	case ModeFastest, ModeManual:
+	case ModeFastest, ModePriority, ModeManual:
 	default:
 		// До 0.3 режима не было: кто выбрал сервер сам, остаётся на нём
 		s.Mode = ModeFastest
@@ -183,20 +226,21 @@ type Server struct {
 
 // Status — состояние для главного экрана.
 type Status struct {
-	Version   string   `json:"version"`
-	State     string   `json:"state"` // off, connecting, on, error
-	Error     string   `json:"error,omitempty"`
-	UptimeSec int64    `json:"uptimeSec"`
-	Current   string   `json:"current"` // id сервера
-	Servers   []Server `json:"servers"`
-	Up        int64    `json:"up"`
-	Down      int64    `json:"down"`
-	Settings  Settings `json:"settings"`
-	Elevated  bool     `json:"elevated"`
-	Update    Update   `json:"update"`
-	Checking  bool     `json:"checking"`         // идёт проверка всех серверов
-	Switch    *Switch  `json:"switch,omitempty"` // последнее переключение сервера службой
-	Geo       Geo      `json:"geo"`
+	Version   string       `json:"version"`
+	State     string       `json:"state"` // off, connecting, on, error
+	Error     string       `json:"error,omitempty"`
+	UptimeSec int64        `json:"uptimeSec"`
+	Current   string       `json:"current"` // id сервера
+	Servers   []Server     `json:"servers"`
+	Up        int64        `json:"up"`
+	Down      int64        `json:"down"`
+	Settings  Settings     `json:"settings"`
+	Elevated  bool         `json:"elevated"`
+	Update    Update       `json:"update"`
+	Checking  bool         `json:"checking"`         // идёт проверка всех серверов
+	Switch    *Switch      `json:"switch,omitempty"` // последнее переключение сервера службой
+	Geo       Geo          `json:"geo"`
+	Blocks    []BlockState `json:"blocks"` // режим «Приоритет», вместе с «Любой рабочий»
 }
 
 // Switch — переключение сервера: когда, откуда, куда и почему.
@@ -226,4 +270,7 @@ type Update struct {
 	Dismissed bool      `json:"dismissed,omitempty"` // человек нажал «Отменить» для этой версии
 	Error     string    `json:"error,omitempty"`
 	CheckedAt time.Time `json:"checkedAt"`
+	// Обновление, которое не запустилось и было откачено: «0.4.0 не запустилась: …».
+	// Эту версию служба больше не предлагает, ждёт следующую.
+	Failed string `json:"failed,omitempty"`
 }

@@ -30,7 +30,7 @@ func (a *App) Call(method, params string) (string, error) {
 	}
 	timeout := 10 * time.Second
 	switch method {
-	case "connect", "refresh", "saveSettings", "ping":
+	case "connect", "refresh", "saveSettings", "ping", "setBypassRu", "updateGeo", "setMode", "saveBlock", "exportLogs":
 		timeout = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -44,6 +44,20 @@ func (a *App) Call(method, params string) (string, error) {
 		return "", err
 	}
 	return string(out), nil
+}
+
+// SaveLogs просит у службы архив логов, кладёт его в «Загрузки» и показывает в проводнике.
+func (a *App) SaveLogs() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	var z struct {
+		Name string
+		Data []byte
+	}
+	if err := a.client.Call(ctx, "exportLogs", nil, &z); err != nil {
+		return "", err
+	}
+	return saveAndShow(z.Name, z.Data)
 }
 
 // Version — версия окна.

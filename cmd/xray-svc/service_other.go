@@ -16,5 +16,5 @@ func runService() error {
 func install() error   { return errors.New("только Windows") }
 func uninstall() error { return errors.New("только Windows") }
 
-func spawnRestart() error   { return errors.New("только Windows") }
-func restartService() error { return errors.New("только Windows") }
+func spawnRestart() error     { return errors.New("только Windows") }
+func restartAndVerify() error { return errors.New("только Windows") }

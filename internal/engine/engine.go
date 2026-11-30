@@ -293,7 +293,13 @@ func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
 			if err != nil {
 				return nil, err
 			}
-			return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), e.inst, dest)
+			e.mu.Lock()
+			inst := e.inst
+			e.mu.Unlock()
+			if inst == nil {
+				return nil, errors.New("ядро остановлено")
+			}
+			return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
 		},
 	}
 	c := &http.Client{Transport: tr, Timeout: 6 * time.Second}

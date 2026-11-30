@@ -16,7 +16,7 @@ document.addEventListener('click', async e => {
   if (d.dlg) return d.dlg==='1' ? dlgSubmit() : closeDlg();
   if (d.mvblk){ e.stopPropagation(); const dir = +d.dir;
     const mv = a => { const i = a.findIndex(x=>x.id===d.mvblk), j = i+dir; if (i>=0 && j>=0 && j<a.length && a[j].id!=='any') [a[i],a[j]] = [a[j],a[i]]; };
-    return act(()=>{ mv(S.st.settings.blocks); if (S.st.blocks) mv(S.st.blocks); }, ()=>call('moveBlock', {id:d.mvblk, dir})); }
+    return act(()=>{ S.moved = {id:d.mvblk, at:Date.now()}; mv(S.st.settings.blocks); if (S.st.blocks) mv(S.st.blocks); }, ()=>call('moveBlock', {id:d.mvblk, dir})); }
   if (d.openblk){ const b = S.st.settings.blocks.find(x=>x.id===d.openblk); if (b){ S.blk = {draft:structuredClone(b), isNew:false}; render(); $('main').scrollTop = 0; } return; }
   if (d.newblk){ S.blk = {draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }
   if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }

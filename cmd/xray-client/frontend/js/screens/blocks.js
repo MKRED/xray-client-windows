@@ -11,7 +11,9 @@ export function blockList(st){
     // Как в Android: серверы показываем только у активного блока, в отдельной вложенной панели
     const rows = on && b.working.length ? `<div class="inset">${b.working.slice(0,5).map(id=>{ const p = srv(id), cur = id===st.current&&live;
       return p ? `<div class="${cur?'cur':''}"><b>${esc(p.name)}</b><span class="${cur?'g':''}">${pt(p.pingMs)}${cur?' ✓':''}</span></div>` : ''; }).join('')}${b.working.length>5?`<div class="more">ещё ${b.working.length-5}</div>`:''}</div>` : '';
-    return `<div class="card blk ${on?'on':''} ${any?'':'pick'}" ${any?'':`data-openblk="${esc(b.id)}"`} style="${any?'':'cursor:pointer'}">
+    // Только что перемещённый блок на секунду подсвечен; отрицательная задержка продолжает подсветку после перерисовки
+    const moved = S.moved?.id===b.id ? Date.now()-S.moved.at : -1, flash = moved>=0 && moved<1200;
+    return `<div class="card blk ${on?'on':''} ${any?'':'pick'} ${flash?'moved':''}" data-flip="${esc(b.id)}" ${flash?`style="--ago:-${moved}ms"`:''} ${any?'':`data-openblk="${esc(b.id)}"`}>
       <div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${sc}">${any?'ЗАКРЕПЛЁН':esc(blockTypes[def?.type]?.[0].toUpperCase()||'')} · ${sl}</div><div class="nm">${esc(b.title)}</div></div>
       ${any?'':`<button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button>`}</div>
       ${rows || `<div class="mt">${foot}</div>`}

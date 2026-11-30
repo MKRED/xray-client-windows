@@ -1,4 +1,6 @@
 /* Серверы: блоки приоритета и редактор блока */
+/* Подсветка перемещённого блока; @keyframes вне @scope, иначе не работают */
+@keyframes moved{0%,35%{box-shadow:0 0 0 2px var(--at)}100%{box-shadow:0 0 0 2px transparent}}
 @layer screens {
   @scope (.tab-servers) {
     .blk{display:flex;flex-direction:column;gap:12px}
@@ -6,6 +8,8 @@
     .blk .top{display:flex;align-items:center;gap:14px}
     .blk .nm{font-size:16px}
     .num{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--chip);flex:none}
+    .blk.pick{cursor:pointer}
+    .blk.moved{position:relative;z-index:1;animation:moved 1.2s ease-out var(--ago,0ms) both}
     .blk.on .num{background:var(--a);color:var(--bg)}
     .lbl{font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
     .lbl.g{color:var(--at)}.lbl.r{color:var(--e)}.lbl.y{color:var(--w)}

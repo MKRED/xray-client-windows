@@ -15,6 +15,26 @@ export function render(force){
   if (!force && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;
   const log = $('log'), atBottom = !log || log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   $('main').className = 'tab-' + S.tab;  // корень для @scope в стилях экрана
+  const before = flipRects();
   $('main').innerHTML = screens[S.tab]();
+  flipPlay(before);
   const nl = $('log'); if (nl && atBottom) nl.scrollTop = nl.scrollHeight;
+}
+
+// Плавный сдвиг элементов с data-flip, которые после перерисовки оказались на новом месте (порядок блоков).
+// Экран уже новый, анимация только показывает, откуда элемент приехал. Если элемент ещё едет после
+// прошлого клика, его текущее положение берётся с учётом сдвига, поэтому быстрые клики не дёргаются.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+function flipRects(){
+  const m = new Map();
+  for (const el of $('main').querySelectorAll('[data-flip]')) m.set(el.dataset.flip, el.getBoundingClientRect().top);
+  return m;
+}
+function flipPlay(before){
+  if (!before.size || still.matches) return;
+  for (const el of $('main').querySelectorAll('[data-flip]')){
+    const top = before.get(el.dataset.flip); if (top===undefined) continue;
+    const dy = top - el.getBoundingClientRect().top;
+    if (Math.abs(dy) > 1) el.animate([{transform:`translateY(${dy}px)`}, {transform:'none'}], {duration:220, easing:'cubic-bezier(.2,0,0,1)'});
+  }
 }

@@ -6,14 +6,16 @@ export function blockList(st){
   const blocks = st.blocks || [], n = st.settings.blocks.length, srv = id => st.servers.find(x=>x.id===id);
   return blocks.map((b,i)=>{
     const any = b.id==='any', def = st.settings.blocks.find(x=>x.id===b.id), [sl,sc] = blockStatus[b.status]||['',''];
-    const best = srv(b.working[0]);
-    const cond = def?.maxPingMs ? ' · только если пинг < '+def.maxPingMs+' мс' : '';
-    const foot = !b.servers.length ? 'Ни один сервер не подходит' : plural(b.servers.length,'сервер','сервера','серверов',1) + (best?' · лучший: '+pt(best.pingMs):'') + cond;
-    return `<div class="card blk ${b.status==='active'?'on':''} ${any?'':'pick'}" ${any?'':`data-openblk="${esc(b.id)}"`} style="${any?'':'cursor:pointer'}">
+    const best = srv(b.working[0]), on = b.status==='active', live = st.state==='on';
+    const foot = !b.servers.length ? 'Ни один сервер не подходит' : plural(b.servers.length,'сервер','сервера','серверов',1) + (best?' · лучший: '+pt(best.pingMs):'');
+    // Как в Android: серверы показываем только у активного блока, в отдельной вложенной панели
+    const rows = on && b.working.length ? `<div class="inset">${b.working.slice(0,5).map(id=>{ const p = srv(id), cur = id===st.current&&live;
+      return p ? `<div class="${cur?'cur':''}"><b>${esc(p.name)}</b><span class="${cur?'g':''}">${pt(p.pingMs)}${cur?' ✓':''}</span></div>` : ''; }).join('')}${b.working.length>5?`<div class="more">ещё ${b.working.length-5}</div>`:''}</div>` : '';
+    return `<div class="card blk ${on?'on':''} ${any?'':'pick'}" ${any?'':`data-openblk="${esc(b.id)}"`} style="${any?'':'cursor:pointer'}">
       <div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${sc}">${any?'ЗАКРЕПЛЁН':esc(blockTypes[def?.type]?.[0].toUpperCase()||'')} · ${sl}</div><div class="nm">${esc(b.title)}</div></div>
       ${any?'':`<button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button>`}</div>
-      ${b.working.length ? `<div class="mini">${b.working.slice(0,3).map(id=>{ const p = srv(id); return p ? `<div class="${id===st.current&&st.state==='on'?'cur':''}"><b>${esc(p.name)}</b><span class="${pc(p.pingMs)}">${pt(p.pingMs)}${id===st.current&&st.state==='on'?' ✓':''}</span></div>` : ''; }).join('')}${b.working.length>3?`<div>ещё ${b.working.length-3}</div>`:''}</div>` : ''}
-      <div class="mt" style="padding-left:40px">${foot}</div></div>`;
+      ${rows || `<div class="mt">${foot}</div>`}
+      ${def?.maxPingMs ? `<div><span class="cond">только если пинг < ${def.maxPingMs} мс</span></div>` : ''}</div>`;
   }).join('') + `<button class="btn o" data-act="addBlock" style="justify-content:center">${ic('plus')} Добавить блок</button>
   <div class="mt dim">Нажмите на блок, чтобы изменить или удалить его. «Любой рабочий» всегда последний.</div>`;
 }

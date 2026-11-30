@@ -11,7 +11,7 @@ export function servers(){
   const hint = manual ? 'Нажмите на сервер, чтобы выбрать.'
     : mode==='priority' ? 'Первый блок с рабочим сервером, внутри — самый быстрый. Если текущий не отвечает, служба сразу уходит ниже, а на блок выше возвращается после 2 успешных проверок подряд.'
     : `Выбирается самый быстрый. Текущий проверяется каждые ${st.settings.checkSec||30} с, все серверы раз в 3 минуты. Переключение, только если другой быстрее на 30% и больше чем на 50 мс, или текущий не отвечает.`;
-  return `<div class="scr"><div class="hd"><h1>Серверы</h1><button class="btn o" data-act="ping" ${!on||checking?'disabled':''}>${checking?'Проверяю…':'Проверить пинг'}</button></div>
+  return `<div class="scr"><div class="hd"><h1>Серверы</h1><button class="lnk" data-act="ping" ${!on||checking?'disabled':''}>${checking?'Проверяю…':'Проверить'}</button></div>
   <div class="seg" style="max-width:420px">${Object.entries(modeNames).map(([k,t])=>`<button data-mode="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')}</div>
   <div class="mt">${hint}</div>
   ${on && !manual && st.switch ? `<div class="card row">${ic('refresh')}<div class="grow"><div class="n2">Последнее переключение</div><div class="mt">${switchLine(st.switch)}</div></div></div>` : ''}

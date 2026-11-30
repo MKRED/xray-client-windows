@@ -1,17 +1,22 @@
 /* Серверы: блоки приоритета и редактор блока */
 @layer screens {
   @scope (.tab-servers) {
-    .blk{display:flex;flex-direction:column;gap:8px}
-    .blk.on{border-color:var(--a);background:linear-gradient(var(--abg),var(--abg)) padding-box}
-    .blk .top{display:flex;align-items:center;gap:12px}
-    .num{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:var(--chip);flex:none}
+    .blk{display:flex;flex-direction:column;gap:12px}
+    .blk.on{border-color:#2f6b47;background:linear-gradient(var(--abg),var(--abg)) padding-box}
+    .blk .top{display:flex;align-items:center;gap:14px}
+    .blk .nm{font-size:16px}
+    .num{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--chip);flex:none}
     .blk.on .num{background:var(--a);color:var(--bg)}
-    .lbl{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .lbl{font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
     .lbl.g{color:var(--at)}.lbl.r{color:var(--e)}.lbl.y{color:var(--w)}
-    .mini{display:flex;flex-direction:column;gap:4px;padding-left:40px}
-    .mini div{display:flex;gap:10px;font-size:13px;color:var(--m)}
-    .mini div b{font-weight:400;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .mini div.cur b{color:var(--t)}
+    /* Серверы активного блока во вложенной тёмной панели, как на телефоне */
+    .inset{background:var(--s2);border-radius:12px;padding:6px 14px;display:flex;flex-direction:column}
+    .inset div{display:flex;gap:12px;padding:7px 0;font-size:14px;color:var(--m)}
+    .inset b{font-weight:400;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .inset .cur b{color:var(--t)}
+    .inset .cur span{font-weight:600}
+    .inset .more{font-size:13px}
+    .cond{display:inline-block;font-size:12.5px;padding:5px 12px;border-radius:999px;background:var(--chip);color:var(--t)}
     .ib2{all:unset;cursor:pointer;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--m)}
     .ib2:hover{background:var(--chip)}.ib2[disabled]{opacity:.3;cursor:default}
     .types .it{align-items:flex-start}

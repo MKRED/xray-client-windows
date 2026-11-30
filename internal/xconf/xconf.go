@@ -20,6 +20,7 @@ const (
 	BlockTag     = "block"
 	MTU          = 1500
 	userLevel    = 8
+	connIdleSec  = 7200
 )
 
 // TunName — имя сетевого адаптера Wintun. Идентификатор адаптера выводится из имени,
@@ -118,7 +119,9 @@ func Full(o Options, servers map[string]links.Profile) M {
 		},
 		"stats": M{},
 		"policy": M{
-			"levels": M{"8": M{"handshake": 4, "connIdle": 300, "uplinkOnly": 1, "downlinkOnly": 1}},
+			// connIdle — сколько ядро держит соединение без трафика. Было 5 минут (как в v2rayNG),
+			// из-за этого молчащий PuTTY/SSH обрывался. Два часа — как keepalive TCP в Windows.
+			"levels": M{"8": M{"handshake": 4, "connIdle": connIdleSec, "uplinkOnly": 1, "downlinkOnly": 1}},
 			"system": M{"statsOutboundUplink": true, "statsOutboundDownlink": true},
 		},
 	}

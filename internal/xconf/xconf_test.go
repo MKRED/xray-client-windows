@@ -77,3 +77,11 @@ func TestRouteRules(t *testing.T) {
 		t.Fatal(tags)
 	}
 }
+
+// Молчащее SSH-соединение не должно обрываться ядром через 5 минут.
+func TestIdleTimeoutLong(t *testing.T) {
+	pol := Full(Options{ProxyPort: 10808}, nil)["policy"].(M)["levels"].(M)["8"].(M)
+	if got := pol["connIdle"].(int); got < 3600 {
+		t.Fatalf("connIdle = %d с, молчащий PuTTY оборвётся", got)
+	}
+}

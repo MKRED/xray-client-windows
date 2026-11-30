@@ -25,6 +25,14 @@ var version = "0.0.0-dev"
 //go:embed frontend
 var assets embed.FS
 
+// Иконка окна и панели задач. Иконку самого файла .exe кладёт ресурс res/app.rc (собирается в CI).
+//
+//go:embed res/appicon.png
+var appIcon []byte
+
+// Цвет верхней панели окна — фон интерфейса, чтобы окно было тёмным целиком
+var titleBar = application.NewRGBPtr(0x0F, 0x11, 0x15)
+
 func main() {
 	front, _ := fs.Sub(assets, "frontend")
 	hidden := slices.Contains(os.Args[1:], "--hidden")
@@ -34,6 +42,7 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "Xray VPN",
 		Description: "VPN-клиент на ядре Xray",
+		Icon:        appIcon,
 		Services:    []application.Service{application.NewService(a)},
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(front)},
 		Windows:     application.WindowsOptions{DisableQuitOnLastWindowClosed: true},
@@ -51,8 +60,18 @@ func main() {
 		MinWidth:         420,
 		MinHeight:        520,
 		BackgroundColour: application.NewRGB(0x0F, 0x11, 0x15),
-		Hidden:           hidden,
-		URL:              "/",
+		// Системная панель, но тёмная и в цвет окна: перетаскивание, привязка к краям
+		// и Win+стрелки работают как обычно. На Windows 10 свой цвет не поддерживается —
+		// там панель просто тёмная.
+		Windows: application.WindowsWindow{
+			Theme: application.Dark,
+			CustomTheme: application.ThemeSettings{
+				DarkModeActive:   &application.WindowTheme{TitleBarColour: titleBar, TitleTextColour: application.NewRGBPtr(0xE7, 0xE9, 0xEE)},
+				DarkModeInactive: &application.WindowTheme{TitleBarColour: titleBar, TitleTextColour: application.NewRGBPtr(0x9A, 0xA1, 0xAD)},
+			},
+		},
+		Hidden: hidden,
+		URL:    "/",
 	})
 	// Крестик прячет окно в трей: VPN продолжает работать в службе
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

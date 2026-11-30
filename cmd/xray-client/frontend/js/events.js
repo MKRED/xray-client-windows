@@ -1,0 +1,65 @@
+// Обработчики кликов, ввода и клавиш
+import {actions, curSub} from './actions.js';
+import {backend} from './backend.js';
+import {closeDlg, dlgSubmit} from './dialog.js';
+import {render} from './render.js';
+import {blockPrevHtml, blockValid} from './screens/blocks.js';
+import {S, act, call, markOff, saveSettings} from './state.js';
+import {$, isSet, toast} from './ui.js';
+
+document.addEventListener('click', async e => {
+  if (e.target.id==='ov') return closeDlg();
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv]');
+  if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
+  if (!t || t.disabled) return;
+  const d = t.dataset;
+  if (d.dlg) return d.dlg==='1' ? dlgSubmit() : closeDlg();
+  if (d.mvblk){ e.stopPropagation(); const dir = +d.dir;
+    const mv = a => { const i = a.findIndex(x=>x.id===d.mvblk), j = i+dir; if (i>=0 && j>=0 && j<a.length && a[j].id!=='any') [a[i],a[j]] = [a[j],a[i]]; };
+    return act(()=>{ mv(S.st.settings.blocks); if (S.st.blocks) mv(S.st.blocks); }, ()=>call('moveBlock', {id:d.mvblk, dir})); }
+  if (d.openblk){ const b = S.st.settings.blocks.find(x=>x.id===d.openblk); if (b){ S.blk = {draft:structuredClone(b), isNew:false}; render(); $('main').scrollTop = 0; } return; }
+  if (d.newblk){ S.blk = {draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }
+  if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
+  if (d.maxping){ S.blk.draft.maxPingMs = +d.maxping; render(); return; }
+  if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
+  if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
+  if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
+  if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; return; }
+  if (d.subon){ const en = t.getAttribute('aria-checked')!=='true';
+    return act(()=>{ const b = S.st.settings.subscriptions.find(x=>x.id===d.subon); if (b) b.enabled = en; markOff(S.st); }, ()=>call('updateSubscription', {id:d.subon, enabled:en})); }
+  if (d.srvon){ const en = t.getAttribute('aria-checked')!=='true', ex = S.st.settings.excluded;
+    return act(()=>{ S.st.settings.excluded = en ? ex.filter(x=>x!==d.srvon) : [...ex, d.srvon]; markOff(S.st); }, ()=>call('updateServer', {id:d.srvon, enabled:en})); }
+  if (d.rmword){ const b = curSub(), ex = b.exclude.filter(w=>w!==d.rmword); return act(()=>{ b.exclude = ex; }, ()=>call('updateSubscription', {id:b.id, exclude:ex})); }
+  if (d.act) return actions[d.act]?.();
+  if (d.lvl){ S.lvl = d.lvl; render(); return; }
+  if (d.srv){ if (d.srv===S.st.current) return; return act(()=>{ S.st.current = d.srv; }, async ()=>{ await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); }); }
+  if (d.mode){ if (d.mode===S.st.settings.mode) return; return act(()=>{ S.st.settings.mode = d.mode; if (d.mode!=='manual') S.st.checking = true; }, async ()=>{ await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : d.mode==='priority' ? 'Служба выбирает по блокам приоритета' : 'Сервер выбираете вы'); }); }
+  if (d.split){ return act(()=>{ S.st.settings.split = d.split; }, ()=>call('split', {mode:d.split, apps:S.st.settings.apps})); }
+  if (d.rmapp) return saveSettings({apps:S.st.settings.apps.filter(a=>a!==d.rmapp)}, 'Убрано без переподключения');
+  if (d.sw){
+    const v = t.getAttribute('aria-checked') !== 'true';
+    if (d.sw==='blkPing'){ S.blk.draft.maxPingMs = v ? 150 : 0; render(); return; }
+    if (d.sw==='bypassRu') return act(()=>{ S.st.settings.bypassRu = v; S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; },
+      async ()=>{ await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); });
+    if (d.sw==='autostart'){ const was = S.autostart; S.autostart = v; render(true); try { await backend.setAutostart(v); } catch(e){ S.autostart = was; toast(String(e?.message??e)); } render(); return; }
+    return saveSettings({[d.sw]: v});
+  }
+});
+// Слова блока: превью и кнопка «Сохранить» обновляются на каждую букву, поле не перерисовывается
+document.addEventListener('input', e => {
+  if (e.target.id==='blkWords' && S.blk){ S.blk.draft.keywords = e.target.value.split(',');
+    $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; }
+});
+document.addEventListener('change', e => {
+  if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(true); }
+  if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(','); render(); }
+  if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
+  if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
+});
+document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && S.src) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
+
+export async function onTab(){
+  if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }
+  if (S.tab==='logs') pollLogs();
+}
+export async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; } catch {} render(); }

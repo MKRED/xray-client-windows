@@ -3,3 +3,4 @@
 /logs/
 proto.json
 !docs/proto.example.json
+*.syso

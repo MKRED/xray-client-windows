@@ -405,6 +405,12 @@ func (c *Controller) Status() Status {
 		cur = st.Current
 	}
 	st.Blocks = c.blockStatesLocked(cur)
+	pool := c.poolLocked()
+	ids := make([]string, len(pool))
+	for i, p := range pool {
+		ids[i] = p.id
+	}
+	st.Stable = c.mostStableLocked(ids, len(ids), time.Now())
 	return st
 }
 

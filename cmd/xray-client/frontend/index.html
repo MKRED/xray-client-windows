@@ -408,7 +408,7 @@ function blockPreview(st, b){
     case 'server': return on.filter(p=>p.id===b.server);
     case 'allKeywords': return on.filter(has);
     case 'manual': return on.filter(p=>!p.source);
-    case 'mostStable': { const s = st.blocks?.find(x=>x.id===b.id); return s ? s.servers.map(id=>on.find(p=>p.id===id)).filter(Boolean) : null; }
+    case 'mostStable': return st.stable ? st.stable.slice(0, b.topN).map(id=>on.find(p=>p.id===id)).filter(Boolean) : null;
   }
   return [];
 }
@@ -767,7 +767,7 @@ function makeMock(){
       case 'status': {
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
-        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m)};
+        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
       case 'disconnect': m.state='off'; return null;

@@ -55,6 +55,10 @@ jobs:
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           LD="-s -w -X main.version=$VERSION"
           mkdir -p dist/xray-client dist/xray-proto
+          # иконка в .exe: ресурс Windows рядом с пакетом, Go подхватывает *.syso сам
+          for pkg in cmd/xray-client cmd/xray-svc; do
+            windres -O coff --include-dir cmd/xray-client/res -i cmd/xray-client/res/app.rc -o "$pkg/rsrc_windows_amd64.syso"
+          done
           go build -trimpath -ldflags "$LD" -o dist/xray-client/xray-svc.exe ./cmd/xray-svc
           go build -trimpath -ldflags "$LD -H windowsgui" -o dist/xray-client/xray-client.exe ./cmd/xray-client
           go build -trimpath -ldflags "$LD" -o dist/xray-proto/xray-proto.exe ./cmd/xray-proto

@@ -572,11 +572,11 @@ function updLine(u){
   if (u.state==='installing') return 'Устанавливаю v' + esc(u.version) + '…';
   return (u.checkedAt && !u.checkedAt.startsWith('0001') ? 'Установлена последняя версия, проверено ' + ago(u.checkedAt) : 'Проверка при запуске и раз в 6 часов');
 }
-function render(){
+function render(force){
   $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}</i>${t}</button>`).join('');
-  // не перерисовывать экран, пока человек печатает
+  // не перерисовывать экран, пока человек печатает (force — перерисовка по его же действию)
   const a = document.activeElement;
-  if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;
+  if (!force && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;
   const log = $('log'), atBottom = !log || log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   $('main').innerHTML = screens[S.tab]();
   const nl = $('log'); if (nl && atBottom) nl.scrollTop = nl.scrollHeight;
@@ -676,7 +676,7 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => {
-  if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(); }
+  if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(true); }
   if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(','); render(); }
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }

@@ -1,0 +1,7 @@
+/* Настройки */
+@layer screens {
+  @scope (.tab-settings) {
+    .x{all:unset;cursor:pointer;color:var(--m);width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
+    .x:hover{background:#262a33;color:var(--t)}
+  }
+}

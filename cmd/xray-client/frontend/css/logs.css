@@ -1,0 +1,8 @@
+/* Логи */
+@layer screens {
+  @scope (.tab-logs) {
+    .log{background:#0b0d10;border:1px solid var(--b);border-radius:12px;padding:10px 12px;font:12.5px/1.6 Consolas,"Cascadia Mono",monospace;overflow:auto;white-space:pre;height:calc(100vh - 210px);min-height:240px;user-select:text}
+    .log .tm{color:#6b7280}.log .s{color:var(--bl)}.log .c{color:#c4a7ff}.log .wn{color:var(--w)}.log .er{color:var(--e)}.log .db{color:#6b7280}
+    @media (max-width:600px){ .log{height:50vh} }
+  }
+}

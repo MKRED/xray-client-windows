@@ -41,7 +41,7 @@ export function settings(){
   </div>
   <h2>Система</h2>
   <div class="card list">
-   ${row({icon:['power','n'], t:'Подключаться при запуске', sub:'Служба подключится сама после включения компьютера', swKey:'autoConnect', swOn:s.autoConnect})}
+   ${row({icon:['power','n'], t:'Включать VPN при запуске Windows', sub:s.autoConnect ? 'VPN включается сразу после загрузки, без окна и кнопок' : 'Выключено: VPN включается кнопкой на главной или в трее', swKey:'autoConnect', swOn:s.autoConnect})}
    ${row({icon:['tray','n'], t:'Значок в трее при входе в Windows', sub:'Окно запускается свёрнутым', swKey:'autostart', swOn:S.autostart})}
    ${row({icon:['lines','n'], t:'Подробный лог', sub:s.verbose ? 'Пишутся все соединения, включая адреса сайтов' : 'Только подключения и ошибки', swKey:'verbose', swOn:s.verbose})}
    ${row({icon:['info','n'], t:'О программе и обновления', sub:'Версия ' + esc(st.version) + ' · ' + (upd ? 'скачана v' + esc(u.version) : u.state==='checking' ? 'проверяю…' : 'последняя версия'), page:'about', dot:upd})}

@@ -35,7 +35,10 @@ function mockStats(m){
     h.daily = {}; [3.1, 1.4, 5.8, 2.2, 0.6, 4.3, 1.2].forEach((g, i) => { const d = new Date(now - (6-i)*86400000); h.daily[dk(d)] = [Math.round(g*0.93*2**30), Math.round(g*0.07*2**30)]; });
     for (let i = 7; i < 30; i++){ const d = new Date(now - i*86400000); h.daily[dk(d)] = [Math.round((1+Math.sin(i))*2**30), Math.round(0.1*2**30)]; }
     h.switches = [
-      {at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇫🇮 Финляндия', kind:'faster', reason:'быстрее на 87 мс'},
+      {at:new Date(now-540000).toISOString(), from:'🇳🇱 Нидерланды', to:'🇫🇮 Финляндия', kind:'slow', reason:'медленно: 1,8 Мбит/с → 74 Мбит/с'},
+      {at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇳🇱 Нидерланды', kind:'faster', reason:'качество 82 против 61'},
+      {at:new Date(now-2900000).toISOString(), to:'Проверено 3 · остаёмся на «🇩🇪 Германия»', kind:'network', reason:'похоже, проблема в сети'},
+      {at:new Date(now-3300000).toISOString(), from:'🇺🇸 США, Нью-Йорк', to:'🇩🇪 Германия', kind:'freeze', reason:'заморозка: данные не идут → 41 Мбит/с'},
       {at:new Date(now-3900000).toISOString(), from:'🇳🇱 Нидерланды', to:'🇩🇪 Германия', kind:'fail', reason:'не отвечал'},
       {at:new Date(now-7300000).toISOString(), from:'🇺🇸 США, Нью-Йорк', to:'🇳🇱 Нидерланды', kind:'priority', reason:'Все подписки · Нидерланды, Финляндия выше по приоритету'},
       {at:new Date(now-7400000).toISOString(), to:'🇺🇸 США, Нью-Йорк', kind:'connect', reason:'подключение'},
@@ -79,7 +82,8 @@ export function makeMock(){
       {id:'b2', name:'Своя панель', url:'https://panel.example.org/sub/****', enabled:true, exclude:[], updatedAt:new Date(now-1500000).toISOString()},
       {id:'c3', name:'Запасная', url:'https://reserve.example.net/s/****', enabled:false, exclude:[], updatedAt:new Date(now-86400000*2).toISOString()},
     ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, lanDirect:false, verbose:false, autoConnect:true,
-    mode:'priority', checkSec:30, bypassRu:true,
+    mode:'fastest', checkSec:30, bypassRu:true,
+    metric:'quality', qSpeedMax:50, qPingFull:50, qPingZero:500, speedTestMb:5, autoCheck:true, slowMbps:5, sweep:true, sweepHours:6, sweepLastAt:new Date(now-2.3*3600000).toISOString(),
     blocks:[{id:'k1', type:'allKeywords', keywords:['Нидерланды','Финляндия'], topN:0, maxPingMs:0},
       {id:'k2', type:'subscription', sub:'b2', keywords:[], maxPingMs:150},
       {id:'k3', type:'mostStable', keywords:[], topN:3, maxPingMs:0}], geoUpdatedAt:new Date(now-86400000).toISOString()},
@@ -93,6 +97,37 @@ export function makeMock(){
     const w = b?.exclude.find(w=>x.name.toLowerCase().includes(w.toLowerCase()));
     x.off = b && !b.enabled ? 'sub' : m.settings.excluded.includes(x.id) ? 'manual' : w ? 'word:'+w : ''; });
   apply();
+  // «Качество»: настоящая скорость каждого сервера, история замеров и доступность
+  const real = {s1:52, s2:74, s3:31, s6:9, s7:23, s10:118};
+  const upt = {s1:99, s2:100, s3:97, s6:72, s7:91, s10:100};
+  m.speeds = {}; m.pings = {};
+  Object.entries(real).forEach(([id, v], k) => {
+    const n = 6 + (k*5)%9;
+    m.speeds[id] = [...Array(n)].map((_, i) => ({at: now - (n-i)*3.1*3600000 - k*600000, mbps: (i*7+k)%11===3 ? 0 : Math.round(v*(0.75 + 0.5*((i*37+k*11)%10)/10)*10)/10, mb:5}));
+  });
+  m.speeds.s7.forEach(p => p.at -= 30*3600000); // старый замер — оценка неполная
+  m.speeds.s10 = []; // Мой VPS ещё не меряли
+  m.servers.forEach((s, k) => { if (s.pingMs) m.pings[s.id] = [...Array(30)].map((_, i) => s.pingMs<0 || (upt[s.id]<95 && (i*7+k)%9===2) ? -1 : Math.round(s.pingMs + 9*Math.sin(i/3+k) + (i*13+k)%7)); });
+  const quality = s => {
+    const st = m.settings, pts = m.speeds[s.id] || [], last = pts.at(-1), ping = s.pingMs, u = upt[s.id] ?? (ping>0 ? -1 : -1);
+    const fresh = last && last.mbps>0 && Date.now()-last.at < 86400000;
+    const zero = Math.max(st.qPingZero, st.qPingFull+1);
+    const pingPts = ping>0 ? Math.floor(Math.min(1, Math.max(0, (zero-ping)/(zero-st.qPingFull)))*30) : 0;
+    const stabPts = Math.floor((u>=0 ? u/100 : ping>0 ? 1 : 0)*20);
+    const speedPts = fresh ? Math.floor(Math.min(1, last.mbps/st.qSpeedMax)*50) : 0;
+    const okLast = [...pts].reverse().find(p=>p.mbps>0) && last?.mbps>0 ? last : null;
+    return {score: ping<0 ? 0 : Math.min(100, speedPts+pingPts+stabPts), complete:!!fresh, mbps:okLast?.mbps||0, at:last?.at||0, sizeMb:last?.mb||0, uptime:u, speedPts, pingPts, stabPts};
+  };
+  // Тест скорости: каждый сервер ≈ 4 с, скорость нарастает до настоящей
+  const tickRun = () => {
+    const r = m.run; if (!r) return;
+    const per = 4000, t = Date.now() - r.start, i = Math.floor(t/per);
+    if (i > r.index){ const id = r.ids[r.index], v = real[id] ?? 40; (m.speeds[id] ||= []).push({at:Date.now(), mbps:Math.round(v*(0.85+Math.random()*0.3)*10)/10, mb:m.settings.speedTestMb});
+      m.speeds[id] = m.speeds[id].slice(-30); r.done += r.planned/r.ids.length; r.index = i; }
+    if (r.index >= r.ids.length){ if (r.all) m.settings.sweepLastAt = new Date().toISOString(); m.run = null; return; }
+    const f = (t % per)/per, v = real[r.ids[r.index]] ?? 40, size = m.settings.speedTestMb*1e6;
+    r.current = r.ids[r.index]; r.live = f < 0.15 ? 0 : v*(0.7+0.3*f); r.bytes = Math.round(size*f);
+  };
   const logs = [
     '2026-11-30 09:12:03.118 INFO  svc  служба запущена version=0.1.0 data=C:\\ProgramData\\XrayClient',
     '2026-11-30 09:12:03.580 INFO  svc  подписка загружена url=https://sub.example.com/*** servers=7 took=462ms',
@@ -109,9 +144,11 @@ export function makeMock(){
       await wait(method==='status'?0:300);
       switch(method){
       case 'status': {
+        tickRun();
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
-        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
+        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list.map(s=>({...s, q:quality(s), noSpeed:!!m.settings.subscriptions.find(b=>b.id===s.source)?.noSpeedTest})), speed:m.run?{...m.run}:null,
+          auto:m.state==='on'&&m.settings.autoCheck&&m.settings.metric==='quality'?{kind:'ok', text:'Скорость в норме · 63 Мбит/с', at:new Date(Date.now()-40000).toISOString()}:null, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
       case 'disconnect': m.state='off'; return null;
@@ -124,7 +161,7 @@ export function makeMock(){
       case 'setBypassRu': if (p.on && !m.settings.geoUpdatedAt) { m.geo = {busy:true}; await wait(1200); m.geo = {}; m.settings.geoUpdatedAt = new Date().toISOString(); } m.settings.bypassRu = p.on; return null;
       case 'addSubscription': { await wait(500); const id = 'n'+Date.now(); m.settings.subscriptions.push({id, name:p.name||new URL(p.url).hostname, url:p.url, enabled:true, exclude:[], updatedAt:new Date().toISOString()});
         m.servers.push(mk(id,'🇸🇪 Швеция','vless','reality','tcp',0), mk(id,'🇬🇧 Великобритания','trojan','tls','tcp',0)); apply(); return {id}; }
-      case 'updateSubscription': { const b = m.settings.subscriptions.find(x=>x.id===p.id); if (p.name) b.name=p.name; if (p.enabled!==undefined) b.enabled=p.enabled; if (p.exclude) b.exclude=p.exclude; apply(); return null; }
+      case 'updateSubscription': { const b = m.settings.subscriptions.find(x=>x.id===p.id); if (p.name) b.name=p.name; if (p.enabled!==undefined) b.enabled=p.enabled; if (p.exclude) b.exclude=p.exclude; if (p.noSpeedTest!==undefined) b.noSpeedTest=p.noSpeedTest; apply(); return null; }
       case 'removeSubscription': m.settings.subscriptions = m.settings.subscriptions.filter(x=>x.id!==p.id); m.servers = m.servers.filter(x=>x.source!==p.id); return null;
       case 'addLinks': { const k = p.text.split('\n').filter(l=>/:\/\//.test(l)).length; if (!k) throw new Error('не нашёл ссылок vless://, vmess://, trojan:// или ss://'); for (let i=0;i<k;i++) m.servers.push(mk('','Сервер '+(i+1),'vless','reality','tcp',0)); return {added:k}; }
       case 'updateServer': { if (p.enabled!==undefined) { m.settings.excluded = m.settings.excluded.filter(x=>x!==p.id); if (!p.enabled) m.settings.excluded.push(p.id); }
@@ -142,6 +179,11 @@ export function makeMock(){
         return logs.slice(-800);
       }
       case 'stats': return mockStats(m);
+      case 'qualityHist': return {speeds:structuredClone(m.speeds), pings:structuredClone(m.pings)};
+      case 'speedTest': { if (m.state!=='on') throw new Error('сначала подключитесь: скорость меряется через ядро');
+        const ids = p.ids?.length ? p.ids : m.servers.filter(x=>!x.off && !m.settings.subscriptions.find(b=>b.id===x.source)?.noSpeedTest).map(x=>x.id);
+        m.run = {title:p.title, ids, index:0, current:ids[0], bytes:0, live:0, done:0, planned:ids.length*m.settings.speedTestMb*1e6, start:Date.now(), all:!!p.all}; return null; }
+      case 'stopSpeed': m.run = null; return null;
       case 'clearStats': m.hist = {cleared:true}; return null;
       case 'checkUpdate': await wait(700); m.update = {...m.update, checkedAt:new Date().toISOString()}; return m.update;
       case 'dismissUpdate': m.update = {...m.update, dismissed:true}; return null;

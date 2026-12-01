@@ -4,12 +4,12 @@ import {backend} from './backend.js';
 import {closeDlg, dlgSubmit} from './dialog.js';
 import {render} from './render.js';
 import {blockPrevHtml, blockValid} from './screens/blocks.js';
-import {S, act, call, markOff, saveSettings} from './state.js';
+import {S, act, call, loadQh, markOff, saveSettings} from './state.js';
 import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-statsall]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -24,13 +24,18 @@ document.addEventListener('click', async e => {
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
   if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
-  if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; return; }
+  if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; loadQh(); return; }
   if (d.subon){ const en = t.getAttribute('aria-checked')!=='true';
     return act(()=>{ const b = S.st.settings.subscriptions.find(x=>x.id===d.subon); if (b) b.enabled = en; markOff(S.st); }, ()=>call('updateSubscription', {id:d.subon, enabled:en})); }
   if (d.srvon){ const en = t.getAttribute('aria-checked')!=='true', ex = S.st.settings.excluded;
     return act(()=>{ S.st.settings.excluded = en ? ex.filter(x=>x!==d.srvon) : [...ex, d.srvon]; markOff(S.st); }, ()=>call('updateServer', {id:d.srvon, enabled:en})); }
   if (d.rmword){ const b = curSub(), ex = b.exclude.filter(w=>w!==d.rmword); return act(()=>{ b.exclude = ex; }, ()=>call('updateSubscription', {id:b.id, exclude:ex})); }
   if (d.act) return actions[d.act]?.();
+  if (d.speed) return actions.speedOne(d.speed);
+  if (d.metric){ if (d.metric===S.st.settings.metric) return; return saveSettings({metric:d.metric}, d.metric==='quality' ? 'Серверы оцениваются по качеству' : 'Серверы оцениваются по пингу'); }
+  if (d.qset){ const [k, v] = d.qset.split(':'); return saveSettings({[k]: +v}); }
+  if (d.nospeed){ const allow = t.getAttribute('aria-checked')!=='true';
+    return act(()=>{ const b = S.st.settings.subscriptions.find(x=>x.id===d.nospeed); if (b) b.noSpeedTest = !allow; S.st.servers.forEach(x=>{ if (x.source===d.nospeed) x.noSpeed = !allow; }); }, ()=>call('updateSubscription', {id:d.nospeed, noSpeedTest:!allow})); }
   if (d.lvl){ S.lvl = d.lvl; render(); return; }
   if (d.period){ S.statsPeriod = d.period; render(true); return; }
   if (d.statsall){ S.statsAll[d.statsall] = !S.statsAll[d.statsall]; render(true); return; }

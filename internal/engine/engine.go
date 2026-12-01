@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/common/geodata"
@@ -41,13 +42,14 @@ type Engine struct {
 	servers map[string]links.Profile // тег → профиль
 	nextID  int
 	started time.Time
-	routes  []string // теги правил RouteRules в ядре
-	gen     int      // поколение этих правил
+	routes  []string                 // теги правил RouteRules в ядре
+	gen     int                      // поколение этих правил
+	self    map[string]*atomic.Int64 // тег → байты, скачанные самой службой (тест скорости)
 }
 
 // Start запускает ядро со всеми серверами. Первый сервер становится текущим.
 func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
-	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1}
+	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*atomic.Int64{}}
 	for _, p := range profiles {
 		e.servers[xconf.ServerTag(e.nextID)] = p
 		e.nextID++
@@ -283,11 +285,12 @@ func (e *Engine) addOutbound(tag string, p links.Profile) error {
 // PingURL — адрес проверки задержки, как в Android-версии отвечает 204.
 var PingURL = "https://www.gstatic.com/generate_204"
 
-// Ping меряет задержку HTTP-запроса через сервер tag прямо в работающем ядре,
-// как measureOutboundDelay в libv2ray, но без временного экземпляра.
-func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
-	tr := &http.Transport{
-		DisableKeepAlives: true,
+// client — HTTP-клиент, все соединения которого идут через сервер tag прямо в работающем
+// ядре, как measureOutboundDelay в libv2ray, но без временного экземпляра.
+func (e *Engine) client(tag string) *http.Transport {
+	return &http.Transport{
+		DisableKeepAlives:     true,
+		ResponseHeaderTimeout: 10 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			dest, err := xnet.ParseDestination(network + ":" + addr)
 			if err != nil {
@@ -302,7 +305,11 @@ func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
 			return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
 		},
 	}
-	c := &http.Client{Transport: tr, Timeout: 6 * time.Second}
+}
+
+// Ping меряет задержку HTTP-запроса через сервер tag.
+func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
+	c := &http.Client{Transport: e.client(tag), Timeout: 6 * time.Second}
 	get := func() (time.Duration, error) {
 		start := time.Now()
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, PingURL, nil)
@@ -322,6 +329,89 @@ func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
 		return 0, err
 	}
 	return get()
+}
+
+// SpeedURL — адрес теста скорости, %d — сколько байт отдать. Как в Android-версии.
+var SpeedURL = "https://speed.cloudflare.com/__down?bytes=%d"
+
+// Download скачивает size байт через сервер tag и возвращает Мбит/с (0 — не удалось).
+// Время считается от первого байта, чтобы не учитывать рукопожатие; через limit после
+// первого байта загрузка обрывается и скорость считается по тому, что успело прийти.
+// Соединение отдельное: TUN, текущий сервер и чужие соединения не затрагиваются.
+// Скачанное учитывается в SelfBytes, чтобы статистика не считала его трафиком человека.
+func (e *Engine) Download(ctx context.Context, tag string, size int64, limit time.Duration, progress func(bytes int64, mbps float64)) (float64, error) {
+	e.mu.Lock()
+	cnt := e.self[tag]
+	if cnt == nil {
+		cnt = new(atomic.Int64)
+		e.self[tag] = cnt
+	}
+	e.mu.Unlock()
+	c := &http.Client{Transport: e.client(tag)}
+	outer := ctx
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf(SpeedURL, size), nil)
+	resp, err := c.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	mbps := func(b int64, d time.Duration) float64 {
+		if d <= 0 {
+			return 0
+		}
+		return float64(b) * 8 / 1e6 / d.Seconds()
+	}
+	buf := make([]byte, 64<<10)
+	var got int64
+	var start, last time.Time
+	var deadline *time.Timer
+	for {
+		n, rerr := resp.Body.Read(buf)
+		now := time.Now()
+		if n > 0 {
+			if start.IsZero() {
+				start = now
+				// Медленный сервер не держит проверку дольше limit
+				deadline = time.AfterFunc(limit, cancel)
+				defer deadline.Stop()
+			}
+			got += int64(n)
+			cnt.Add(int64(n))
+			if progress != nil && now.Sub(last) >= 250*time.Millisecond {
+				last = now
+				progress(got, mbps(got, now.Sub(start)))
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if err := outer.Err(); err != nil {
+		return 0, err // проверку остановили: замер не считается
+	}
+	elapsed := time.Since(start)
+	if progress != nil && got > 0 {
+		progress(got, mbps(got, elapsed))
+	}
+	if got < min(64<<10, size/2) {
+		return 0, fmt.Errorf("скачано только %d Б", got)
+	}
+	return mbps(got, elapsed), nil
+}
+
+// SelfBytes — сколько скачала через tag сама служба (тесты скорости) с запуска ядра.
+func (e *Engine) SelfBytes(tag string) int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if c := e.self[tag]; c != nil {
+		return c.Load()
+	}
+	return 0
 }
 
 func hasKey(m map[string]links.Profile, k string) bool {

@@ -3,5 +3,15 @@
   @scope (.tab-settings) {
     .x{all:unset;cursor:pointer;color:var(--m);width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
     .x:hover{background:#262a33;color:var(--t)}
+    /* Оценка серверов и скорость */
+    .list .it.col{flex-direction:column;align-items:stretch;gap:10px}
+    .seg.qs{max-width:460px}
+    .stp{display:flex;align-items:center;gap:8px;font-size:13.5px}
+    .stp b{min-width:92px;text-align:center;font-variant-numeric:tabular-nums}
+    .stp .ib2{font-size:18px;border:1px solid #3A3F4A;width:28px;height:28px;color:var(--t)}
+    .sw[disabled]{opacity:.4;cursor:default}
+    .how{margin:0;padding:10px 14px 10px 34px;background:var(--s2);border-radius:12px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+    .how li::marker{color:var(--at);font-weight:700}
+    .how li.w::marker{color:var(--w)}
   }
 }

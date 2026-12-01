@@ -18,6 +18,8 @@ export const P = {
   down:['M6 9l6 6l6 -6'],
   check:['M5 12l5 5l9 -10'],
   chart:['M4 20v-8','M10 20v-14','M16 20v-5','M22 20v-11','M2 20h20'],
+  gauge:['M12 13m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0','M13.4 11.6l3.1 -3.1','M5.6 19a9 9 0 1 1 12.8 0'],
+  bolt:['M13 3l-8 11h7l-1 7l8 -11h-7z'],
   alert:['M12 9v4','M12 17h.01','M10.3 3.9l-8.1 14a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7 -3l-8.1 -14a2 2 0 0 0 -3.4 0z'],
 };
 export const ic = n => `<svg class="ic" viewBox="0 0 24 24">${P[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
@@ -64,3 +66,19 @@ export const maskUrl = u => { try { const x = new URL(u); return x.host + (x.pat
 export function daysLeft(exp){ if (!exp) return ''; const d = Math.ceil((exp*1000-Date.now())/86400000); return d<0 ? ' · срок истёк' : ' · '+plural(d,'остался','осталось','осталось')+' '+plural(d,'день','дня','дней',1); }
 export const offText = p => p.off==='sub' ? 'подписка выключена' : p.off==='manual' ? 'выключен вручную' : p.off?.startsWith('word:') ? `скрыт словом «${esc(p.off.slice(5))}»` : '';
 export const back = t => `<div class="hd"><button class="ib" data-act="back" aria-label="Назад">${ic('back')}</button><h1>${t}</h1></div>`;
+
+// ---- «Качество», как QualityUi.kt ----
+export const isQ = st => st?.settings?.metric==='quality';
+export const mbps = v => v>=10 ? Math.floor(v)+' Мбит/с' : (v||0).toFixed(1).replace('.', ',')+' Мбит/с';
+export const qLabel = q => (q.complete ? '' : '≈') + q.score;
+// цвет: полная оценка — по баллам, неполная — серая рамка, недоступен — тёмный
+export const qCls = q => !q ? 'na' : q.score<=0 ? 'na' : !q.complete ? 'part' : q.score>=80 ? 'hi' : q.score>=50 ? 'mid' : 'lo';
+export const qWord = q => !q.complete ? 'Неполная оценка' : q.score>=80 ? 'Отличное качество' : q.score>=50 ? 'Среднее качество' : q.score>0 ? 'Низкое качество' : 'Недоступен';
+export const qPill = (s, big) => `<span class="qp ${qCls(s.pingMs<0?null:s.q)}${big?' big':''}" title="Качество ${s.q.score} из 100${s.q.complete?'':' (без свежего замера скорости — максимум 50)'}">${s.pingMs<0?'0':qLabel(s.q)}</span>`;
+// метрика сервера справа в строке: пилюля качества или пинг
+export const metric = (st, s, big) => isQ(st) ? qPill(s, big) : `<span class="ping ${pc(s.pingMs)}"${big?' style="font-size:18px"':''}>${pt(s.pingMs)}</span>`;
+export const qSub = s => (s.q?.mbps ? mbps(s.q.mbps) : 'скорость не измерялась') + ' · ' + pt(s.pingMs);
+export function agoMs(ms){
+  const m = Math.floor((Date.now()-ms)/60000);
+  return m<1 ? 'только что' : m<60 ? m+' мин назад' : m<1440 ? Math.floor(m/60)+' ч назад' : Math.floor(m/1440)+' дн. назад';
+}

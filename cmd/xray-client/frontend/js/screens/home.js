@@ -1,7 +1,7 @@
 // Главная: кнопка подключения, состояние, текущий сервер
 import {serviceCard, updateCard} from '../cards.js';
 import {S} from '../state.js';
-import {esc, ic, modeNames, pc, proto, pt, size, splitNames, uptime} from '../ui.js';
+import {esc, ic, isQ, metric, modeNames, proto, qSub, size, splitNames, uptime} from '../ui.js';
 
 export function home(){
   const st = S.st, s = st?.settings;
@@ -23,7 +23,13 @@ export function home(){
     ${s ? `<div class="chips"><span class="chip" data-tab="settings"><span class="dot"></span>${splitNames[s.split]}${s.split!=='all'?': '+s.apps.length:''}</span>
     <span class="chip" data-tab="settings">${s.tun?'TUN':'Без TUN'} · прокси 127.0.0.1:${s.proxyPort}</span></div>` : ''}
   </div>
-  ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${modeNames[s.mode]||''} · ${esc(proto(cur))}</div></div><span class="ping ${pc(cur.pingMs)}" style="font-size:18px">${pt(cur.pingMs)}</span>${ic('chevron')}</div>`
+  ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${s.mode==='fastest'&&isQ(st)?'Лучший':modeNames[s.mode]||''} · ${isQ(st) ? qSub(cur) : esc(proto(cur))}</div>${autoLine(st)}</div>${metric(st, cur, true)}${ic('chevron')}</div>`
    : noServers && !S.noService ? `<div class="card row" style="cursor:pointer" data-tab="sources"><div class="grow"><div class="n2">Нет серверов</div><div class="mt">Добавьте подписку или ссылку на сервер</div></div>${ic('chevron')}</div>` : ''}
   </div>`;
+}
+// Строка автопроверки под текущим сервером: «Скорость в норме · 74 Мбит/с»
+function autoLine(st){
+  const a = st.auto; if (!a || st.state!=='on' || !isQ(st) || !st.settings.autoCheck) return '';
+  const c = a.kind==='ok' ? 'g' : 'y';
+  return `<div class="mt ${c}" style="margin-top:2px">● ${esc(a.text)}</div>`;
 }

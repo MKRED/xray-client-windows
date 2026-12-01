@@ -187,7 +187,7 @@ func (c *Controller) blockStatesLocked(current string) []api.BlockState {
 
 // priority — выбор режима «Приоритет». cur — тег текущего сервера (пусто при подключении
 // first), immediate — без ожидания подтверждения (смена настроек).
-func (c *Controller) priority(e *engine.Engine, cur string, first, immediate bool) *choice {
+func (c *Controller) priority(e *engine.Engine, cur string, first, immediate bool, sc scorer) *choice {
 	c.mu.Lock()
 	pool := c.poolLocked()
 	blocks := c.blocksLocked()
@@ -218,10 +218,15 @@ func (c *Controller) priority(e *engine.Engine, cur string, first, immediate boo
 			}
 		}
 	}
+	// Внутри блока — лучший по метрике: самый быстрый или с лучшим качеством
+	var byID scorer
+	if sc != nil {
+		byID = func(id string, ms int) int { return sc(tagOf[id], ms) }
+	}
 	bestOf := func(b api.Block, list []cand) string {
 		best := ""
 		for _, p := range list {
-			if d := delays[p.id]; passes(b, d) && tagOf[p.id] != "" && (best == "" || d < delays[best]) {
+			if d := delays[p.id]; passes(b, d) && tagOf[p.id] != "" && (best == "" || better(p.id, best, delays, byID)) {
 				best = p.id
 			}
 		}
@@ -296,7 +301,7 @@ func (c *Controller) priority(e *engine.Engine, cur string, first, immediate boo
 	default:
 		// Тот же блок — правило «заметно быстрее»
 		c.resetPending()
-		return betterInGroup(cur, tagOf[target], tagDelays(delays, tagOf))
+		return betterInGroup(cur, tagOf[target], tagDelays(delays, tagOf), sc)
 	}
 }
 

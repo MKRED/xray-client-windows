@@ -41,6 +41,25 @@ type Settings struct {
 	BypassRu     bool      `json:"bypassRu"`
 	GeoUpdatedAt time.Time `json:"geoUpdatedAt"` // когда скачаны базы ru-geoip/ru-geosite
 
+	// Оценка серверов, как в Android-версии: latency — только пинг, quality — качество 0–100
+	// (скорость 50 баллов, пинг 30, стабильность 20). Пороги шкалы настраиваются.
+	Metric    string `json:"metric"`
+	QSpeedMax int    `json:"qSpeedMax"` // Мбит/с — полный балл за скорость
+	QPingFull int    `json:"qPingFull"` // мс и ниже — полный балл за пинг
+	QPingZero int    `json:"qPingZero"` // мс и выше — ноль за пинг
+
+	// Тест скорости: пакет 1, 5, 10 или 25 МБ с speed.cloudflare.com через сервер.
+	SpeedTestMb int `json:"speedTestMb"`
+	// Автопроверка текущего сервера (только «Качество»): медленно или «заморозка» — уйти
+	// на другой, не трогая TUN. SlowMbps — порог «медленно»: 1, 2, 5 или 10.
+	AutoCheck bool `json:"autoCheck"`
+	SlowMbps  int  `json:"slowMbps"`
+	// Плановая проверка скорости всех серверов раз в SweepHours (3, 6, 9, 12), чтобы
+	// оценка оставалась полной. Только «Качество», только при простое.
+	Sweep       bool      `json:"sweep"`
+	SweepHours  int       `json:"sweepHours"`
+	SweepLastAt time.Time `json:"sweepLastAt"`
+
 	// До 0.2.3: одна подписка и список ссылок. Переносятся в Subscriptions и Manual.
 	LegacySubscription string   `json:"subscription,omitempty"`
 	LegacyLinks        []string `json:"links,omitempty"`
@@ -58,6 +77,8 @@ type Subscription struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 	Info      *SubInfo  `json:"info,omitempty"`
 	Error     string    `json:"error,omitempty"` // последнее обновление не удалось
+	// NoSpeedTest — не тестировать скорость серверов подписки (тариф с лимитом трафика)
+	NoSpeedTest bool `json:"noSpeedTest,omitempty"`
 }
 
 // SubInfo — заголовок subscription-userinfo: трафик и срок.
@@ -73,6 +94,12 @@ type ManualServer struct {
 	Link string `json:"link"`
 	Name string `json:"name,omitempty"` // своё название
 }
+
+// Оценка серверов.
+const (
+	MetricLatency = "latency"
+	MetricQuality = "quality"
+)
 
 // Режимы выбора сервера.
 const (
@@ -200,29 +227,105 @@ func (s *Settings) Normalize() {
 		s.CheckSec = 30
 	}
 	s.CheckSec = max(s.CheckSec, 10)
+	if s.Metric != MetricQuality {
+		s.Metric = MetricLatency
+	}
+	if s.QSpeedMax == 0 {
+		s.QSpeedMax = 50
+	}
+	s.QSpeedMax = min(max(s.QSpeedMax, 10), 500)
+	if s.QPingFull == 0 {
+		s.QPingFull = 50
+	}
+	s.QPingFull = min(max(s.QPingFull, 10), 300)
+	if s.QPingZero == 0 {
+		s.QPingZero = 500
+	}
+	s.QPingZero = min(max(s.QPingZero, s.QPingFull+50), 2000)
+	s.SpeedTestMb = oneOf(s.SpeedTestMb, 5, 1, 5, 10, 25)
+	s.SlowMbps = oneOf(s.SlowMbps, 5, 1, 2, 5, 10)
+	s.SweepHours = oneOf(s.SweepHours, 6, 3, 6, 9, 12)
+}
+
+func oneOf(v, def int, allowed ...int) int {
+	for _, a := range allowed {
+		if v == a {
+			return v
+		}
+	}
+	return def
 }
 
 // Server — сервер для окна. Список содержит все серверы всех источников,
 // в том числе выключенные (Off не пустой).
 type Server struct {
-	ID       string `json:"id"`
-	Source   string `json:"source"`        // id подписки, "" — добавлен по ссылке
-	Off      string `json:"off,omitempty"` // почему не используется: sub, word:<слово>, manual
-	Name     string `json:"name"`
-	Protocol string `json:"protocol"`
-	Network  string `json:"network"`
-	Security string `json:"security"`
-	Address  string `json:"address"`
-	Port     int    `json:"port"`
-	SNI      string `json:"sni,omitempty"`
-	Finger   string `json:"fingerprint,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Flow     string `json:"flow,omitempty"`
-	Method   string `json:"method,omitempty"`
-	Secret   string `json:"secret"` // замаскирован
-	PingMs   int    `json:"pingMs"` // 0 — не проверялся, -1 — недоступен
-	Up       int64  `json:"up"`
-	Down     int64  `json:"down"`
+	ID       string  `json:"id"`
+	Source   string  `json:"source"`        // id подписки, "" — добавлен по ссылке
+	Off      string  `json:"off,omitempty"` // почему не используется: sub, word:<слово>, manual
+	Name     string  `json:"name"`
+	Protocol string  `json:"protocol"`
+	Network  string  `json:"network"`
+	Security string  `json:"security"`
+	Address  string  `json:"address"`
+	Port     int     `json:"port"`
+	SNI      string  `json:"sni,omitempty"`
+	Finger   string  `json:"fingerprint,omitempty"`
+	Path     string  `json:"path,omitempty"`
+	Flow     string  `json:"flow,omitempty"`
+	Method   string  `json:"method,omitempty"`
+	Secret   string  `json:"secret"` // замаскирован
+	PingMs   int     `json:"pingMs"` // 0 — не проверялся, -1 — недоступен
+	Up       int64   `json:"up"`
+	Down     int64   `json:"down"`
+	Q        Quality `json:"q"`                 // качество; окно показывает его в режиме «Качество»
+	NoSpeed  bool    `json:"noSpeed,omitempty"` // тест скорости запрещён в подписке
+}
+
+// Quality — оценка сервера 0–100, как Quality.kt в Android-версии.
+// Без замера скорости моложе суток оценка неполная (Complete=false, максимум 50).
+type Quality struct {
+	Score    int     `json:"score"`
+	Complete bool    `json:"complete"`
+	Mbps     float64 `json:"mbps"`   // последний удачный замер, 0 — не было
+	At       int64   `json:"at"`     // когда был последний замер (удачный или нет), unix-мс, 0 — не было
+	SizeMb   int     `json:"sizeMb"` // каким пакетом
+	Uptime   int     `json:"uptime"` // % ответов за 24 ч, -1 — проверок не было
+	SpeedPts int     `json:"speedPts"`
+	PingPts  int     `json:"pingPts"`
+	StabPts  int     `json:"stabPts"`
+}
+
+// SpeedRun — идущий тест скорости: серверы проверяются по одному.
+type SpeedRun struct {
+	Title   string   `json:"title"`
+	IDs     []string `json:"ids"`
+	Index   int      `json:"index"`
+	Current string   `json:"current"` // id сервера, который качается сейчас
+	Bytes   int64    `json:"bytes"`   // скачано с текущего
+	Live    float64  `json:"live"`    // Мбит/с текущего, на лету
+	Done    int64    `json:"done"`    // скачано с уже проверенных
+	Planned int64    `json:"planned"` // всего по плану
+	Sweep   bool     `json:"sweep"`   // плановая проверка: уступает, если человек начал качать
+}
+
+// AutoStatus — что делает автопроверка: ok, searching, network.
+type AutoStatus struct {
+	Kind string    `json:"kind"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+// QualityHist — история замеров для экрана «Качество»: по id сервера.
+type QualityHist struct {
+	Speeds map[string][]SpeedPoint `json:"speeds"` // старые сначала, до 30
+	Pings  map[string][]int        `json:"pings"`  // последние 30 проверок, -1 — не ответил
+}
+
+// SpeedPoint — замер скорости: когда (unix-мс), Мбит/с (0 — не удалось), пакет МБ.
+type SpeedPoint struct {
+	At   int64   `json:"at"`
+	Mbps float64 `json:"mbps"`
+	Mb   int     `json:"mb"`
 }
 
 // Status — состояние для главного экрана.
@@ -244,7 +347,9 @@ type Status struct {
 	Blocks    []BlockState `json:"blocks"` // режим «Приоритет», вместе с «Любой рабочий»
 	// Stable — все включённые серверы с хотя бы 3 проверками за сутки, от самого стабильного.
 	// Окно берёт первые N для превью блока «Самые стабильные» сразу при смене N.
-	Stable []string `json:"stable"`
+	Stable []string    `json:"stable"`
+	Speed  *SpeedRun   `json:"speed,omitempty"` // идёт тест скорости
+	Auto   *AutoStatus `json:"auto,omitempty"`  // автопроверка текущего сервера
 }
 
 // Switch — переключение сервера: когда, откуда, куда и почему.
@@ -287,6 +392,9 @@ const (
 	SwitchPriority = "priority" // правило блоков «Приоритета»
 	SwitchSettings = "settings" // сменили режим или блоки
 	SwitchManual   = "manual"   // выбрали сервер сами
+	SwitchSlow     = "slow"     // автопроверка: медленно
+	SwitchFreeze   = "freeze"   // автопроверка: «заморозка», данные не идут
+	SwitchNetwork  = "network"  // автопроверка: быстрее нет, похоже, проблема в сети (не переключение)
 )
 
 // SwitchEvent — запись в истории переключений.

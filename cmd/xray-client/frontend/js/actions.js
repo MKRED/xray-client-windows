@@ -59,6 +59,17 @@ export const actions = {
     S.statsGen = (S.statsGen||0) + 1;
     const d = S.stats; if (d) S.stats = {...d, speed:[], session:[0,0], daily:{}, switches:[], ping:d.ping && {...d.ping, points:[]}, periods:Object.fromEntries(Object.keys(d.periods).map(k=>[k,{top:[], totalSec:0, servers:[]}]))};
     render(true); await call('clearStats'); toast('Статистика очищена'); }); },
+  // Тест скорости: панель прогресса появляется сразу, служба догоняет
+  speedAll(){ const st = S.st, ids = st.servers.filter(x=>!x.off && !x.noSpeed).map(x=>x.id); if (!ids.length) return toast('Нет серверов, у которых можно проверить скорость');
+    return act(()=>{ st.speed = runOf(st, ids, 'Проверка всех серверов'); }, async ()=>{ await call('speedTest', {title:'Проверка всех серверов', all:true}); }); },
+  speedOne(id){ const st = S.st, p = st.servers.find(x=>x.id===id); if (!p) return;
+    return act(()=>{ st.speed = runOf(st, [id], 'Проверяю скорость'); }, async ()=>{ await call('speedTest', {ids:[id], title:'Проверяю скорость'}); }); },
+  // Скорость серверов подписки, с подтверждением: это трафик (как в Android)
+  speedSub(){ const st = S.st, b = curSub(), ids = st.servers.filter(x=>x.source===b.id && !x.off).map(x=>x.id), mb = st.settings.speedTestMb, n = ids.length;
+    dialog({title:`Проверить скорость: ${plural(n,'сервер','сервера','серверов',1)}?`, text:`≈ ${n*mb} МБ трафика, примерно ${Math.max(1, Math.round(n*12/60))}–${Math.max(2, Math.round(n*20/60))} мин. Серверы проверяются по одному, VPN и открытые соединения не прерываются.`, ok:'Проверить'},
+      () => { st.speed = runOf(st, ids, b.name); render(true); return call('speedTest', {ids, title:b.name}); }); },
+  stopSpeed(){ return act(()=>{ S.st.speed = null; }, async ()=>{ await call('stopSpeed'); toast('Проверка остановлена, сделанные замеры сохранены'); }); },
+  qReset(){ return saveSettings({qSpeedMax:50, qPingFull:50, qPingZero:500}, 'Шкала качества по умолчанию'); },
   addBlock(){ S.blk = {pick:true}; render(); $('main').scrollTop = 0; },
   blkBack(){ S.blk = null; render(); },
   async saveBlk(){ const b = S.blk.draft; S.busy='saveBlk'; render();
@@ -66,3 +77,4 @@ export const actions = {
     S.busy=''; await refresh(); },
   delBlk(){ const b = S.blk.draft; dialog({title:'Удалить блок?', text:'Серверы останутся, исчезнет только правило выбора.', ok:'Удалить', danger:true}, async () => { S.blk = null; S.st.settings.blocks = S.st.settings.blocks.filter(x=>x.id!==b.id); S.st.blocks = (S.st.blocks||[]).filter(x=>x.id!==b.id); render(true); await call('deleteBlock', {id:b.id}); toast('Блок удалён'); }); },
 };
+const runOf = (st, ids, title) => ({title, ids, index:0, current:ids[0], bytes:0, live:0, done:0, planned:ids.length*st.settings.speedTestMb*1e6});

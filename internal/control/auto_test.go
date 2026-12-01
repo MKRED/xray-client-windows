@@ -52,7 +52,7 @@ func TestBetterInGroup(t *testing.T) {
 		{"a", "", ""},
 	}
 	for _, k := range cases {
-		got := betterInGroup(k.cur, k.best, d)
+		got := betterInGroup(k.cur, k.best, d, nil)
 		r := ""
 		if got != nil {
 			r = got.reason
@@ -62,13 +62,13 @@ func TestBetterInGroup(t *testing.T) {
 		}
 	}
 	// Разница меньше 50 мс — не дёргаемся, даже если в разы быстрее
-	if betterInGroup("a", "b", map[string]int{"a": 60, "b": 15}) != nil {
+	if betterInGroup("a", "b", map[string]int{"a": 60, "b": 15}, nil) != nil {
 		t.Error("gain < 50 ms")
 	}
-	if c := fastest("a", []string{"a", "b", "c"}, map[string]int{"a": 90, "b": 80, "c": -1}, true); c == nil || c.tag != "b" {
+	if c := fastest("a", []string{"a", "b", "c"}, map[string]int{"a": 90, "b": 80, "c": -1}, true, nil); c == nil || c.tag != "b" {
 		t.Errorf("first connect picks fastest: %+v", c)
 	}
-	if c := fastest("a", []string{"a", "b"}, map[string]int{"a": -1, "b": -1}, false); c != nil {
+	if c := fastest("a", []string{"a", "b"}, map[string]int{"a": -1, "b": -1}, false, nil); c != nil {
 		t.Errorf("all down: stay, got %+v", c)
 	}
 }

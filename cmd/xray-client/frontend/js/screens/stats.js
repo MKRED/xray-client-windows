@@ -48,7 +48,7 @@ const loading = () => `<div class="mt">Загружаю…</div>`;
 
 // Линейный график: values — массив (null — разрыв), cap — сколько точек помещается.
 // Последняя точка всегда у правого края, как на телефоне.
-function chart(series, cap, h, fails=[], maxLabel){
+export function chart(series, cap, h, fails=[], maxLabel){
   const W = 600, top = 8, use = h - top - 3;
   const max = Math.max(1, ...series.flatMap(s=>s.values.filter(v=>v!=null)));
   const x = (i, n) => (cap - n + i) * W / (cap - 1);
@@ -140,12 +140,12 @@ function servers(){
     : `<div class="mt">Пока нет проверок за этот период.</div>`);
 }
 
-const kindCls = {fail:'r', faster:'g', priority:'g', settings:'', manual:'', connect:''};
+const kindCls = {fail:'r', slow:'r', freeze:'r', network:'y', faster:'g', priority:'g', settings:'', manual:'', connect:''};
 function switches(){
   const d = S.stats; if (!d) return cardHead('Переключения') + loading();
   const list = d.switches, all = S.statsAll?.sw;
   return cardHead('Переключения', list.length ? 'всего ' + list.length : '') + (list.length ? (all ? list : list.slice(0, 5)).map(e =>
-    `<div class="sw-it"><span class="tm">${when(e.at)}</span><div class="grow col2"><div>${e.kind==='connect' ? 'Подключение · ' + esc(e.to) : `${esc(e.from || '—')} → ${esc(e.to)}`}</div>
+    `<div class="sw-it"><span class="tm">${when(e.at)}</span><div class="grow col2"><div>${e.kind==='connect' ? 'Подключение · ' + esc(e.to) : e.kind==='network' ? esc(e.to) : `${esc(e.from || '—')} → ${esc(e.to)}`}</div>
       <span class="why ${kindCls[e.kind] ?? ''}">${esc(e.reason)}</span></div></div>`).join('') +
     (list.length > 5 ? `<button class="lnk more" data-statsall="sw">${all ? 'Свернуть' : `Показать все (${list.length})`}</button>` : '')
     : `<div class="mt">Пока не было.</div>`);

@@ -296,6 +296,7 @@ type SubPatch struct {
 	Name    *string   `json:"name"`
 	Enabled *bool     `json:"enabled"`
 	Exclude *[]string `json:"exclude"`
+	NoSpeed *bool     `json:"noSpeedTest"`
 }
 
 func (c *Controller) UpdateSubscription(p SubPatch) error {
@@ -313,6 +314,10 @@ func (c *Controller) UpdateSubscription(p SubPatch) error {
 	if p.Enabled != nil {
 		s.Enabled = *p.Enabled
 		slog.Info("подписка", "name", s.Name, "enabled", s.Enabled)
+	}
+	if p.NoSpeed != nil {
+		s.NoSpeedTest = *p.NoSpeed
+		slog.Info("подписка", "name", s.Name, "noSpeedTest", s.NoSpeedTest)
 	}
 	if p.Exclude != nil {
 		var ws []string

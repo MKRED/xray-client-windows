@@ -45,11 +45,12 @@ type usageBucket struct {
 
 // history — сохраняемая часть статистики, кроме проверок по часам (они в Controller.stats).
 type history struct {
-	Pings    map[string][][2]int64    `json:"pings"` // id → [unix-секунды, мс]
-	Daily    map[string][2]int64      `json:"daily"` // день → [загрузка, отдача]
-	Usage    map[string][]usageBucket `json:"usage"`
-	Names    map[string]string        `json:"names"` // id → название, чтобы топ не терял удалённые серверы
-	Switches []api.SwitchEvent        `json:"switches"`
+	Pings    map[string][][2]int64       `json:"pings"` // id → [unix-секунды, мс]
+	Daily    map[string][2]int64         `json:"daily"` // день → [загрузка, отдача]
+	Usage    map[string][]usageBucket    `json:"usage"`
+	Names    map[string]string           `json:"names"` // id → название, чтобы топ не терял удалённые серверы
+	Switches []api.SwitchEvent           `json:"switches"`
+	Speeds   map[string][]api.SpeedPoint `json:"speeds"` // замеры скорости, с 0.5
 }
 
 // statsFile — stats.json. До 0.4.6 файл был просто картой проверок по часам.
@@ -63,6 +64,7 @@ type statsFile struct {
 type sampler struct {
 	e       *engine.Engine
 	prev    map[string][2]int64 // тег → [отдача, загрузка]
+	self    map[string]int64    // тег → скачано тестами скорости
 	speed   [][2]int64
 	session [2]int64
 }
@@ -85,6 +87,9 @@ func (c *Controller) histLocked() *history {
 	}
 	if h.Switches == nil {
 		h.Switches = []api.SwitchEvent{}
+	}
+	if h.Speeds == nil {
+		h.Speeds = map[string][]api.SpeedPoint{}
 	}
 	return h
 }
@@ -169,7 +174,8 @@ func switchKind(reason, cause string) string {
 		return api.SwitchSettings
 	case reason == "не отвечал":
 		return api.SwitchFail
-	case reason == "самый быстрый" || strings.HasPrefix(reason, "быстрее"):
+	case reason == "самый быстрый" || strings.HasPrefix(reason, "быстрее") ||
+		reason == "лучшее качество" || strings.HasPrefix(reason, "качество"):
 		return api.SwitchFaster
 	case reason == "ручной выбор":
 		return api.SwitchManual
@@ -179,7 +185,8 @@ func switchKind(reason, cause string) string {
 
 // startSamplerLocked начинает считать скорость и трафик нового подключения.
 func (c *Controller) startSamplerLocked(e *engine.Engine, stop chan struct{}) {
-	c.smp = &sampler{e: e, prev: map[string][2]int64{}}
+	c.smp = &sampler{e: e, prev: map[string][2]int64{}, self: map[string]int64{}}
+	c.acWin, c.acTag = nil, ""
 	go func() {
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
@@ -220,7 +227,14 @@ func (c *Controller) sampleLocked(now time.Time) {
 		old := s.prev[tag]
 		s.prev[tag] = [2]int64{u, d}
 		du, dd := max(0, u-old[0]), max(0, d-old[1])
+		// Тест скорости качает через этот же сервер — это не трафик человека
+		self := s.e.SelfBytes(tag)
+		dd = max(0, dd-(self-s.self[tag]))
+		s.self[tag] = self
 		up, down = up+du, down+dd
+		if tag == cur {
+			c.feedAutoLocked(cur, dd, du)
+		}
 		if tag != cur && du == 0 && dd == 0 {
 			continue
 		}
@@ -241,6 +255,7 @@ func (c *Controller) sampleLocked(now time.Time) {
 	for tag := range s.prev {
 		if !seen[tag] {
 			delete(s.prev, tag) // сервер убран из ядра при обновлении подписки
+			delete(s.self, tag)
 		}
 	}
 	s.speed = append(s.speed, [2]int64{down, up})
@@ -291,6 +306,18 @@ func (c *Controller) trimStatsLocked(now time.Time) {
 	for id := range h.Names {
 		if len(h.Usage[id]) == 0 {
 			delete(h.Names, id)
+		}
+	}
+	cutMs := now.Add(-statsDays * 24 * time.Hour).UnixMilli()
+	for id, list := range h.Speeds {
+		i := 0
+		for i < len(list) && list[i].At < cutMs {
+			i++
+		}
+		if i == len(list) {
+			delete(h.Speeds, id)
+		} else if i > 0 {
+			h.Speeds[id] = slices.Clone(list[i:])
 		}
 	}
 }
@@ -401,7 +428,7 @@ func (c *Controller) Stats() api.Stats {
 func (c *Controller) ClearStats() {
 	c.mu.Lock()
 	c.stats = map[string][]pingBucket{}
-	c.hist = history{}
+	c.hist = history{Speeds: c.hist.Speeds} // замеры скорости — это «Качество», они остаются
 	if s := c.smp; s != nil {
 		s.speed, s.session = nil, [2]int64{}
 	}

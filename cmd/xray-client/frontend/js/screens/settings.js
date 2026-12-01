@@ -2,6 +2,7 @@
 import {serviceCard, updateCard} from '../cards.js';
 import {S} from '../state.js';
 import {ago, esc, ic, isSet, splitNames, sw} from '../ui.js';
+import {speedSettings} from './speedset.js';
 
 export function settings(){
   const st = S.st, s = st?.settings;
@@ -24,6 +25,7 @@ export function settings(){
    <div class="it"><div class="grow"><div class="n2">Блокировать QUIC</div><div class="mt">Браузеры переходят на TCP, так стабильнее через VPN</div></div>${sw('blockQuic',s.blockQuic,'QUIC')}</div>
    <div class="it"><div class="grow"><div class="n2">Подключаться при запуске</div><div class="mt">Служба подключится сама после включения компьютера</div></div>${sw('autoConnect',s.autoConnect,'Автоподключение')}</div>
   </div>
+  ${speedSettings(st)}
   <h2>Прочее</h2>
   <div class="card list">
    <div class="it"><div class="grow"><div class="n2">Значок в трее при входе в Windows</div><div class="mt">Окно запускается свёрнутым</div></div>${sw('autostart',S.autostart,'Автозапуск')}</div>

@@ -9,7 +9,7 @@ import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -22,7 +22,9 @@ document.addEventListener('click', async e => {
   if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
   if (d.maxping){ S.blk.draft.maxPingMs = +d.maxping; render(); return; }
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
-  if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
+  if (d.setpage){ const tab = S.tab; S.set = d.setpage; S.tab = 'settings'; render(true); $('main').scrollTop = 0; if (tab!=='settings') onTab(); return; }
+  if (d.rowsw){ t.querySelector('.sw')?.click(); return; }
+  if (d.tab){ if (d.tab==='settings') S.set = null; if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
   if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; loadQh(); return; }
   if (d.subon){ const en = t.getAttribute('aria-checked')!=='true';
@@ -64,7 +66,7 @@ document.addEventListener('change', e => {
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
 });
-document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && S.src) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
+document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && (S.src || S.set && S.tab==='settings')) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
 
 export async function onTab(){
   if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }

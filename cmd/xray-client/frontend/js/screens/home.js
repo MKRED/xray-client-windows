@@ -20,8 +20,8 @@ export function home(){
   <div class="center">
     <div><div class="st">${title}</div><div class="sub">${subline}</div></div>
     <button class="pw" data-act="power" ${S.noService||!st||state==='connecting'||S.busy?'disabled':''} aria-label="${state==='on'?'Отключить':'Подключить'}"><div>${ic('power')}${state==='on'?'Отключить':'Подключить'}</div></button>
-    ${s ? `<div class="chips"><span class="chip" data-tab="settings"><span class="dot"></span>${splitNames[s.split]}${s.split!=='all'?': '+s.apps.length:''}</span>
-    <span class="chip" data-tab="settings">${s.tun?'TUN':'Без TUN'} · прокси 127.0.0.1:${s.proxyPort}</span></div>` : ''}
+    ${s ? `<div class="chips"><span class="chip" data-setpage="apps"><span class="dot"></span>${splitNames[s.split]}${s.split!=='all'?': '+s.apps.length:''}</span>
+    <span class="chip" data-setpage="apps">${s.tun?'TUN':'Без TUN'} · прокси 127.0.0.1:${s.proxyPort}</span></div>` : ''}
   </div>
   ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${s.mode==='fastest'&&isQ(st)?'Лучший':modeNames[s.mode]||''} · ${isQ(st) ? qSub(cur) : esc(proto(cur))}</div>${autoLine(st)}</div>${metric(st, cur, true)}${ic('chevron')}</div>`
    : noServers && !S.noService ? `<div class="card row" style="cursor:pointer" data-tab="sources"><div class="grow"><div class="n2">Нет серверов</div><div class="mt">Добавьте подписку или ссылку на сервер</div></div>${ic('chevron')}</div>` : ''}

@@ -147,7 +147,7 @@ export function makeMock(){
         tickRun();
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
-        return {version:m.version||'0.2.3', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list.map(s=>({...s, q:quality(s), noSpeed:!!m.settings.subscriptions.find(b=>b.id===s.source)?.noSpeedTest})), speed:m.run?{...m.run}:null,
+        return {version:m.version||'0.5.0', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list.map(s=>({...s, q:quality(s), noSpeed:!!m.settings.subscriptions.find(b=>b.id===s.source)?.noSpeedTest})), speed:m.run?{...m.run}:null,
           auto:m.state==='on'&&m.settings.autoCheck&&m.settings.metric==='quality'?{kind:'ok', text:'Скорость в норме · 63 Мбит/с', at:new Date(Date.now()-40000).toISOString()}:null, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
@@ -201,7 +201,7 @@ export function makeMock(){
     async processes(){ return ['putty.exe','chrome.exe','telegram.exe','discord.exe','steam.exe','code.exe','winscp.exe']; },
     async autostart(){ return true; },
     async setAutostart(){},
-    async version(){ return '0.2.3'; },
+    async version(){ return '0.5.0'; },
     async restartWindow(){ toast('Здесь окно перезапустится из новой версии'); },
   };
 }

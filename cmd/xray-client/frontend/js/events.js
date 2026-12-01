@@ -63,7 +63,7 @@ export async function onTab(){
   if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }
   if (S.tab==='logs') pollLogs();
 }
-export async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; } catch {} render(); }
+export async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; S.logsLoaded = true; } catch {} render(); }
 
 // Сразу показать то, что сделает служба после перестановки: активным становится первый блок
 // с рабочим сервером, а сервером — самый быстрый в нём. Иначе экран менялся бы в два шага:

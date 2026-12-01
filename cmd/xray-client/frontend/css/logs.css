@@ -1,8 +1,21 @@
 /* Логи */
 @layer screens {
   @scope (.tab-logs) {
-    .log{background:#0b0d10;border:1px solid var(--b);border-radius:12px;padding:10px 12px;font:12.5px/1.6 Consolas,"Cascadia Mono",monospace;overflow:auto;white-space:pre;height:calc(100vh - 210px);min-height:240px;user-select:text}
-    .log .tm{color:#6b7280}.log .s{color:var(--bl)}.log .c{color:#c4a7ff}.log .wn{color:var(--w)}.log .er{color:var(--e)}.log .db{color:#6b7280}
-    @media (max-width:600px){ .log{height:50vh} }
+    .scr{max-width:1100px;height:100%;min-height:360px}
+    .hd .lvl{flex-basis:100%;max-width:360px}
+    /* overflow-anchor: сдвиг при удалении старых строк fillLog считает сам */
+    .log{flex:1;min-height:0;background:#0b0d10;border:1px solid var(--b);border-radius:12px;padding:8px 0;font:12.5px/1.55 Consolas,"Cascadia Mono",monospace;overflow:auto;user-select:text;overscroll-behavior:contain;overflow-anchor:none}
+    /* строка: время, уровень, источник и сообщение; длинное сообщение переносится под себя */
+    .ln{display:grid;grid-template-columns:12ch 5ch 4ch minmax(0,1fr);column-gap:1ch;padding:1px 12px}
+    .ln:hover{background:#ffffff08}
+    .ln.wn{background:#f5b74512}.ln.er{background:#ef5b5b16}
+    .ln .msg{white-space:pre-wrap;overflow-wrap:anywhere}
+    .ln.raw{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--m)}
+    .tm{color:#6b7280}.s{color:var(--bl)}.c{color:#c4a7ff}.wn .lv{color:var(--w)}.er .lv{color:var(--e)}.db{color:#8b93a1}
+    .day{margin:6px 12px;color:#6b7280;font-size:11.5px;display:flex;align-items:center;gap:8px}
+    .day::after{content:"";flex:1;border-top:1px solid var(--b)}
+    .empty{padding:24px 12px;color:#6b7280;text-align:center;font-family:inherit}
+    .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    @media (max-width:600px){ .scr{height:auto} .log{flex:none;height:60vh} .ln{grid-template-columns:12ch 5ch minmax(0,1fr)} .ln .c,.ln .s{display:none} }
   }
 }

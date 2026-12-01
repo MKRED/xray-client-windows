@@ -92,7 +92,12 @@ export function makeMock(){
       case 'ping': await wait(900); m.servers.forEach(s=>{ if(s.pingMs>0 && !s.off) s.pingMs = Math.max(20, s.pingMs + Math.round(Math.random()*20-10)); }); return null;
       case 'refresh': await wait(600); m.settings.subscriptions.forEach(b => { if (!p?.id || b.id===p.id) b.updatedAt = new Date().toISOString(); }); return {Added:0, Removed:0, Kept:7};
       case 'saveSettings': { const restarted = m.state==='on' && (p.tun!==m.settings.tun || p.proxyPort!==m.settings.proxyPort || p.blockQuic!==m.settings.blockQuic || p.verbose!==m.settings.verbose); m.settings = p; return {restarted}; }
-      case 'logs': return logs;
+      case 'logs': {
+        // в превью лог растёт: раз в 4 с приходит строка, иногда предупреждение
+        if (Date.now() - (m.logAt||0) > 4000){ m.logAt = Date.now(); const t = new Date(), p2 = n => String(n).padStart(2,'0'), ts = `${t.getFullYear()}-${p2(t.getMonth()+1)}-${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}:${p2(t.getSeconds())}.${String(t.getMilliseconds()).padStart(3,'0')}`;
+          logs.push((m.logN = (m.logN||0)+1) % 5 ? `${ts} INFO  svc  проверка сервера server=🇳🇱 Нидерланды ping=${40+Math.floor(Math.random()*30)}ms` : `${ts} WARN  core [Warning] transport/internet/tcp: connection reset by peer`); }
+        return logs.slice(-800);
+      }
       case 'checkUpdate': await wait(700); m.update = {...m.update, checkedAt:new Date().toISOString()}; return m.update;
       case 'dismissUpdate': m.update = {...m.update, dismissed:true}; return null;
       case 'applyUpdate': {

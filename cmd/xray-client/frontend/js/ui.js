@@ -48,7 +48,6 @@ export const blockTypes = {
   manual:['Мои серверы','Добавленные по ссылке, без подписки'],
 };
 export const blockStatus = {active:['АКТИВЕН','g'], ok:['ГОТОВ',''], noWorking:['НЕТ РАБОЧИХ','r'], notTested:['НЕ ПРОВЕРЕН',''], empty:['НЕТ СЕРВЕРОВ','y']};
-export function switchLine(w){ return w ? `${hm(w.at)}: ${esc(w.from)} → ${esc(w.to)}, ${esc(w.reason)}` : ''; }
 export function size(b){ if(b<1024) return b+' Б'; const u=['КБ','МБ','ГБ','ТБ']; let i=-1; do{b/=1024;i++}while(b>=1024&&i<3); return b.toFixed(b<10?1:0)+' '+u[i]; }
 export const proto = s => [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks'})[s.protocol]||s.protocol, s.security==='reality'?'Reality':s.security==='tls'?'TLS':'', s.network].filter(Boolean).join(' · ');
 export const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-checked="${!!v}" aria-label="${esc(label)}"></button>`;

@@ -1,7 +1,7 @@
 // Главная: кнопка подключения, состояние, текущий сервер
 import {serviceCard, updateCard} from '../cards.js';
 import {S} from '../state.js';
-import {esc, ic, modeNames, pc, proto, pt, size, splitNames, switchLine, uptime} from '../ui.js';
+import {esc, ic, modeNames, pc, proto, pt, size, splitNames, uptime} from '../ui.js';
 
 export function home(){
   const st = S.st, s = st?.settings;
@@ -23,7 +23,7 @@ export function home(){
     ${s ? `<div class="chips"><span class="chip" data-tab="settings"><span class="dot"></span>${splitNames[s.split]}${s.split!=='all'?': '+s.apps.length:''}</span>
     <span class="chip" data-tab="settings">${s.tun?'TUN':'Без TUN'} · прокси 127.0.0.1:${s.proxyPort}</span></div>` : ''}
   </div>
-  ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${modeNames[s.mode]||''} · ${esc(proto(cur))}</div>${state==='on' && s.mode!=='manual' && st.switch ? `<div class="mt dim">Переключено в ${switchLine(st.switch)}</div>` : ''}</div><span class="ping ${pc(cur.pingMs)}" style="font-size:18px">${pt(cur.pingMs)}</span>${ic('chevron')}</div>`
+  ${cur ? `<div class="card row" style="cursor:pointer" data-tab="servers"><div class="grow"><div class="nm">${esc(cur.name)}</div><div class="mt">${modeNames[s.mode]||''} · ${esc(proto(cur))}</div></div><span class="ping ${pc(cur.pingMs)}" style="font-size:18px">${pt(cur.pingMs)}</span>${ic('chevron')}</div>`
    : noServers && !S.noService ? `<div class="card row" style="cursor:pointer" data-tab="sources"><div class="grow"><div class="n2">Нет серверов</div><div class="mt">Добавьте подписку или ссылку на сервер</div></div>${ic('chevron')}</div>` : ''}
   </div>`;
 }

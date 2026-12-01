@@ -3,7 +3,7 @@ import {backend} from './backend.js';
 import {render} from './render.js';
 import {newer, toast} from './ui.js';
 
-export const S = {tab:window.XRAY_TAB || 'home', src:null, menu:false, st:null, noService:false, busy:'', lvl:'all', logs:[], logsLoaded:false, autostart:false, procs:[], uiVersion:'', updating:0, stats:null, statsPeriod:'24', statsAll:{}, qh:null};
+export const S = {tab:window.XRAY_TAB || 'home', set:window.XRAY_SET || null, src:null, menu:false, st:null, noService:false, busy:'', lvl:'all', logs:[], logsLoaded:false, autostart:false, procs:[], uiVersion:'', updating:0, stats:null, statsPeriod:'24', statsAll:{}, qh:null};
 export async function call(method, params){
   try { const r = await backend.call(method, params); S.noService = false; return r; }
   catch(e){ const m = String(e?.message ?? e); if (/служба не запущена/.test(m)) { if (!S.updating) { S.noService = true; render(); } } else toast(m); throw e; }

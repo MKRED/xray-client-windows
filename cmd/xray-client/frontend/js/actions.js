@@ -17,7 +17,7 @@ export const actions = {
   async refreshAll(){ await busy('refreshAll', async ()=>{ const d = await call('refresh'); toast(S.st?.state==='on' ? `Подписки обновлены: +${d.Added} −${d.Removed}, без переподключения` : 'Подписки обновлены'); }); },
   async refreshOne(){ await busy('refreshOne', async ()=>{ const d = await call('refresh', {id:S.src.sub}); toast(S.st?.state==='on' ? `Обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
   menu(){ S.menu = !S.menu; render(); },
-  back(){ S.src = S.src?.srv && S.src.from ? {sub:S.src.from} : null; render(); },
+  back(){ if (S.tab==='settings'){ S.set = null; render(true); return; } S.src = S.src?.srv && S.src.from ? {sub:S.src.from} : null; render(); },
   addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…'},{ph:'Название (необязательно)'}]}, async ([url,name]) => { toast('Загружаю подписку…');
     const r = await call('addSubscription', {url:url.trim(), name}); toast(r?.error ? 'Добавлена, но не загрузилась: '+r.error : 'Подписка добавлена'); }); },
   addLink(){ S.menu=false; render(); dialog({title:'Добавить сервер', ok:'Добавить', fields:[{ph:'vless://, vmess://, trojan://, ss://', area:true, hint:'Можно несколько ссылок, каждую с новой строки'}]}, async ([text]) => {

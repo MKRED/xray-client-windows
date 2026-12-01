@@ -3,6 +3,22 @@
   @scope (.tab-settings) {
     .x{all:unset;cursor:pointer;color:var(--m);width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
     .x:hover{background:#262a33;color:var(--t)}
+    /* Список разделов, как на телефоне: группы строк со значками */
+    h2{text-transform:uppercase;letter-spacing:.04em;font-size:12px;margin:10px 0 -4px 4px}
+    .srow{min-height:60px;padding:10px 14px}
+    .srow[data-rowsw]{cursor:pointer}
+    .srow[data-rowsw]:hover{background:#1c2027}
+    .srow .mt{margin-top:2px}
+    .sic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center}
+    .sic .ic{width:18px;height:18px}
+    .sic b{font-size:11px;font-weight:700}
+    .sic.g{background:#1C2A22;color:#7EE2A8}
+    .sic.b{background:#1E2638;color:#6EA8FE}
+    .sic.n{background:#232833;color:#B9C3D4}
+    .chev{color:#6B7280;display:grid}
+    .chev .ic{width:18px;height:18px}
+    .new{font-size:11px;color:var(--at);background:var(--abg);border-radius:99px;padding:3px 8px}
+    input.port{flex:none;width:84px;text-align:center}
     /* Оценка серверов и скорость */
     .list .it.col{flex-direction:column;align-items:stretch;gap:10px}
     .seg.qs{max-width:460px}

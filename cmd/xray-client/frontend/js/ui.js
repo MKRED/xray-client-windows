@@ -20,13 +20,19 @@ export const P = {
   chart:['M4 20v-8','M10 20v-14','M16 20v-5','M22 20v-11','M2 20h20'],
   gauge:['M12 13m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0','M13.4 11.6l3.1 -3.1','M5.6 19a9 9 0 1 1 12.8 0'],
   bolt:['M13 3l-8 11h7l-1 7l8 -11h-7z'],
+  info:['M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0','M12 8h.01','M11 12h1v4h1'],
+  home:['M5 12l-2 0l9 -9l9 9l-2 0','M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7','M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6'],
+  shield:['M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3'],
+  apps:['M4 4h6v6h-6z','M14 4h6v6h-6z','M4 14h6v6h-6z','M14 14h6v6h-6z'],
+  plug:['M9.8 6l8.2 8.2l-2 2.1a5.8 5.8 0 1 1 -8.3 -8.3l2.1 -2z','M4 20l3.5 -3.5','M15 4l-3.5 3.5','M20 9l-3.5 3.5'],
+  tray:['M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z','M4 13h3l3 3h4l3 -3h3'],
   alert:['M12 9v4','M12 17h.01','M10.3 3.9l-8.1 14a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7 -3l-8.1 -14a2 2 0 0 0 -3.4 0z'],
 };
 export const ic = n => `<svg class="ic" viewBox="0 0 24 24">${P[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const $ = id => document.getElementById(id);
 export const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['sources','Источники','link'],['stats','Статистика','chart'],['logs','Логи','lines'],['settings','Настройки','settings']];
-export const splitNames = {all:'Все приложения', only:'Только выбранные', except:'Кроме выбранных'};
+export const splitNames = {all:'Все программы', only:'Только выбранные', except:'Кроме выбранных'};
 let toastT;
 export function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }
 // 1.2.3 новее 1.2.2; сборки разработчика (0.0.0-…) не сравниваются

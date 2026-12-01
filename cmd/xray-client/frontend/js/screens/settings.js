@@ -1,44 +1,82 @@
 // Настройки
 import {serviceCard, updateCard} from '../cards.js';
 import {S} from '../state.js';
-import {ago, esc, ic, isSet, splitNames, sw} from '../ui.js';
-import {speedSettings} from './speedset.js';
+import {ago, back, esc, ic, isSet, splitNames, sw} from '../ui.js';
+import {metricPage, metricSub, speedPage, speedSub} from './speedset.js';
+
+// Список разделов, как на телефоне: группы строк, из строки — экран раздела или переключатель
+// row — строка списка: значок, название, пояснение; справа переключатель или стрелка
+const row = ({icon, badge, t, sub, page, swKey, swOn, extra, dot}) => `<div class="it srow${page?' pick':''}"${page?` data-setpage="${page}"`:''}${swKey?` data-rowsw="${swKey}"`:''}>
+  <span class="sic ${icon?.[1]||'n'}">${badge ? `<b>${badge}</b>` : ic(icon[0])}</span>
+  <div class="grow"><div class="n2">${t}</div><div class="mt">${sub}</div></div>
+  ${dot ? '<span class="new">новое</span>' : ''}${extra ?? (swKey ? sw(swKey, swOn, t) : page ? `<span class="chev">${ic('chevron')}</span>` : '')}</div>`;
+
+const pages = {
+  metric:['Оценка серверов', st => metricPage(st)],
+  speed:['Тест и автопроверка скорости', st => speedPage(st)],
+  apps:['Программы через VPN', st => appsPage(st)],
+  about:['О программе и обновления', st => aboutPage(st)],
+};
 
 export function settings(){
   const st = S.st, s = st?.settings;
   if (!s) return `<div class="scr"><div class="hd"><h1>Настройки</h1></div>${S.noService?serviceCard():''}</div>`;
-  const opts = S.procs.filter(p => !s.apps.includes(p));
+  const pg = pages[S.set];
+  if (pg) return `<div class="scr">${back(pg[0])}${pg[1](st)}</div>`;
+  const u = st.update, upd = u.state==='ready';
   return `<div class="scr"><div class="hd"><h1>Настройки</h1></div>
-  <h2>Раздельное туннелирование</h2>
-  <div class="card col">
+  <h2>Выбор сервера</h2>
+  <div class="card list">
+   ${row({icon:['gauge','g'], t:'Оценка серверов', sub:metricSub(st), page:'metric'})}
+   ${row({icon:['bolt','g'], t:'Тест и автопроверка скорости', sub:speedSub(st), page:'speed'})}
+  </div>
+  <h2>Подключение</h2>
+  <div class="card list">
+   ${row({icon:['apps','b'], t:'Программы через VPN', sub:splitNames[s.split] + (s.split==='all' ? '' : ' · ' + s.apps.length), page:'apps'})}
+   ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:geoShort(st), swKey:'bypassRu', swOn:s.bypassRu, extra:st.geo?.busy?'<span class="spin"></span>':undefined})}
+   ${row({icon:['home','b'], t:'Локальная сеть мимо VPN', sub:s.lanDirect ? 'Роутер, принтер, NAS и ТВ — напрямую' : 'Выключено: всё идёт через VPN', swKey:'lanDirect', swOn:s.lanDirect})}
+   ${row({icon:['bolt','b'], t:'Блокировать QUIC', sub:s.blockQuic ? 'Браузеры идут по TCP, так ровнее через VPN' : 'QUIC разрешён', swKey:'blockQuic', swOn:s.blockQuic})}
+   ${row({icon:['shield','b'], t:'TUN', sub:s.tun ? 'Весь трафик компьютера, нужен для выбора программ' : 'Выключен: работает только локальный прокси', swKey:'tun', swOn:s.tun})}
+   ${row({icon:['plug','b'], t:'Локальный прокси', sub:'socks и http на 127.0.0.1, без пароля', extra:`<input class="f port" id="port" value="${s.proxyPort}" inputmode="numeric" aria-label="Порт">`})}
+  </div>
+  <h2>Система</h2>
+  <div class="card list">
+   ${row({icon:['power','n'], t:'Подключаться при запуске', sub:'Служба подключится сама после включения компьютера', swKey:'autoConnect', swOn:s.autoConnect})}
+   ${row({icon:['tray','n'], t:'Значок в трее при входе в Windows', sub:'Окно запускается свёрнутым', swKey:'autostart', swOn:S.autostart})}
+   ${row({icon:['lines','n'], t:'Подробный лог', sub:s.verbose ? 'Пишутся все соединения, включая адреса сайтов' : 'Только подключения и ошибки', swKey:'verbose', swOn:s.verbose})}
+   ${row({icon:['info','n'], t:'О программе и обновления', sub:'Версия ' + esc(st.version) + ' · ' + (upd ? 'скачана v' + esc(u.version) : u.state==='checking' ? 'проверяю…' : 'последняя версия'), page:'about', dot:upd})}
+  </div>
+  </div>`;
+}
+
+function appsPage(st){
+  const s = st.settings, opts = S.procs.filter(p => !s.apps.includes(p));
+  return `<div class="card col">
    <div class="seg">${Object.entries(splitNames).map(([k,t])=>`<button data-split="${k}" aria-pressed="${s.split===k}">${t}</button>`).join('')}</div>
    <div class="mt">${s.split==='all'?'Через VPN идёт весь трафик из TUN.':s.split==='only'?'Через VPN идут только эти программы, остальные напрямую, но тоже через TUN.':'Эти программы идут напрямую, остальные через VPN.'} Применяется без переподключения.</div>
    ${s.split==='all' ? '' : `<div class="list" style="margin:0 -16px">${s.apps.length ? s.apps.map(a=>`<div class="it"><div class="grow n2">${esc(a)}</div><button class="x" data-rmapp="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') : '<div class="it mt">Список пуст</div>'}</div>
    <div class="row"><input class="f" id="appIn" list="procs" placeholder="program.exe или выберите из запущенных" spellcheck="false"><datalist id="procs">${opts.map(p=>`<option value="${esc(p)}">`).join('')}</datalist><button class="btn o" data-act="addApp">Добавить</button></div>`}
   </div>
-  <h2>Подключение</h2>
-  <div class="card list">
-   <div class="it"><div class="grow"><div class="n2">TUN</div><div class="mt">Нужен для выбора программ. Без него работает только локальный прокси</div></div>${sw('tun',s.tun,'TUN')}</div>
-   <div class="it"><div class="grow"><div class="n2">Локальная сеть мимо VPN</div><div class="mt">Адреса 192.168.*, 10.*, 172.16–31.* и 169.254.* идут прямо в сеть, минуя TUN: устройства отвечают сами, а не VPN. Применяется без переподключения</div></div>${sw('lanDirect',s.lanDirect,'Локальная сеть мимо VPN')}</div>
-   <div class="it"><div class="grow"><div class="n2">Локальный прокси</div><div class="mt">socks и http на 127.0.0.1, без пароля</div></div><input class="f" id="port" value="${s.proxyPort}" inputmode="numeric" style="flex:none;width:84px;text-align:center" aria-label="Порт"></div>
-   <div class="it"><div class="grow"><div class="n2">Российские сайты напрямую</div><div class="mt">Сайты в .ru и .рф, российские сервисы и адреса идут мимо VPN, заблокированные в РФ всё равно через VPN. ${geoLine(st)}</div></div>${st.geo?.busy?'<span class="spin"></span>':sw('bypassRu',s.bypassRu,'Российские сайты напрямую')}</div>
-   <div class="it"><div class="grow"><div class="n2">Блокировать QUIC</div><div class="mt">Браузеры переходят на TCP, так стабильнее через VPN</div></div>${sw('blockQuic',s.blockQuic,'QUIC')}</div>
-   <div class="it"><div class="grow"><div class="n2">Подключаться при запуске</div><div class="mt">Служба подключится сама после включения компьютера</div></div>${sw('autoConnect',s.autoConnect,'Автоподключение')}</div>
-  </div>
-  ${speedSettings(st)}
-  <h2>Прочее</h2>
-  <div class="card list">
-   <div class="it"><div class="grow"><div class="n2">Значок в трее при входе в Windows</div><div class="mt">Окно запускается свёрнутым</div></div>${sw('autostart',S.autostart,'Автозапуск')}</div>
-   <div class="it"><div class="grow"><div class="n2">Подробный лог</div><div class="mt">Каждое соединение ядра, включая адреса сайтов</div></div>${sw('verbose',s.verbose,'Подробный лог')}</div>
-  </div>
-  <h2>Обновления</h2>
-  ${S.updating || ['installing','downloading'].includes(st.update.state) ? updateCard(st) : ''}
+  ${s.tun ? '' : '<div class="mt">TUN выключен: выбор программ заработает, когда его включить.</div>'}`;
+}
+
+function aboutPage(st){
+  const u = st.update;
+  return `${S.updating || ['installing','downloading'].includes(u.state) ? updateCard(st) : ''}
   <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Версия ${esc(st.version)} · Xray-core 26.11.9</div>
-    <div class="mt">${updLine(st.update)}</div></div>
-    ${['installing','downloading'].includes(st.update.state)||S.updating ? '' : st.update.state==='ready' ? `<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(st.update.version)}</button>`
-      : `<button class="btn o" data-act="checkUpdate" ${S.busy||st.update.state==='checking'?'disabled':''}>${S.busy==='checkUpdate'||st.update.state==='checking'?'Проверяю…':'Проверить'}</button>`}
+    <div class="mt">${updLine(u)}</div></div>
+    ${['installing','downloading'].includes(u.state)||S.updating ? '' : u.state==='ready' ? `<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(u.version)}</button>`
+      : `<button class="btn o" data-act="checkUpdate" ${S.busy||u.state==='checking'?'disabled':''}>${S.busy==='checkUpdate'||u.state==='checking'?'Проверяю…':'Проверить'}</button>`}
   </div>
-  </div>`;
+  <div class="mt">Обновления проверяются при запуске и раз в 6 часов, скачиваются сами, а ставятся только по кнопке.</div>`;
+}
+
+// Короткая строка о базах для списка
+function geoShort(st){
+  const g = st.geo || {}, at = st.settings.geoUpdatedAt;
+  if (g.busy) return 'Скачиваю базы…';
+  if (g.error) return `<span class="r">Базы не скачались</span>`;
+  return isSet(at) ? 'Базы обновлены ' + ago(at) : 'Базы скачаются при включении';
 }
 export function geoLine(st){
   const g = st.geo || {}, at = st.settings.geoUpdatedAt;

@@ -3,6 +3,7 @@ package xconf
 import (
 	"bytes"
 	"encoding/json"
+	"net/netip"
 	"testing"
 
 	"github.com/xtls/xray-core/core"
@@ -83,5 +84,32 @@ func TestIdleTimeoutLong(t *testing.T) {
 	pol := Full(Options{ProxyPort: 10808}, nil)["policy"].(M)["levels"].(M)["8"].(M)
 	if got := pol["connIdle"].(int); got < 3600 {
 		t.Fatalf("connIdle = %d с, молчащий PuTTY оборвётся", got)
+	}
+}
+
+// TunRoutes и LanNets вместе покрывают весь IPv4 без пересечений.
+func TestTunRoutesCoverIPv4(t *testing.T) {
+	var total uint64
+	all := append(TunRoutes(), LanNets...)
+	for i, a := range all {
+		pa := netip.MustParsePrefix(a)
+		total += 1 << (32 - pa.Bits())
+		for _, b := range all[i+1:] {
+			if pa.Overlaps(netip.MustParsePrefix(b)) {
+				t.Fatalf("%s пересекается с %s", a, b)
+			}
+		}
+	}
+	if total != 1<<32 {
+		t.Fatalf("покрыто %d адресов из %d", total, uint64(1)<<32)
+	}
+	for _, ip := range []string{"8.8.8.8", "172.32.0.1", "192.169.0.1", "1.1.1.1"} {
+		in := false
+		for _, r := range TunRoutes() {
+			in = in || netip.MustParsePrefix(r).Contains(netip.MustParseAddr(ip))
+		}
+		if !in {
+			t.Errorf("%s не идёт в TUN", ip)
+		}
 	}
 }

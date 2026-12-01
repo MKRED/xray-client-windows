@@ -42,6 +42,7 @@ document.addEventListener('click', async e => {
     if (d.sw==='bypassRu') return act(()=>{ S.st.settings.bypassRu = v; S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; },
       async ()=>{ await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); });
     if (d.sw==='autostart'){ const was = S.autostart; S.autostart = v; render(true); try { await backend.setAutostart(v); } catch(e){ S.autostart = was; toast(String(e?.message??e)); } render(); return; }
+    if (d.sw==='lanDirect') return saveSettings({lanDirect:v}, v ? 'Локальная сеть идёт мимо VPN, без переподключения' : 'Локальная сеть снова через TUN');
     return saveSettings({[d.sw]: v});
   }
 });
@@ -62,7 +63,7 @@ export async function onTab(){
   if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }
   if (S.tab==='logs') pollLogs();
 }
-export async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; } catch {} render(); }
+export async function pollLogs(){ try { S.logs = await backend.call('logs', {n:800}) || []; S.logsLoaded = true; } catch {} render(); }
 
 // Сразу показать то, что сделает служба после перестановки: активным становится первый блок
 // с рабочим сервером, а сервером — самый быстрый в нём. Иначе экран менялся бы в два шага:

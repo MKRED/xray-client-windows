@@ -3,21 +3,36 @@
 import {agoMs, isQ, sw} from '../ui.js';
 
 const seg = (key, vals, cur, fmt) => `<div class="seg qs">${vals.map(v=>`<button data-qset="${key}:${v}" aria-pressed="${cur===v}">${fmt(v)}</button>`).join('')}</div>`;
-const step = (key, label, v, unit, d, lo, hi) => `<div class="stp"><span class="grow">${label}</span><button class="ib2" data-qset="${key}:${v-d}" ${v-d<lo?'disabled':''} aria-label="Меньше">−</button><b>${v} ${unit}</b><button class="ib2" data-qset="${key}:${v+d}" ${v+d>hi?'disabled':''} aria-label="Больше">+</button></div>`;
 
-// «Оценка серверов»: метрика и шкала качества
+// «Оценка серверов»: как на телефоне — две карточки выбора, из чего складывается качество, шкалы
+const limit = (key, label, sub, cls, v, unit, d, lo, hi) => `<div class="it lim"><span class="lbar ${cls}"></span><div class="grow"><div class="n2">${label}</div><div class="mt">${sub}</div></div>
+  <button class="ib2" data-qset="${key}:${v-d}" ${v-d<lo?'disabled':''} aria-label="Меньше">−</button><b class="lv">${v}<small> ${unit}</small></b><button class="ib2" data-qset="${key}:${v+d}" ${v+d>hi?'disabled':''} aria-label="Больше">+</button></div>`;
+const weight = (label, pc, cls, pts) => `<div class="wrow"><span>${label}</span><i><b class="${cls}" style="width:${pc}%"></b></i><em>${pts} балл.</em></div>`;
+
 export function metricPage(st){
   const s = st.settings, q = isQ(st);
   const isDef = s.qSpeedMax===50 && s.qPingFull===50 && s.qPingZero===500;
-  return `<div class="card list">
-   <div class="it col"><div class="seg"><button data-metric="latency" aria-pressed="${!q}">Задержка</button><button data-metric="quality" aria-pressed="${q}">Качество</button></div>
-    <div class="mt">${q ? 'Оценка 0–100: скорость 50 баллов, пинг 30, стабильность 20. Без замера скорости за сутки оценка неполная («≈», максимум 50). Служба переходит на другой сервер, если он лучше на 10 баллов.'
-      : 'Только пинг, без расхода трафика. Тест скорости можно запустить вручную на карточке сервера или подписки в «Источниках».'}</div></div>
-  ${q ? `<div class="it col"><div class="row"><div class="grow"><div class="n2">Шкала качества</div><div class="mt">С какой скорости и пинга сервер получает полный балл</div></div><button class="lnk" data-act="qReset" ${isDef?'disabled':''}>Сбросить</button></div>
-    ${step('qSpeedMax','Скорость — полный балл от', s.qSpeedMax, 'Мбит/с', 10, 10, 500)}
-    ${step('qPingFull','Пинг — полный балл до', s.qPingFull, 'мс', 10, 10, Math.min(300, s.qPingZero-50))}
-    ${step('qPingZero','Пинг — ноль баллов от', s.qPingZero, 'мс', 50, s.qPingFull+50, 2000)}</div>` : ''}
-  </div>`;
+  const sp = Math.floor(Math.min(1, 25/s.qSpeedMax)*50), pg = Math.floor(Math.max(0, Math.min(1, (s.qPingZero-120)/(s.qPingZero-s.qPingFull)))*30), tot = sp+pg+19;
+  return `<div class="card col">
+   <div><div class="n2 big">Как оценивать серверы</div><div class="mt">Одна метрика для всего приложения: по ней показываются серверы и выбирается лучший</div></div>
+   <div class="mcards">
+    <button class="mcard" data-metric="latency" aria-pressed="${!q}"><b>Задержка</b><span class="smp g">48 мс</span><span class="mt">Только пинг. Без расхода трафика</span></button>
+    <button class="mcard" data-metric="quality" aria-pressed="${q}"><b>Качество</b><span class="smp pill">85</span><span class="mt">Скорость, пинг и стабильность</span></button>
+   </div>
+   <div class="wbox">
+    <div class="mt">Из чего складывается качество</div>
+    ${weight('Скорость', 100, 'g', 50)}${weight('Пинг', 60, 'b', 30)}${weight('Стабильность', 40, 'p', 20)}
+    <div class="mt dim">${s.qSpeedMax} Мбит/с и выше — максимум скорости · пинг ${s.qPingFull} мс и ниже — максимум, ${s.qPingZero} мс и выше — ноль · стабильность — доступность за 24 ч. Без замера скорости за последние сутки оценка неполная (≈, максимум 50). Служба переходит на другой сервер, если он лучше на 10 баллов.</div>
+   </div>
+  </div>
+  ${q ? `<div class="hrow"><h2>Шкалы качества</h2><button class="lnk" data-act="qReset" ${isDef?'disabled':''}>Сбросить</button></div>
+  <div class="card list">
+   ${limit('qSpeedMax','Скорость','полный балл от · 50 баллов','g', s.qSpeedMax, 'Мбит/с', 10, 10, 500)}
+   ${limit('qPingFull','Пинг: максимум','полный балл до · 30 баллов','b', s.qPingFull, 'мс', 10, 10, Math.min(300, s.qPingZero-50))}
+   ${limit('qPingZero','Пинг: ноль','ноль баллов от','b2', s.qPingZero, 'мс', 50, s.qPingFull+50, 3000)}
+   <div class="it lim"><span class="lbar p"></span><div class="grow"><div class="n2">Стабильность</div><div class="mt">доступность за 24 ч · 20 баллов</div></div></div>
+  </div>
+  <div class="wbox row"><span class="mt grow">Пример: 25 Мбит/с · 120 мс · 99% → ${sp} + ${pg} + 19</span><span class="smp pill ${tot>=80?'':tot>=50?'w':'r'}">${tot}</span></div>` : ''}`;
 }
 
 // «Тест и автопроверка скорости»: пакет, автопроверка, плановая проверка

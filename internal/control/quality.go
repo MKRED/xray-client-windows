@@ -584,15 +584,19 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 		title = strings.ToUpper(string(r[0])) + string(r[1:])
 	}
 
+	// switchTo вызывается под selMu: иначе выбор по качеству успеет переключить первым
+	// по только что записанному замеру, и в «Статистике» не будет видно, что ушли из-за медленного.
 	switchTo := func(b best, note string) {
-		if c.autoSwitch(e, cur, b.c.tag, kind, why+" → "+fmtMbps(b.mbps)+note) {
+		if c.autoSwitchSelLocked(e, cur, b.c.tag, kind, why+" → "+fmtMbps(b.mbps)+note) {
 			c.setAuto("ok", "Переключились · "+fmtMbps(b.mbps))
 		}
 	}
 	// 1. Уже знаем быстрый сервер по свежему замеру — переходим без тестов
 	if known != nil && known.mbps >= slow {
 		slog.Info("автопроверка: переход по свежему замеру", "server", curName, "why", why, "to", known.c.name)
+		c.selMu.Lock()
 		switchTo(*known, " (замер за 10 мин)")
+		c.selMu.Unlock()
 		return
 	}
 	// 2. Меряем тех, кого давно не проверяли; первый быстрее порога — наш
@@ -607,6 +611,7 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 			return // сервер сменили или начали тест скорости — поиск больше не нужен
 		}
 		m, _ := e.Download(context.Background(), a.tag, int64(mb)*1_000_000, speedLimit, nil)
+		c.selMu.Lock()
 		c.mu.Lock()
 		c.recordSpeedLocked(a.id, m, mb, time.Now())
 		c.mu.Unlock()
@@ -615,12 +620,16 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 		}
 		if m >= slow {
 			switchTo(best{a, m}, "")
+			c.selMu.Unlock()
 			return
 		}
+		c.selMu.Unlock()
 	}
 	// 3. До порога не дотянул никто — лучший, если он заметно быстрее текущего
 	if top != nil && top.mbps >= curMbps*1.5 && top.mbps >= curMbps+1 {
+		c.selMu.Lock()
 		switchTo(*top, " (лучший из проверенных)")
+		c.selMu.Unlock()
 		return
 	}
 	if len(todo) == 0 {
@@ -635,11 +644,10 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 	c.saveStats()
 }
 
-// autoSwitch переключает новые соединения с cur на tag, если за время поиска ничего не поменялось.
+// autoSwitchSelLocked переключает новые соединения с cur на tag, если за время поиска ничего не поменялось.
 // Как и любое переключение, меняет только цель балансировщика: TUN и открытые соединения живут.
-func (c *Controller) autoSwitch(e *engine.Engine, cur, tag, kind, reason string) bool {
-	c.selMu.Lock() // не одновременно с выбором по режиму
-	defer c.selMu.Unlock()
+// Вызывается под selMu, чтобы не столкнуться с выбором по режиму.
+func (c *Controller) autoSwitchSelLocked(e *engine.Engine, cur, tag, kind, reason string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.e != e || e.Current() != cur || c.s.Mode == api.ModeManual {

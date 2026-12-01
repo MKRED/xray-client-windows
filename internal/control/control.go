@@ -19,8 +19,8 @@ import (
 	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/geo"
-	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/lanroute"
+	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/logx"
 	"github.com/mkred/xray-client-windows/internal/update"
 	"github.com/mkred/xray-client-windows/internal/xconf"
@@ -61,6 +61,9 @@ type Controller struct {
 	pendingUp    string
 	pendingCount int
 	stats        map[string][]pingBucket // проверки по часам, по id сервера
+	hist         history                 // остальная статистика (stats.go)
+	smp          *sampler                // скорость и трафик текущего подключения
+	statsDirty   bool                    // есть несохранённая статистика
 
 	// Обновление программы
 	InstallDir string       // папка с exe; пусто — обновление выключено
@@ -139,6 +142,13 @@ func (c *Controller) Run() {
 				update.Cleanup(c.InstallDir)
 			}
 			c.refreshDue()
+			c.mu.Lock()
+			c.trimStatsLocked(time.Now())
+			dirty := c.statsDirty
+			c.mu.Unlock()
+			if dirty {
+				c.saveStats()
+			}
 			if c.geoDue() {
 				go c.UpdateGeo(context.Background())
 			}
@@ -216,6 +226,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "bypassRu", o.BypassRu,
 		"took", logx.Since(start))
 	slog.Info("текущий сервер", "server", c.nameLocked(e.Current()))
+	c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), To: c.nameLocked(e.Current()), Kind: api.SwitchConnect, Reason: "подключение"})
 	if s.BypassRu && !o.BypassRu {
 		// Баз нет (первый запуск или удалены): качаем и включаем обход на ходу
 		go func() {
@@ -254,9 +265,13 @@ func (c *Controller) failLocked(err error) error {
 // Disconnect останавливает ядро.
 func (c *Controller) Disconnect() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	was := c.e != nil
 	c.stopLocked()
 	c.state, c.err = "off", ""
+	c.mu.Unlock()
+	if was {
+		c.saveStats()
+	}
 }
 
 func (c *Controller) stopLocked() {
@@ -331,6 +346,9 @@ func (c *Controller) Use(id string) error {
 	}
 	slog.Info("переключение: новые соединения идут через другой сервер, открытые и TUN не тронуты",
 		"from", c.nameLocked(from), "to", p.Name)
+	if from != tag {
+		c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: c.nameLocked(from), To: p.Name, Kind: api.SwitchManual, Reason: "выбран вручную"})
+	}
 	c.s.Selected = p.ID()
 	c.sw = nil
 	return c.saveLocked()
@@ -497,6 +515,11 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 	switch method {
 	case "status":
 		return c.Status(), nil
+	case "stats":
+		return c.Stats(), nil
+	case "clearStats":
+		c.ClearStats()
+		return nil, nil
 	case "connect":
 		return nil, c.Connect(ctx)
 	case "disconnect":

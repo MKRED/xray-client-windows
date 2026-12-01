@@ -24,6 +24,49 @@ function reselect(m){
   const cur = m.servers.find(x=>x.id===m.current), best = m.servers.find(x=>x.id===b.working[0]);
   m.switch = {at:new Date().toISOString(), from:cur?.name, to:best.name, reason:'изменены блоки'}; m.current = best.id;
 }
+// Статистика для превью: скорость «живёт» по секундам, остальное — правдоподобная история
+const p2 = n => String(n).padStart(2,'0');
+const dk = d => `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
+function mockStats(m){
+  const on = m.state==='on', now = Date.now(), sec = Math.floor(now/1000);
+  const h = m.hist ||= {};
+  if (!h.made && !h.cleared){
+    h.made = true;
+    h.daily = {}; [3.1, 1.4, 5.8, 2.2, 0.6, 4.3, 1.2].forEach((g, i) => { const d = new Date(now - (6-i)*86400000); h.daily[dk(d)] = [Math.round(g*0.93*2**30), Math.round(g*0.07*2**30)]; });
+    for (let i = 7; i < 30; i++){ const d = new Date(now - i*86400000); h.daily[dk(d)] = [Math.round((1+Math.sin(i))*2**30), Math.round(0.1*2**30)]; }
+    h.switches = [
+      {at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇫🇮 Финляндия', kind:'faster', reason:'быстрее на 87 мс'},
+      {at:new Date(now-3900000).toISOString(), from:'🇳🇱 Нидерланды', to:'🇩🇪 Германия', kind:'fail', reason:'не отвечал'},
+      {at:new Date(now-7300000).toISOString(), from:'🇺🇸 США, Нью-Йорк', to:'🇳🇱 Нидерланды', kind:'priority', reason:'Все подписки · Нидерланды, Финляндия выше по приоритету'},
+      {at:new Date(now-7400000).toISOString(), to:'🇺🇸 США, Нью-Йорк', kind:'connect', reason:'подключение'},
+      {at:new Date(now-86400000*1.3).toISOString(), from:'🇫🇮 Финляндия', to:'Мой VPS', kind:'manual', reason:'выбран вручную'},
+      {at:new Date(now-86400000*1.4).toISOString(), from:'🇳🇱 Нидерланды', to:'🇫🇮 Финляндия', kind:'settings', reason:'режим «Быстрый» · самый быстрый'},
+      {at:new Date(now-86400000*2.1).toISOString(), to:'🇳🇱 Нидерланды', kind:'connect', reason:'подключение'},
+    ];
+    h.pings = [...Array(60)].map((_, i) => i===17 || i===41 ? -1 : Math.round(39 + 9*Math.sin(i/4) + (i*7919%11)));
+    h.session = [0, 0];
+  }
+  if (h.cleared && !h.daily){ h.daily = {}; h.switches = []; h.pings = []; h.session = [0,0]; }
+  // скорость: волна загрузки и редкие всплески, по одной точке на секунду
+  h.speed ||= []; h.sec ||= sec - 60;
+  for (let t = Math.max(h.sec + 1, sec - 59); t <= sec; t++){
+    const down = on ? Math.round(180000 + 140000*Math.sin(t/7) + (t%23===0 ? 2.4e6 : 0) + (t*2654435761%97)*1500) : 0;
+    const up = on ? Math.round(down*0.06 + (t%13)*900) : 0;
+    h.speed.push([down, up]); h.session[0] += down; h.session[1] += up;
+    const k = dk(new Date(t*1000)), dd = h.daily[k] || [0,0]; h.daily[k] = [dd[0]+down, dd[1]+up];
+  }
+  h.sec = sec; h.speed = h.speed.slice(-60);
+  if (on && !h.cleared && sec - (h.pingAt||0) >= 30){ h.pingAt = sec; h.pings = [...h.pings, Math.round(38 + Math.random()*14)].slice(-60); }
+  const cur = m.servers.find(x=>x.id===m.current);
+  const empty = !!h.cleared;
+  const top = k => empty ? [] : [['s2', 0.58], ['s1', 0.23], ['s6', 0.11], ['s10', 0.08]].map(([id, f]) => { const s = m.servers.find(x=>x.id===id), secs = Math.round(f * (k==='24' ? 19.5 : 71) * 3600);
+    return {id, name:s?.name || 'Удалённый сервер', seconds:secs, down:Math.round(secs*41000), up:Math.round(secs*2600)}; });
+  const ups = [[100, 39], [99, 48], [97, 61], [91, 88], [72, 172], [0, -1]];
+  const servers = k => empty ? [] : ['s2','s1','s3','s7','s6','s10'].map((id, i) => ({id, name:m.servers.find(x=>x.id===id).name, uptime:Math.max(0, ups[i][0] - (k==='168' && i ? 1 : 0)), avgMs:ups[i][1], checks:k==='24' ? 480 : 3100}));
+  const per = k => ({top:top(k), totalSec:top(k).reduce((a, x)=>a+x.seconds, 0), servers:servers(k)});
+  return {on, speed:h.speed, session:h.session, daily:h.daily, periods:{'24':per('24'), '168':per('168')}, checkSec:m.settings.checkSec,
+    ping:cur ? {id:cur.id, name:cur.name, points:h.pings} : null, switches:h.switches};
+}
 export function makeMock(){
   let n = 0;
   const mk = (source, name, protocol, security, network, ping, off) => ({id:'s'+(++n), source, off, name, protocol, security, network, address:'nl-'+n+'.example.net', port:443,
@@ -98,6 +141,8 @@ export function makeMock(){
           logs.push((m.logN = (m.logN||0)+1) % 5 ? `${ts} INFO  svc  проверка сервера server=🇳🇱 Нидерланды ping=${40+Math.floor(Math.random()*30)}ms` : `${ts} WARN  core [Warning] transport/internet/tcp: connection reset by peer`); }
         return logs.slice(-800);
       }
+      case 'stats': return mockStats(m);
+      case 'clearStats': m.hist = {cleared:true}; return null;
       case 'checkUpdate': await wait(700); m.update = {...m.update, checkedAt:new Date().toISOString()}; return m.update;
       case 'dismissUpdate': m.update = {...m.update, dismissed:true}; return null;
       case 'applyUpdate': {

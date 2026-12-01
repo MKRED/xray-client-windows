@@ -4,10 +4,11 @@ import {fillLog, logs, logsHead} from './screens/logs.js';
 import {servers} from './screens/servers.js';
 import {settings} from './screens/settings.js';
 import {sources} from './screens/sources.js';
+import {fillStats, stats} from './screens/stats.js';
 import {S} from './state.js';
 import {$, ic, tabs} from './ui.js';
 
-export const screens = {home, servers, sources, logs, settings};
+export const screens = {home, servers, sources, stats, logs, settings};
 export function render(force){
   $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}</i>${t}</button>`).join('');
   // не перерисовывать экран, пока человек печатает (force — перерисовка по его же действию)
@@ -15,11 +16,14 @@ export function render(force){
   if (!force && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;
   // Логи: экран уже на месте — меняем только кнопки и дописываем строки
   if (S.tab==='logs' && $('main').className==='tab-logs' && $('log')){ $('loghd').innerHTML = logsHead(); fillLog($('log')); return; }
+  // Статистика: тоже на месте — меняются только карточки с новыми цифрами
+  if (S.tab==='stats' && $('main').className==='tab-stats' && $('stats')){ fillStats($('stats')); return; }
   $('main').className = 'tab-' + S.tab;  // корень для @scope в стилях экрана
   const before = flipRects();
   $('main').innerHTML = screens[S.tab]();
   flipPlay(before);
   if ($('log')) fillLog($('log'));
+  if ($('stats')) fillStats($('stats'));
 }
 
 // Плавный сдвиг элементов с data-flip, которые после перерисовки оказались на новом месте (порядок блоков).

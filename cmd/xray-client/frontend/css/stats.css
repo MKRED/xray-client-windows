@@ -1,0 +1,70 @@
+/* Статистика: карточки как на телефоне */
+@layer screens {
+  @scope (.tab-stats) {
+    .scr{gap:12px}
+    .hd .per{flex:none;width:170px}
+    .card.col{gap:12px}
+    .ch{display:flex;align-items:baseline;gap:12px}
+    .ch b{flex:1;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ch span{font-size:12px;color:var(--m);white-space:nowrap}
+
+    /* Цифры: значение сверху, подпись снизу; у скорости — наоборот, крупно */
+    .vals{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+    .v{display:flex;flex-direction:column;min-width:0}
+    .v b{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .v span{font-size:11.5px;color:var(--m)}
+    .vals.big .v{flex-direction:column-reverse}
+    .vals.big .v b{font-size:22px;color:var(--t)}
+    .vals.big .v span{font-size:12px}
+    .vals.big .v:has(.dn) span{color:var(--at)}
+    .vals.big .v:has(.upc) span{color:var(--bl)}
+    .v b.dn{color:var(--at)}
+    .vals.big .v b.dn{color:var(--t)}
+    .v b.y{color:var(--w)}
+
+    /* Графики */
+    .chart{position:relative;margin-top:6px}
+    .chart svg{display:block;width:100%;height:100%;overflow:visible}
+    .chart .ax{position:absolute;right:0;top:-18px;font-size:11px;color:#6B7280;font-variant-numeric:tabular-nums;pointer-events:none}
+    .chart .fail{position:absolute;bottom:1px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--e)}
+
+    /* Трафик по дням */
+    .bars{display:flex;align-items:flex-end;gap:8px;height:96px}
+    .bc{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;cursor:default}
+    .bc i{display:block;width:100%;border-radius:6px 6px 2px 2px;background:#2F6B47;transition:height .3s}
+    .bc span{font-size:11px;color:var(--m)}
+    .bc.now i{background:var(--a)}
+    .bc.now span{color:var(--t)}
+    .bc:hover i{filter:brightness(1.2)}
+
+    /* Топ серверов */
+    .tp{display:flex;align-items:center;gap:12px}
+    .rk{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--chip);flex:none}
+    .tp.first .rk{background:var(--a);color:var(--bg)}
+    .tp:not(.first) .bar i{background:#2F6B47}
+    .col2{display:flex;flex-direction:column;gap:4px;min-width:0}
+    .r1{display:flex;gap:12px;font-size:13px}
+    .r1 .ell{flex:1}
+    .r1 .mt{font-size:12px;white-space:nowrap}
+    .tp .mt{font-size:12px}
+    .bar.sm{height:6px;background:var(--b)}
+
+    /* Доступность */
+    .up{display:flex;flex-direction:column;gap:4px}
+    .up .r1 span:last-child{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .up.mid .bar i{background:var(--w)}
+    .up.low .bar i{background:var(--e)}
+    .more{align-self:flex-start;margin:-4px 0 -6px -10px;font-size:13px}
+
+    /* Переключения */
+    .sw-it{display:flex;gap:12px;font-size:13px}
+    .sw-it .tm{width:44px;flex:none;font-size:12px;color:var(--m);padding-top:1px;font-variant-numeric:tabular-nums}
+    .why{align-self:flex-start;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--chip);color:#B9C3D4}
+    .why.r{background:#3A2020;color:var(--e)}
+    .why.g{background:var(--abg);color:var(--at)}
+
+    .clr{align-self:flex-start;color:var(--m);font-weight:400;margin-bottom:8px}
+    .clr:hover{color:var(--t)}
+    @media (max-width:600px){ .hd .per{width:150px} .vals.big .v b{font-size:19px} }
+  }
+}

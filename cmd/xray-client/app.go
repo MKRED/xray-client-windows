@@ -36,7 +36,7 @@ func (a *App) Call(method, params string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cl := a.client
-	if method == "status" || method == "logs" {
+	if method == "status" || method == "logs" || method == "stats" {
 		cl = a.fast
 	}
 	var out json.RawMessage

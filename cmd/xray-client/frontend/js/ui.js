@@ -17,12 +17,13 @@ export const P = {
   up:['M6 15l6 -6l6 6'],
   down:['M6 9l6 6l6 -6'],
   check:['M5 12l5 5l9 -10'],
+  chart:['M4 20v-8','M10 20v-14','M16 20v-5','M22 20v-11','M2 20h20'],
   alert:['M12 9v4','M12 17h.01','M10.3 3.9l-8.1 14a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7 -3l-8.1 -14a2 2 0 0 0 -3.4 0z'],
 };
 export const ic = n => `<svg class="ic" viewBox="0 0 24 24">${P[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const $ = id => document.getElementById(id);
-export const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['sources','Источники','link'],['logs','Логи','lines'],['settings','Настройки','settings']];
+export const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['sources','Источники','link'],['stats','Статистика','chart'],['logs','Логи','lines'],['settings','Настройки','settings']];
 export const splitNames = {all:'Все приложения', only:'Только выбранные', except:'Кроме выбранных'};
 let toastT;
 export function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }

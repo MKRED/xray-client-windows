@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -103,6 +105,19 @@ func TestPriorityBlocks(t *testing.T) {
 	}
 	echoLine(t, putty, rd, "end")
 
+	// Статистика: трафик PuTTY посчитан, переключения записаны с видом
+	waitFor(t, "трафик не попал в статистику", func() bool {
+		st := c.Stats()
+		return st.On && st.Session[0] > 0 && st.Session[1] > 0 && len(st.Periods["24"].Top) > 0 && len(st.Speed) > 0
+	})
+	ss := c.Stats()
+	if n := len(ss.Switch); n < 2 || ss.Switch[n-1].Kind != api.SwitchConnect || ss.Switch[0].Kind != api.SwitchSettings {
+		t.Fatalf("%+v", ss.Switch)
+	}
+	if ss.Ping == nil || ss.Ping.ID != c.Status().Current || len(ss.Ping.Points) == 0 || len(ss.Periods["168"].Servers) == 0 {
+		t.Fatalf("%+v", ss)
+	}
+
 	// Блоки переживают перезапуск, перемещение и удаление
 	b2, _ := c.SaveBlock(api.Block{Type: api.BlockManual})
 	if err := c.MoveBlock(b2, -1); err != nil || c.Status().Settings.Blocks[0].ID != b2 {
@@ -124,5 +139,33 @@ func TestPriorityBlocks(t *testing.T) {
 	}
 	if len(c2.stats[ids["A-nl"]]) == 0 {
 		t.Fatal("статистика проверок не сохранилась")
+	}
+	if st := c2.Stats(); len(st.Switch) == 0 || len(st.Periods["24"].Top) == 0 || len(st.Daily) == 0 {
+		t.Fatalf("статистика не сохранилась: %+v", st)
+	}
+	c2.ClearStats()
+	if st := New(dir, "test", false).Stats(); len(st.Switch) != 0 || len(st.Daily) != 0 || len(st.Periods["24"].Top) != 0 {
+		t.Fatalf("статистика не очищена: %+v", st)
+	}
+}
+
+// stats.json до 0.4.6 — просто проверки по часам; они не теряются.
+func TestStatsOldFormat(t *testing.T) {
+	dir := t.TempDir()
+	h := time.Now().Truncate(time.Hour).Unix()
+	os.WriteFile(filepath.Join(dir, "stats.json"), []byte(fmt.Sprintf(`{"x":[{"hour":%d,"ok":3,"fail":1,"sumDelay":120}]}`, h)), 0o600)
+	c := New(dir, "test", false)
+	if b := c.stats["x"]; len(b) != 1 || b[0].OK != 3 {
+		t.Fatalf("%+v", c.stats)
+	}
+	c.saveStats()
+	if b := New(dir, "test", false).stats["x"]; len(b) != 1 || b[0].SumDelay != 120 {
+		t.Fatal("после пересохранения потерялись проверки")
+	}
+	for reason, kind := range map[string]string{"не отвечал": api.SwitchFail, "быстрее на 80 мс": api.SwitchFaster,
+		"самый быстрый": api.SwitchFaster, "Нидерланды выше по приоритету": api.SwitchPriority} {
+		if k := switchKind(reason, ""); k != kind {
+			t.Fatal(reason, k)
+		}
 	}
 }

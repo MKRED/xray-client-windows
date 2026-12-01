@@ -65,6 +65,12 @@ type Controller struct {
 	smp          *sampler                // скорость и трафик текущего подключения
 	statsDirty   bool                    // есть несохранённая статистика
 
+	// «Качество» (quality.go)
+	run   *speedRun       // идущий тест скорости
+	auto  *api.AutoStatus // что сейчас говорит автопроверка
+	acWin [][2]int64      // трафик текущего сервера по секундам: [загрузка, отдача]
+	acTag string          // чей это трафик
+
 	// Обновление программы
 	InstallDir string       // папка с exe; пусто — обновление выключено
 	UpdateAPI  string       // список релизов (для тестов)
@@ -279,7 +285,11 @@ func (c *Controller) stopLocked() {
 		return
 	}
 	close(c.mon)
-	c.sw = nil
+	c.sw, c.auto = nil, nil
+	if c.run != nil {
+		c.run.cancel()
+		c.run = nil
+	}
 	c.e.Close()
 	c.e = nil
 	slog.Info("ядро остановлено")
@@ -402,7 +412,12 @@ func (c *Controller) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := Status{Version: c.Version, State: c.state, Error: c.err, Settings: c.s, Elevated: c.Elevated, Update: c.upd,
-		Servers: []Server{}, Checking: c.checking > 0, Switch: c.sw, Geo: c.geo}
+		Servers: []Server{}, Checking: c.checking > 0, Switch: c.sw, Geo: c.geo, Auto: c.auto}
+	if r := c.run; r != nil {
+		sr := r.SpeedRun
+		st.Speed = &sr
+	}
+	now := time.Now()
 	traffic := map[string][2]int64{} // по id
 	if c.e != nil {
 		st.UptimeSec = int64(c.e.Uptime().Seconds())
@@ -419,8 +434,11 @@ func (c *Controller) Status() Status {
 	}
 	firstOn := ""
 	for _, e := range c.entriesLocked() {
-		srv := server(e, c.pings[e.p.Key()])
+		ping := c.pings[e.p.Key()]
+		srv := server(e, ping)
 		srv.Up, srv.Down = traffic[srv.ID][0], traffic[srv.ID][1]
+		srv.Q = c.qualityLocked(srv.ID, ping, now)
+		srv.NoSpeed = !c.speedAllowedLocked(e.source)
 		st.Servers = append(st.Servers, srv)
 		if e.off == "" && firstOn == "" {
 			firstOn = srv.ID
@@ -464,6 +482,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	// источники и выбор меняются своими методами
 	n.Selected, n.Subscriptions, n.Manual, n.Excluded = old.Selected, old.Subscriptions, old.Manual, old.Excluded
 	n.Mode, n.CheckSec, n.BypassRu, n.GeoUpdatedAt, n.Blocks = old.Mode, old.CheckSec, old.BypassRu, old.GeoUpdatedAt, old.Blocks
+	n.SweepLastAt = old.SweepLastAt
 	c.s = n
 	if err := saveSettings(c.settingsPath(), n); err != nil {
 		c.mu.Unlock()
@@ -481,6 +500,14 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	}
 	if on && n.Tun && old.LanDirect != n.LanDirect {
 		c.setLanLocked(n.LanDirect)
+	}
+	if old.Metric != n.Metric {
+		slog.Info("оценка серверов", "metric", n.Metric)
+	}
+	// Сменилась оценка или её шкала — сразу выбор заново (только новые соединения)
+	if on && n.Mode != api.ModeManual && (old.Metric != n.Metric ||
+		n.Metric == api.MetricQuality && (old.QSpeedMax != n.QSpeedMax || old.QPingFull != n.QPingFull || old.QPingZero != n.QPingZero)) {
+		go c.reselect(c.e, "изменены настройки", false)
 	}
 	c.mu.Unlock()
 	if old.Split != n.Split || !slices.Equal(old.Apps, n.Apps) {
@@ -517,6 +544,21 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return c.Status(), nil
 	case "stats":
 		return c.Stats(), nil
+	case "qualityHist":
+		return c.QualityHist(), nil
+	case "speedTest":
+		var p struct {
+			IDs   []string
+			Title string
+			All   bool
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.SpeedTest(p.IDs, p.Title, p.All)
+	case "stopSpeed":
+		c.StopSpeed()
+		return nil, nil
 	case "clearStats":
 		c.ClearStats()
 		return nil, nil

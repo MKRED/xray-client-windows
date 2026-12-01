@@ -1,7 +1,7 @@
 // Источники: подписки, свои серверы, карточки подписки и сервера
 import {serviceCard} from '../cards.js';
 import {S} from '../state.js';
-import {back, badge, daysLeft, esc, hm, ic, loaded, maskUrl, mono, offText, pc, plural, proto, pt, size, tile, updated} from '../ui.js';
+import {agoMs, back, badge, daysLeft, esc, hm, ic, isQ, loaded, maskUrl, mbps, metric, mono, offText, pc, plural, proto, pt, qSub, size, tile, updated} from '../ui.js';
 
 export function sources(){
   const st = S.st, s = st?.settings;
@@ -48,10 +48,12 @@ export function subView(st, id){
   <div class="acts"><button class="act" data-act="refreshOne" ${S.busy?'disabled':''}>${S.busy==='refreshOne'?'<span class="spin"></span>':ic('refresh')}Обновить</button>
     <button class="act" data-act="renameSub">${ic('pencil')}Переименовать</button>
     <button class="act" data-act="copySub">${ic('copy')}Копировать ссылку</button></div>
+  <div class="card row"><div class="grow"><div class="n2">Тест скорости</div><div class="mt">${b.noSpeedTest ? 'Запрещён: серверы этой подписки не качают тест ни вручную, ни автоматически. Для тарифов с лимитом трафика' : 'Разрешён: скорость серверов меряется вручную и автоматически (≈ '+st.settings.speedTestMb+' МБ за замер)'}</div></div>
+    <button class="sw" role="switch" data-nospeed="${esc(id)}" aria-checked="${!b.noSpeedTest}" aria-label="Тест скорости разрешён"></button></div>
   <h2>ИСКЛЮЧАТЬ ПО СЛОВАМ</h2>
   <div class="wchips">${b.exclude.map(w=>`<button class="wchip" data-rmword="${esc(w)}" title="Убрать">${esc(w)} ×</button>`).join('')}<button class="wchip add" data-act="addWord">+ слово</button></div>
   <div class="row"><h2 class="grow" style="margin:6px 0 -4px">СЕРВЕРЫ · ${mine.length}</h2><button class="btn o s" data-act="ping" ${!on||S.busy?'disabled':''} title="${on?'':'Сначала подключитесь'}">${S.busy==='ping'?'Проверяю…':'Пинг'}</button></div>
-  ${mine.length?`<div class="card list">${mine.map(p=>`<div class="it pick" data-opensrv="${esc(p.id)}"><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}" style="font-size:14px;font-weight:500">${esc(p.name)}</div><div class="mt">${p.off?offText(p):esc(proto(p))}</div></div>${p.off?'':`<span class="ping ${pc(p.pingMs)}">${pt(p.pingMs)}</span>`}${ic('chevron')}</div>`).join('')}</div>`
+  ${mine.length?`<div class="card list">${mine.map(p=>`<div class="it pick" data-opensrv="${esc(p.id)}"><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}" style="font-size:14px;font-weight:500">${esc(p.name)}</div><div class="mt">${p.off?offText(p):isQ(st)?qSub(p):esc(proto(p))}</div></div>${p.off?'':metric(st, p)}${ic('chevron')}</div>`).join('')}</div>`
     : `<div class="mt">Серверов нет. Обновите подписку.</div>`}
   <button class="btn d" data-act="delSub" style="align-self:flex-start">Удалить подписку</button>
   </div>`;
@@ -75,9 +77,10 @@ export function srvView(st, id){
     <button class="sw" role="switch" data-srvon="${esc(id)}" aria-checked="${p.off!=='manual'}" aria-label="Сервер включён"></button></div>
   ${p.off && p.off!=='manual' ? `<div class="mt y">${p.off==='sub'?'Подписка выключена — сервер сейчас не используется.':'Скрыт словом «'+esc(p.off.slice(5))+'» в настройках подписки.'}</div>`:''}
   ${cur && on ? `<div class="card row" style="background:var(--abg);border-color:#2b4a36"><span class="dot g"></span><div class="n2 g grow">Сейчас подключено через этот сервер</div></div>`:''}
-  <div class="tiles">${tile(p.pingMs<0?'нет':p.pingMs||'—','пинг сейчас',pc(p.pingMs),p.pingMs>0?' мс':'')}${tile(size(p.up||0),'отправлено')}${tile(size(p.down||0),'получено')}</div>
+  <div class="tiles">${tile(p.pingMs<0?'нет':p.pingMs||'—','пинг сейчас',pc(p.pingMs),p.pingMs>0?' мс':'')}${isQ(st)?tile(p.pingMs<0?'0':(p.q.complete?'':'≈')+p.q.score,'качество','','/100'):tile(size(p.up||0),'отправлено')}${tile(p.q.mbps?mbps(p.q.mbps).replace(' Мбит/с',''):'—', p.q.at?'Мбит/с · '+agoMs(p.q.at):'скорость','',p.q.mbps?'':'')}</div>
   <div class="row"><button class="btn grow" data-act="useSrv" ${cur||p.off?'disabled':''}>${cur?(on?'Подключено':'Выбран'):'Подключиться через него'}</button>
-    <button class="btn o grow" data-act="ping" ${!on||S.busy?'disabled':''} title="${on?'':'Сначала подключитесь'}">${S.busy==='ping'?'Проверяю…':'Проверить пинг'}</button></div>
+    <button class="btn o grow" data-act="ping" ${!on||S.busy?'disabled':''} title="${on?'':'Сначала подключитесь'}">${S.busy==='ping'?'Проверяю…':'Проверить пинг'}</button>
+    <button class="btn o grow" data-speed="${esc(id)}" ${!on||st.speed||p.off||p.noSpeed?'disabled':''} title="${p.noSpeed?'Тест скорости запрещён в настройках подписки':on?'≈ '+st.settings.speedTestMb+' МБ трафика':'Сначала подключитесь'}">${st.speed?.current===id?'Качаю… '+(st.speed.live>0?mbps(st.speed.live):''):'Проверить скорость'}</button></div>
   <h2>ПАРАМЕТРЫ</h2>
   <div class="card list">${kv.map(([k,v])=>`<div class="it"><span class="mt grow">${k}</span><span class="kvv">${esc(v)}</span></div>`).join('')}</div>
   <div class="acts">${own?`<button class="act" data-act="renameSrv">${ic('pencil')}Переименовать</button>`:''}<button class="act" data-act="copySrv">${ic('copy')}Копировать ссылку</button></div>

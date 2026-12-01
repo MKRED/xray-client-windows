@@ -18,6 +18,8 @@ const (
 	// Переключаться на «более быстрый», только если он заметно быстрее — без дёрганья.
 	minGainMs    = 50
 	minGainRatio = 0.7
+	// В режиме «Качество» — выигрыш хотя бы в 10 баллов.
+	minGainQuality = 10
 	// Сколько серверов проверять одновременно.
 	pingParallel = 6
 )
@@ -40,6 +42,7 @@ func (c *Controller) startMonitorLocked(e *engine.Engine) {
 	c.mon = make(chan struct{})
 	go c.monitor(e, c.mon)
 	c.startSamplerLocked(e, c.mon)
+	go c.autoLoop(e, c.mon)
 	if c.s.Mode != api.ModeManual {
 		// Как pick(current = null) в Android-версии: при подключении сразу лучший по режиму.
 		// Ядро уже работает на прошлом сервере, так что интернет есть всё время проверки.
@@ -150,11 +153,23 @@ func (c *Controller) measureAll(e *engine.Engine, tags []string) map[string]int 
 	return res
 }
 
-// fastest — выбор режима «Быстрый». first — подключение: берём лучший без порогов.
-func fastest(cur string, tags []string, delays map[string]int, first bool) *choice {
+// scorer — качество сервера tag при пинге ms (режим «Качество»); nil — оценка по пингу.
+type scorer func(tag string, ms int) int
+
+// better — a лучше b по метрике (оба отвечают).
+func better(a, b string, delays map[string]int, sc scorer) bool {
+	if sc != nil {
+		return sc(a, delays[a]) > sc(b, delays[b])
+	}
+	return delays[a] < delays[b]
+}
+
+// fastest — выбор режима «Быстрый» («Лучший» в режиме «Качество»).
+// first — подключение: берём лучший без порогов.
+func fastest(cur string, tags []string, delays map[string]int, first bool, sc scorer) *choice {
 	best := ""
 	for _, t := range tags {
-		if d := delays[t]; d > 0 && (best == "" || d < delays[best]) {
+		if d := delays[t]; d > 0 && (best == "" || better(t, best, delays, sc)) {
 			best = t
 		}
 	}
@@ -162,13 +177,16 @@ func fastest(cur string, tags []string, delays map[string]int, first bool) *choi
 		if best == "" {
 			return nil
 		}
+		if sc != nil {
+			return &choice{best, "лучшее качество"}
+		}
 		return &choice{best, "самый быстрый"}
 	}
-	return betterInGroup(cur, best, delays)
+	return betterInGroup(cur, best, delays, sc)
 }
 
-// betterInGroup — правило «заметно быстрее» или «текущий не отвечает».
-func betterInGroup(cur, best string, delays map[string]int) *choice {
+// betterInGroup — правило «заметно быстрее» (или «качество выше на 10») либо «текущий не отвечает».
+func betterInGroup(cur, best string, delays map[string]int, sc scorer) *choice {
 	if best == "" || best == cur {
 		return nil
 	}
@@ -179,6 +197,13 @@ func betterInGroup(cur, best string, delays map[string]int) *choice {
 	b := delays[best]
 	if c <= 0 {
 		return &choice{best, "не отвечал"}
+	}
+	if sc != nil {
+		qc, qb := sc(cur, c), sc(best, b)
+		if qb >= qc+minGainQuality {
+			return &choice{best, fmt.Sprintf("качество %d против %d", qb, qc)}
+		}
+		return nil
 	}
 	if float64(b) < float64(c)*minGainRatio && c-b > minGainMs {
 		return &choice{best, fmt.Sprintf("быстрее на %d мс", c-b)}
@@ -222,10 +247,10 @@ func (c *Controller) reselect(e *engine.Engine, cause string, first bool) {
 			ch = &choice{tag, "ручной выбор"}
 		}
 	case api.ModePriority:
-		ch = c.priority(e, cur, first, cause != "")
+		ch = c.priority(e, cur, first, cause != "", c.scorer(e))
 	default:
 		tags := e.Tags()
-		ch = fastest(cur, tags, c.measureAll(e, tags), first)
+		ch = fastest(cur, tags, c.measureAll(e, tags), first, c.scorer(e))
 	}
 	defer c.saveStats()
 	if ch == nil || ch.tag == cur {

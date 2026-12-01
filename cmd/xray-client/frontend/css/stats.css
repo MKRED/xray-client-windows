@@ -22,11 +22,6 @@
     .vals.big .v b.dn{color:var(--t)}
     .v b.y{color:var(--w)}
 
-    /* Графики */
-    .chart{position:relative;margin-top:6px}
-    .chart svg{display:block;width:100%;height:100%;overflow:visible}
-    .chart .ax{position:absolute;right:0;top:-18px;font-size:11px;color:#6B7280;font-variant-numeric:tabular-nums;pointer-events:none}
-    .chart .fail{position:absolute;bottom:1px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--e)}
 
     /* Трафик по дням */
     .bars{display:flex;align-items:flex-end;gap:8px;height:96px}
@@ -62,6 +57,7 @@
     .why{align-self:flex-start;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--chip);color:#B9C3D4}
     .why.r{background:#3A2020;color:var(--e)}
     .why.g{background:var(--abg);color:var(--at)}
+    .why.y{background:#2A2418;color:var(--w)}
 
     .clr{align-self:flex-start;color:var(--m);font-weight:400;margin-bottom:8px}
     .clr:hover{color:var(--t)}

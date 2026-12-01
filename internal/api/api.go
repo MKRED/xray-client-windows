@@ -278,3 +278,64 @@ type Update struct {
 	// Эту версию служба больше не предлагает, ждёт следующую.
 	Failed string `json:"failed,omitempty"`
 }
+
+// Виды переключений для экрана «Статистика», как SwitchKind в Android-версии.
+const (
+	SwitchConnect  = "connect"  // подключение
+	SwitchFail     = "fail"     // текущий не отвечал
+	SwitchFaster   = "faster"   // нашёлся заметно быстрее
+	SwitchPriority = "priority" // правило блоков «Приоритета»
+	SwitchSettings = "settings" // сменили режим или блоки
+	SwitchManual   = "manual"   // выбрали сервер сами
+)
+
+// SwitchEvent — запись в истории переключений.
+type SwitchEvent struct {
+	At     time.Time `json:"at"`
+	From   string    `json:"from,omitempty"` // названия серверов
+	To     string    `json:"to"`
+	Kind   string    `json:"kind"`
+	Reason string    `json:"reason"`
+}
+
+// Stats — всё для экрана «Статистика». Окно спрашивает раз в секунду, пока экран открыт.
+type Stats struct {
+	On      bool                  `json:"on"`
+	Speed   [][2]int64            `json:"speed"`   // байт/с за последние 60 с: [загрузка, отдача]
+	Session [2]int64              `json:"session"` // за это подключение: [загрузка, отдача]
+	Daily   map[string][2]int64   `json:"daily"`   // день 2006-01-02 → [загрузка, отдача]
+	Periods map[string]StatPeriod `json:"periods"` // "24" и "168" часов: переключатель периода без запроса
+	Ping    *StatPing             `json:"ping,omitempty"`
+	Checks  int                   `json:"checkSec"`
+	Switch  []SwitchEvent         `json:"switches"` // новые сверху
+}
+
+// StatPeriod — топ серверов по времени и доступность серверов за период.
+type StatPeriod struct {
+	Top      []StatUsage  `json:"top"`
+	TotalSec int64        `json:"totalSec"`
+	Servers  []StatUptime `json:"servers"`
+}
+
+type StatUsage struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Seconds int64  `json:"seconds"`
+	Down    int64  `json:"down"`
+	Up      int64  `json:"up"`
+}
+
+type StatUptime struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Uptime int    `json:"uptime"` // % успешных проверок
+	AvgMs  int64  `json:"avgMs"`  // -1 — ни одной успешной
+	Checks int    `json:"checks"`
+}
+
+// StatPing — последние проверки текущего сервера, мс (-1 — не ответил).
+type StatPing struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Points []int  `json:"points"`
+}

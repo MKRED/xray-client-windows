@@ -54,6 +54,11 @@ export const actions = {
   },
   async openLogs(){ try { await backend.openLogs(); } catch(e){ toast(String(e?.message??e)); } },
   async saveLogs(){ S.busy='saveLogs'; render(); try { const p = await backend.saveLogs(); toast('Сохранено в «Загрузки»: ' + String(p).split(/[\\/]/).pop()); } catch(e){ toast(String(e?.message??e)); } S.busy=''; render(); },
+  clearStats(){ dialog({title:'Очистить статистику?', text:'Сотрутся трафик, время на серверах, история пинга и переключений. Блок «Самые стабильные» начнёт считать заново.', ok:'Очистить', danger:true}, async () => {
+    // сразу пустой экран; ответ опроса, ушедший до очистки, не вернёт старые цифры
+    S.statsGen = (S.statsGen||0) + 1;
+    const d = S.stats; if (d) S.stats = {...d, speed:[], session:[0,0], daily:{}, switches:[], ping:d.ping && {...d.ping, points:[]}, periods:Object.fromEntries(Object.keys(d.periods).map(k=>[k,{top:[], totalSec:0, servers:[]}]))};
+    render(true); await call('clearStats'); toast('Статистика очищена'); }); },
   addBlock(){ S.blk = {pick:true}; render(); $('main').scrollTop = 0; },
   blkBack(){ S.blk = null; render(); },
   async saveBlk(){ const b = S.blk.draft; S.busy='saveBlk'; render();

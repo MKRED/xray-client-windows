@@ -39,6 +39,7 @@ type choice struct {
 func (c *Controller) startMonitorLocked(e *engine.Engine) {
 	c.mon = make(chan struct{})
 	go c.monitor(e, c.mon)
+	c.startSamplerLocked(e, c.mon)
 	if c.s.Mode != api.ModeManual {
 		// Как pick(current = null) в Android-версии: при подключении сразу лучший по режиму.
 		// Ядро уже работает на прошлом сервере, так что интернет есть всё время проверки.
@@ -245,6 +246,7 @@ func (c *Controller) reselect(e *engine.Engine, cause string, first bool) {
 		return
 	}
 	c.sw = &api.Switch{At: time.Now(), From: c.nameLocked(cur), To: c.nameLocked(ch.tag), Reason: reason}
+	c.recordSwitchLocked(api.SwitchEvent{At: c.sw.At, From: c.sw.From, To: c.sw.To, Kind: switchKind(ch.reason, cause), Reason: reason})
 	slog.Info("автовыбор: новые соединения идут через другой сервер, открытые и TUN не тронуты",
 		"mode", mode, "from", c.sw.From, "to", c.sw.To, "reason", reason)
 }

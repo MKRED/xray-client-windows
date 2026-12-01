@@ -25,7 +25,7 @@ export const P = {
 export const ic = n => `<svg class="ic" viewBox="0 0 24 24">${P[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const $ = id => document.getElementById(id);
-export const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['quality','Качество','gauge'],['sources','Источники','link'],['stats','Статистика','chart'],['logs','Логи','lines'],['settings','Настройки','settings']];
+export const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['sources','Источники','link'],['stats','Статистика','chart'],['logs','Логи','lines'],['settings','Настройки','settings']];
 export const splitNames = {all:'Все приложения', only:'Только выбранные', except:'Кроме выбранных'};
 let toastT;
 export function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }

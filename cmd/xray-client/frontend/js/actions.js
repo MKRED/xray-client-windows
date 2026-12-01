@@ -64,6 +64,10 @@ export const actions = {
     return act(()=>{ st.speed = runOf(st, ids, 'Проверка всех серверов'); }, async ()=>{ await call('speedTest', {title:'Проверка всех серверов', all:true}); }); },
   speedOne(id){ const st = S.st, p = st.servers.find(x=>x.id===id); if (!p) return;
     return act(()=>{ st.speed = runOf(st, [id], 'Проверяю скорость'); }, async ()=>{ await call('speedTest', {ids:[id], title:'Проверяю скорость'}); }); },
+  // Скорость серверов подписки, с подтверждением: это трафик (как в Android)
+  speedSub(){ const st = S.st, b = curSub(), ids = st.servers.filter(x=>x.source===b.id && !x.off).map(x=>x.id), mb = st.settings.speedTestMb, n = ids.length;
+    dialog({title:`Проверить скорость: ${plural(n,'сервер','сервера','серверов',1)}?`, text:`≈ ${n*mb} МБ трафика, примерно ${Math.max(1, Math.round(n*12/60))}–${Math.max(2, Math.round(n*20/60))} мин. Серверы проверяются по одному, VPN и открытые соединения не прерываются.`, ok:'Проверить'},
+      () => { st.speed = runOf(st, ids, b.name); render(true); return call('speedTest', {ids, title:b.name}); }); },
   stopSpeed(){ return act(()=>{ S.st.speed = null; }, async ()=>{ await call('stopSpeed'); toast('Проверка остановлена, сделанные замеры сохранены'); }); },
   qReset(){ return saveSettings({qSpeedMax:50, qPingFull:50, qPingZero:500}, 'Шкала качества по умолчанию'); },
   addBlock(){ S.blk = {pick:true}; render(); $('main').scrollTop = 0; },

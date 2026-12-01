@@ -12,5 +12,6 @@ setInterval(()=>{
 setInterval(()=>{ if (!document.hidden && S.tab==='stats') pollStats(); }, 1000);
 // Пока идёт тест скорости — статус чаще, чтобы прогресс и скорость шли плавно
 setInterval(()=>{ if (!document.hidden && S.st?.speed && !S.busy && !S.pending) refresh(); }, 500);
-setInterval(()=>{ if (!document.hidden && S.tab==='quality') loadQh(); }, 5000);
+// Карточка сервера в «Источниках»: история замеров для графиков
+setInterval(()=>{ if (!document.hidden && S.tab==='sources' && S.src?.srv) loadQh(); }, 5000);
 refresh();

@@ -5,11 +5,10 @@ import {servers} from './screens/servers.js';
 import {settings} from './screens/settings.js';
 import {sources} from './screens/sources.js';
 import {fillStats, stats} from './screens/stats.js';
-import {fillQuality, quality} from './screens/quality.js';
 import {S} from './state.js';
 import {$, ic, tabs} from './ui.js';
 
-export const screens = {home, servers, quality, sources, stats, logs, settings};
+export const screens = {home, servers, sources, stats, logs, settings};
 export function render(force){
   $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}</i>${t}</button>`).join('');
   // не перерисовывать экран, пока человек печатает (force — перерисовка по его же действию)
@@ -19,15 +18,12 @@ export function render(force){
   if (S.tab==='logs' && $('main').className==='tab-logs' && $('log')){ $('loghd').innerHTML = logsHead(); fillLog($('log')); return; }
   // Статистика: тоже на месте — меняются только карточки с новыми цифрами
   if (S.tab==='stats' && $('main').className==='tab-stats' && $('stats')){ fillStats($('stats')); return; }
-  // Качество: тоже на месте — части и строки серверов меняются по отдельности
-  if (S.tab==='quality' && $('main').className==='tab-quality' && $('quality')){ fillQuality($('quality')); return; }
   $('main').className = 'tab-' + S.tab;  // корень для @scope в стилях экрана
   const before = flipRects();
   $('main').innerHTML = screens[S.tab]();
   flipPlay(before);
   if ($('log')) fillLog($('log'));
   if ($('stats')) fillStats($('stats'));
-  if ($('quality')) fillQuality($('quality'));
 }
 
 // Плавный сдвиг элементов с data-flip, которые после перерисовки оказались на новом месте (порядок блоков).

@@ -9,7 +9,7 @@ import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-statsall],[data-q],[data-speed],[data-metric],[data-qset],[data-nospeed]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -24,14 +24,13 @@ document.addEventListener('click', async e => {
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
   if (d.tab){ if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
-  if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; return; }
+  if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; loadQh(); return; }
   if (d.subon){ const en = t.getAttribute('aria-checked')!=='true';
     return act(()=>{ const b = S.st.settings.subscriptions.find(x=>x.id===d.subon); if (b) b.enabled = en; markOff(S.st); }, ()=>call('updateSubscription', {id:d.subon, enabled:en})); }
   if (d.srvon){ const en = t.getAttribute('aria-checked')!=='true', ex = S.st.settings.excluded;
     return act(()=>{ S.st.settings.excluded = en ? ex.filter(x=>x!==d.srvon) : [...ex, d.srvon]; markOff(S.st); }, ()=>call('updateServer', {id:d.srvon, enabled:en})); }
   if (d.rmword){ const b = curSub(), ex = b.exclude.filter(w=>w!==d.rmword); return act(()=>{ b.exclude = ex; }, ()=>call('updateSubscription', {id:b.id, exclude:ex})); }
   if (d.act) return actions[d.act]?.();
-  if (d.q){ S.qOpen = S.qOpen===d.q ? null : d.q; render(true); return; }
   if (d.speed) return actions.speedOne(d.speed);
   if (d.metric){ if (d.metric===S.st.settings.metric) return; return saveSettings({metric:d.metric}, d.metric==='quality' ? 'Серверы оцениваются по качеству' : 'Серверы оцениваются по пингу'); }
   if (d.qset){ const [k, v] = d.qset.split(':'); return saveSettings({[k]: +v}); }
@@ -71,7 +70,6 @@ export async function onTab(){
   if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }
   if (S.tab==='logs') pollLogs();
   if (S.tab==='stats') pollStats();
-  if (S.tab==='quality') loadQh();
 }
 // Статистика не входит в статус: её спрашиваем раз в секунду, только пока экран открыт
 export async function pollStats(){

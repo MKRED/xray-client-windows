@@ -22,5 +22,35 @@
     .wchip{all:unset;cursor:pointer;padding:6px 12px;border-radius:999px;background:var(--ebg);color:var(--e);font-size:13px}
     .wchip.add{background:none;border:1px solid #3A3F4A;color:var(--m)}
     .kvv{font-size:13px;text-align:right;word-break:break-all;max-width:65%;user-select:text}
+
+    /* Качество и тест скорости, как на телефоне */
+    .ch{display:flex;align-items:baseline;gap:12px}
+    .ch b{flex:1;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ch span{font-size:12px;color:var(--m);white-space:nowrap}
+    .card.sub{gap:8px}
+    .card.sub .chart{margin-top:20px}
+    .btn svg.ic{width:16px;height:16px}
+    .btn.o{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+    .run{background:var(--abg);border-color:#2b4a36}
+    .run .bar{background:#12241a}
+    .run .row{gap:10px}
+    .qcard{gap:14px}
+    .qtop{gap:18px}
+    .ring{position:relative;width:96px;height:96px;flex:none;display:grid;place-items:center}
+    .ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+    .ring circle{fill:none;stroke:var(--b);stroke-width:10}
+    .ring circle.v{stroke:currentColor;stroke-linecap:round;transition:stroke-dasharray .4s}
+    .ring div{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+    .ring b{font-size:26px;color:var(--t)}
+    .ring span{font-size:11px;color:var(--m)}
+    .ring.hi,.qw.hi{color:var(--a)}.ring.mid,.qw.mid{color:var(--w)}.ring.lo,.qw.lo{color:var(--e)}
+    .ring.part,.qw.part{color:#B9C3D4}.ring.na,.qw.na{color:#6B7280}
+    .qw{font-size:18px;font-weight:700;margin-bottom:4px}
+    .qpart{display:flex;flex-direction:column;gap:6px}
+    .qpart .r1{display:flex;align-items:baseline;gap:10px;font-size:14px}
+    .qpart .r1 b{font-size:15px;font-variant-numeric:tabular-nums}
+    .qpart .r1 .mt{font-size:12px;min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+    .qpart .bar.sm{height:8px;background:var(--b);border-radius:4px}
+    .bar.bl i{background:var(--bl)}.bar.pu i{background:#B794F6}
   }
 }

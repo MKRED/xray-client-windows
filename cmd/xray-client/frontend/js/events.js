@@ -42,6 +42,7 @@ document.addEventListener('click', async e => {
     if (d.sw==='bypassRu') return act(()=>{ S.st.settings.bypassRu = v; S.st.geo = {...S.st.geo, busy:v && !isSet(S.st.settings.geoUpdatedAt)}; },
       async ()=>{ await call('setBypassRu', {on:v}); toast(v ? 'Российские сайты идут напрямую, без переподключения' : 'Весь трафик снова через VPN'); });
     if (d.sw==='autostart'){ const was = S.autostart; S.autostart = v; render(true); try { await backend.setAutostart(v); } catch(e){ S.autostart = was; toast(String(e?.message??e)); } render(); return; }
+    if (d.sw==='lanDirect') return saveSettings({lanDirect:v}, v ? 'Локальная сеть идёт мимо VPN, без переподключения' : 'Локальная сеть снова через TUN');
     return saveSettings({[d.sw]: v});
   }
 });

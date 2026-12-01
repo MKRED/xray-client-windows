@@ -20,6 +20,7 @@ import (
 	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/geo"
 	"github.com/mkred/xray-client-windows/internal/links"
+	"github.com/mkred/xray-client-windows/internal/lanroute"
 	"github.com/mkred/xray-client-windows/internal/logx"
 	"github.com/mkred/xray-client-windows/internal/update"
 	"github.com/mkred/xray-client-windows/internal/xconf"
@@ -205,6 +206,9 @@ func (c *Controller) Connect(ctx context.Context) error {
 	}
 	logx.CaptureXray()
 	c.e, c.state = e, "on"
+	if s.Tun {
+		c.setLanLocked(s.LanDirect)
+	}
 	if tag := c.tagByIDLocked(s.Selected); tag != "" {
 		e.Use(tag)
 	}
@@ -229,6 +233,16 @@ func (c *Controller) Connect(ctx context.Context) error {
 	}
 	c.startMonitorLocked(e)
 	return nil
+}
+
+// setLanLocked снимает маршруты частных сетей с TUN (direct) или ставит их обратно.
+// Ошибка не мешает работе VPN, поэтому только пишется в лог.
+func (c *Controller) setLanLocked(direct bool) {
+	if err := lanroute.Set(xconf.TunName, !direct); err != nil {
+		slog.Warn("маршруты локальной сети не изменены", "direct", direct, "err", err)
+		return
+	}
+	slog.Info("локальная сеть мимо VPN", "on", direct)
 }
 
 func (c *Controller) failLocked(err error) error {
@@ -422,7 +436,7 @@ func server(e entry, ping int) Server {
 		Secret: maskSecret(p.Secret), PingMs: ping}
 }
 
-// SaveSettings сохраняет настройки и применяет их. Список программ и подписка
+// SaveSettings сохраняет настройки и применяет их. Список программ, подписка и локальная сеть
 // применяются на лету; TUN, порт, QUIC и подробный лог — перезапуском ядра.
 func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bool, err error) {
 	n.Normalize()
@@ -446,6 +460,9 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 		c.state = "off"
 		c.mu.Unlock()
 		return true, c.Connect(ctx)
+	}
+	if on && n.Tun && old.LanDirect != n.LanDirect {
+		c.setLanLocked(n.LanDirect)
 	}
 	c.mu.Unlock()
 	if old.Split != n.Split || !slices.Equal(old.Apps, n.Apps) {

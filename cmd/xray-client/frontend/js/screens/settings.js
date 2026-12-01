@@ -18,6 +18,7 @@ export function settings(){
   <h2>Подключение</h2>
   <div class="card list">
    <div class="it"><div class="grow"><div class="n2">TUN</div><div class="mt">Нужен для выбора программ. Без него работает только локальный прокси</div></div>${sw('tun',s.tun,'TUN')}</div>
+   <div class="it"><div class="grow"><div class="n2">Локальная сеть мимо VPN</div><div class="mt">Адреса 192.168.*, 10.*, 172.16–31.* и 169.254.* идут прямо в сеть, минуя TUN: устройства отвечают сами, а не VPN. Применяется без переподключения</div></div>${sw('lanDirect',s.lanDirect,'Локальная сеть мимо VPN')}</div>
    <div class="it"><div class="grow"><div class="n2">Локальный прокси</div><div class="mt">socks и http на 127.0.0.1, без пароля</div></div><input class="f" id="port" value="${s.proxyPort}" inputmode="numeric" style="flex:none;width:84px;text-align:center" aria-label="Порт"></div>
    <div class="it"><div class="grow"><div class="n2">Российские сайты напрямую</div><div class="mt">Сайты в .ru и .рф, российские сервисы и адреса идут мимо VPN, заблокированные в РФ всё равно через VPN. ${geoLine(st)}</div></div>${st.geo?.busy?'<span class="spin"></span>':sw('bypassRu',s.bypassRu,'Российские сайты напрямую')}</div>
    <div class="it"><div class="grow"><div class="n2">Блокировать QUIC</div><div class="mt">Браузеры переходят на TCP, так стабильнее через VPN</div></div>${sw('blockQuic',s.blockQuic,'QUIC')}</div>

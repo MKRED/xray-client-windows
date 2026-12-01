@@ -26,6 +26,7 @@ type Settings struct {
 	Split          xconf.SplitMode `json:"split"`
 	Apps           []string        `json:"apps"`
 	BlockQuic      bool            `json:"blockQuic"`
+	LanDirect      bool            `json:"lanDirect"` // локальная сеть мимо TUN, меняется на лету
 	Verbose        bool            `json:"verbose"`
 	AutoConnect    bool            `json:"autoConnect"` // подключаться при старте службы
 	Selected       string          `json:"selected"`    // id выбранного вручную сервера

@@ -4,6 +4,7 @@ package xconf
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/mkred/xray-client-windows/internal/links"
@@ -52,6 +53,41 @@ const (
 	GeoSiteFile = "ru-geosite.dat"
 )
 
+// LanNets — частные IPv4-сети. Настройка «Локальная сеть мимо VPN» убирает их из TUN.
+// IPv6 в TUN не направляется вовсе, поэтому его сети здесь не нужны.
+var LanNets = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"}
+
+// TunRoutes — маршруты, которые ядро ставит на TUN при запуске: 0.0.0.0/0 без LanNets.
+// Вместе с LanNets они покрывают весь IPv4.
+func TunRoutes() []string {
+	var out []string
+	var split func(p netip.Prefix)
+	split = func(p netip.Prefix) {
+		inside, overlap := false, false
+		for _, l := range LanNets {
+			n := netip.MustParsePrefix(l)
+			if n.Bits() <= p.Bits() && n.Contains(p.Addr()) {
+				inside = true
+			} else if p.Bits() < n.Bits() && p.Contains(n.Addr()) {
+				overlap = true
+			}
+		}
+		switch {
+		case inside:
+		case !overlap:
+			out = append(out, p.String())
+		default:
+			lo := netip.PrefixFrom(p.Addr(), p.Bits()+1)
+			hiAddr := p.Addr().As4()
+			hiAddr[p.Bits()/8] |= 0x80 >> (p.Bits() % 8)
+			split(lo)
+			split(netip.PrefixFrom(netip.AddrFrom4(hiAddr), p.Bits()+1))
+		}
+	}
+	split(netip.MustParsePrefix("0.0.0.0/0"))
+	return out
+}
+
 // ServerTag — тег исходящего для сервера с номером id.
 func ServerTag(id int) string { return fmt.Sprintf("%s%d", ServerPrefix, id) }
 
@@ -76,9 +112,11 @@ func Full(o Options, servers map[string]links.Profile) M {
 				"mtu":       MTU,
 				"userLevel": userLevel,
 				"gateway":   []string{"172.19.0.1/30"},
-				// Весь IPv4 в TUN. Собственные соединения Xray привязываются к основному
-				// интерфейсу (autoOutboundsInterface), поэтому петли нет.
-				"autoSystemRoutingTable": []string{"0.0.0.0/0"},
+				// Весь IPv4, кроме локальных сетей, в TUN. Маршруты локальных сетей служба
+				// добавляет и снимает на TUN сама (пакет lanroute), так настройка «Локальная
+				// сеть мимо VPN» меняется без перезапуска TUN. Собственные соединения Xray
+				// привязываются к основному интерфейсу (autoOutboundsInterface), поэтому петли нет.
+				"autoSystemRoutingTable": TunRoutes(),
 				"autoOutboundsInterface": "auto",
 			},
 			"sniffing": sniffing(),

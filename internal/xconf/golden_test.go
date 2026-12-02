@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mkred/xray-client-windows/internal/links"
@@ -42,7 +43,8 @@ func TestOldModesConfigUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(want) != string(raw) {
+	// git на Windows может отдать файл с CRLF
+	if strings.ReplaceAll(string(want), "\r\n", "\n") != string(raw) {
 		os.WriteFile(filepath.Join(t.TempDir(), "got.json"), raw, 0o644)
 		t.Fatal("конфиг старых режимов изменился: сравните с testdata/old_modes.json")
 	}

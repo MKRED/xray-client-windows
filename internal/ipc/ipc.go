@@ -52,7 +52,7 @@ func serveConn(c net.Conn, h Handler) {
 		var resp Response
 		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
 			resp.Error = "неверный запрос: " + err.Error()
-		} else if res, err := h(context.Background(), req.Method, req.Params); err != nil {
+		} else if res, err := handle(h, req); err != nil {
 			resp.Error = err.Error()
 		} else if raw, err := json.Marshal(res); err != nil {
 			resp.Error = err.Error()
@@ -60,10 +60,20 @@ func serveConn(c net.Conn, h Handler) {
 			resp.Result = raw
 		}
 		if err := enc.Encode(resp); err != nil {
-			slog.Debug("ipc: ответ не отправлен", "err", err)
+			slog.Warn("ipc: ответ не отправлен", "method", req.Method, "err", err)
 			return
 		}
 	}
+}
+
+// handle вызывает обработчик; долгие вызовы пишутся в лог, чтобы было видно, где ждёт окно.
+func handle(h Handler, req Request) (any, error) {
+	start := time.Now()
+	res, err := h(context.Background(), req.Method, req.Params)
+	if d := time.Since(start); d > 3*time.Second && req.Method != "connect" && req.Method != "refresh" && req.Method != "exportLogs" {
+		slog.Warn("ipc: долгий вызов", "method", req.Method, "took", d.Round(time.Millisecond))
+	}
+	return res, err
 }
 
 // Client — соединение окна со службой; переподключается при обрыве.

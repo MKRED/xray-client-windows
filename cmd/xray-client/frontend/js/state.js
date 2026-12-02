@@ -4,10 +4,20 @@ import {render} from './render.js';
 import {newer, toast} from './ui.js';
 
 export const S = {tab:window.XRAY_TAB || 'home', set:window.XRAY_SET || null, src:null, menu:false, st:null, noService:false, busy:'', lvl:'all', logs:[], logsLoaded:false, autostart:false, procs:[], uiVersion:'', updating:0, stats:null, statsPeriod:'24', statsAll:{}, qh:null};
+// Идущие вызовы службы (кроме опроса статуса) — чтобы при зависании записать в лог, какой ждёт
+const inflight = new Map(); let callN = 0;
 export async function call(method, params){
+  const n = ++callN, start = Date.now();
+  if (method!=='status') inflight.set(n, {method, start});
   try { const r = await backend.call(method, params); S.noService = false; return r; }
   catch(e){ const m = String(e?.message ?? e); if (/служба не запущена/.test(m)) { if (!S.updating) { S.noService = true; render(); } } else toast(m); throw e; }
+  finally {
+    inflight.delete(n);
+    const d = Date.now() - start;
+    if (d > 5000 && !['connect','refresh','ping','updateGeo','exportLogs','checkUpdate','addSubscription'].includes(method)) winLog(`вызов ${method} шёл ${Math.round(d/1000)} с`);
+  }
 }
+const waiting = () => [...inflight.values()].map(x=>`${x.method} ${Math.round((Date.now()-x.start)/1000)} с`).join(', ') || 'нет';
 export async function refresh(){
   try {
     unstick();
@@ -39,7 +49,10 @@ export async function act(apply, fn){
   try {
     try { apply?.(); } catch (e) { winLog('действие: ' + errText(e)); }
     try { render(true); } catch (e) { winLog('отрисовка: ' + errText(e)); }
-    const run = (S.queue || Promise.resolve()).then(async ()=>{ try { await fn(); } catch {} });
+    // Действие, которое почему-то не завершилось за 30 с, не держит очередь: следующие идут дальше
+    const run = (S.queue || Promise.resolve()).then(async ()=>{ let t;
+      try { await Promise.race([fn(), new Promise(r=>{ t = setTimeout(()=>{ winLog('действие не завершилось за 30 с, очередь идёт дальше; ждут вызовы: ' + waiting()); r(); }, 30000); })]); }
+      catch {} finally { clearTimeout(t); } });
     S.queue = run;
     await run;
   } finally {
@@ -54,14 +67,15 @@ export async function act(apply, fn){
 const STUCK = 60000;
 function unstick(){
   const now = Date.now();
-  if (S.pending && now - (S.pendingAt||now) > STUCK){ winLog(`окно ждало действие ${Math.round((now-S.pendingAt)/1000)} с, ожидание снято (pending=${S.pending})`); S.pending = 0; S.queue = null; }
-  if (S.busy && now - (S.busyAt||now) > 2*STUCK){ winLog(`кнопка «${S.busy}» ждала ответа ${Math.round((now-S.busyAt)/1000)} с, ожидание снято`); S.busy = ''; }
+  if (S.pending && now - (S.pendingAt||now) > STUCK){ winLog(`окно ждало действие ${Math.round((now-S.pendingAt)/1000)} с, ожидание снято (pending=${S.pending}); ждут вызовы: ${waiting()}`); S.pending = 0; S.queue = null; }
+  if (S.busy && now - (S.busyAt||now) > 2*STUCK){ winLog(`кнопка «${S.busy}» ждала ответа ${Math.round((now-S.busyAt)/1000)} с, ожидание снято; ждут вызовы: ${waiting()}`); S.busy = ''; }
 }
 export const errText = e => String(e?.stack || e?.message || e).slice(0, 1500);
 // Ошибки окна — в лог службы, чтобы их было видно во вкладке «Логи». Не чаще раза в 5 с.
-let lastLog = 0;
+let lastLog = 0, logCount = 0;
 export function winLog(msg){
-  const now = Date.now(); if (now - lastLog < 5000) return; lastLog = now;
+  // не больше 10 записей за 10 с, чтобы ошибка в цикле не засыпала лог
+  const now = Date.now(); if (now - lastLog > 10000){ lastLog = now; logCount = 0; } if (++logCount > 10) return;
   try { backend.call('windowLog', {msg:String(msg).slice(0, 2000)}).catch(()=>{}); } catch {}
 }
 // Настройки: если прошлое сохранение ещё ждёт очереди, новое не встаёт следом, а заменяет

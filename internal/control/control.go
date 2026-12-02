@@ -720,6 +720,14 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		}
 		restarted, err := c.SaveSettings(ctx, s)
 		return map[string]bool{"restarted": restarted}, err
+	case "windowLog":
+		// Ошибки окна: само окно своего лога не ведёт, пишем в лог службы
+		var p struct{ Msg string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		slog.Warn("окно", "err", p.Msg)
+		return nil, nil
 	case "logs":
 		var p struct{ N int }
 		if len(params) > 0 {

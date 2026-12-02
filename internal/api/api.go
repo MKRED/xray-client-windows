@@ -37,6 +37,13 @@ type Settings struct {
 	CheckSec int     `json:"checkSec"` // как часто проверять текущий сервер, с (не меньше 10)
 	Blocks   []Block `json:"blocks"`   // блоки режима «Приоритет» сверху вниз, без «Любой рабочий»
 
+	// Режим «Маршруты»: у каждой группы программ свои блоки серверов. Остальные программы TUN
+	// идут напрямую (RouteDirect) или как маршрут с id RestRoute, остальные клиенты локального
+	// прокси — как ProxyRoute. «Программы через VPN» (Split/Apps) в этом режиме не действуют.
+	Routes     []Route `json:"routes"`
+	RestRoute  string  `json:"restRoute"`
+	ProxyRoute string  `json:"proxyRoute"` // пусто — как первый маршрут: прокси всегда шёл через VPN
+
 	// Российские сайты напрямую, мимо VPN. Меняется методом setBypassRu.
 	BypassRu     bool      `json:"bypassRu"`
 	GeoUpdatedAt time.Time `json:"geoUpdatedAt"` // когда скачаны базы ru-geoip/ru-geosite
@@ -106,7 +113,47 @@ const (
 	ModeFastest  = "fastest"
 	ModePriority = "priority"
 	ModeManual   = "manual"
+	ModeRoutes   = "routes"
 )
+
+// Route — маршрут, как AppRoute в Android-версии: группа программ со своими блоками серверов.
+// Блоки проверяются сверху вниз, как в «Приоритете», но без «Любой рабочий» в конце: если
+// рабочих нет — Fallback. Одна программа — только в одном маршруте.
+type Route struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"` // цвет полоски, #RRGGBB
+	// Программы: имя (telegram.exe), полный путь или папка с \ на конце (C:\Games\ — все
+	// программы из неё и вложенных папок).
+	Apps     []string `json:"apps"`
+	Blocks   []Block  `json:"blocks"`
+	Fallback string   `json:"fallback"` // FallbackBlock или FallbackDirect
+}
+
+const (
+	RouteDirect    = "direct" // RestRoute/ProxyRoute: напрямую, мимо VPN
+	FallbackBlock  = "block"  // нет рабочих серверов — без интернета
+	FallbackDirect = "direct" // нет рабочих серверов — напрямую
+)
+
+// ProxyRouteID — маршрут остальных клиентов локального прокси: id или RouteDirect.
+func (s *Settings) ProxyRouteID() string {
+	if s.ProxyRoute != "" {
+		return s.ProxyRoute
+	}
+	if len(s.Routes) > 0 {
+		return s.Routes[0].ID
+	}
+	return RouteDirect
+}
+
+// RouteState — маршрут глазами службы: на каком сервере он сейчас и что с его блоками.
+type RouteState struct {
+	ID       string       `json:"id"`
+	Current  string       `json:"current"`  // id сервера; пусто — запасной вариант или VPN выключен
+	Fallback bool         `json:"fallback"` // рабочих серверов нет, действует Fallback
+	Blocks   []BlockState `json:"blocks"`
+}
 
 // Block — блок режима «Приоритет», как PriorityBlock в Android-версии. Блоки проверяются
 // сверху вниз; берётся первый, где есть рабочий сервер, а внутри блока — самый быстрый.
@@ -143,7 +190,7 @@ type BlockState struct {
 
 // Defaults — настройки первого запуска.
 func Defaults() Settings {
-	return Settings{Mode: ModeFastest, CheckSec: 30, Blocks: []Block{}, SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
+	return Settings{Mode: ModeFastest, CheckSec: 30, Blocks: []Block{}, Routes: []Route{}, RestRoute: RouteDirect, SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
 		Apps: []string{}, Subscriptions: []Subscription{}, Manual: []ManualServer{}, Excluded: []string{}}
 }
 
@@ -214,8 +261,42 @@ func (s *Settings) Normalize() {
 			s.Blocks[i].Keywords = []string{}
 		}
 	}
+	if s.Routes == nil {
+		s.Routes = []Route{}
+	}
+	ids := map[string]bool{}
+	for i := range s.Routes {
+		r := &s.Routes[i]
+		if r.ID == "" || ids[r.ID] {
+			r.ID = NewID()
+		}
+		ids[r.ID] = true
+		if r.Apps == nil {
+			r.Apps = []string{}
+		}
+		if r.Blocks == nil {
+			r.Blocks = []Block{}
+		}
+		for j := range r.Blocks {
+			if r.Blocks[j].ID == "" {
+				r.Blocks[j].ID = NewID()
+			}
+			if r.Blocks[j].Keywords == nil {
+				r.Blocks[j].Keywords = []string{}
+			}
+		}
+		if r.Fallback != FallbackDirect {
+			r.Fallback = FallbackBlock
+		}
+	}
+	if !ids[s.RestRoute] {
+		s.RestRoute = RouteDirect
+	}
+	if !ids[s.ProxyRoute] && s.ProxyRoute != RouteDirect {
+		s.ProxyRoute = "" // как первый маршрут (см. ProxyRouteID)
+	}
 	switch s.Mode {
-	case ModeFastest, ModePriority, ModeManual:
+	case ModeFastest, ModePriority, ModeManual, ModeRoutes:
 	default:
 		// До 0.3 режима не было: кто выбрал сервер сам, остаётся на нём
 		s.Mode = ModeFastest
@@ -345,6 +426,7 @@ type Status struct {
 	Switch    *Switch      `json:"switch,omitempty"` // последнее переключение сервера службой
 	Geo       Geo          `json:"geo"`
 	Blocks    []BlockState `json:"blocks"` // режим «Приоритет», вместе с «Любой рабочий»
+	Routes    []RouteState `json:"routes"` // режим «Маршруты», в порядке Settings.Routes
 	// Stable — все включённые серверы с хотя бы 3 проверками за сутки, от самого стабильного.
 	// Окно берёт первые N для превью блока «Самые стабильные» сразу при смене N.
 	Stable []string    `json:"stable"`

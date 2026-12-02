@@ -344,7 +344,8 @@ func (c *Controller) autoLoop(e *engine.Engine, stop chan struct{}) {
 			nextSweep = time.Now().Add(sweepPeriod)
 			c.sweepTick(e)
 		}
-		if !on || !s.AutoCheck || s.Mode == api.ModeManual || running {
+		// В «Маршрутах» серверов несколько, автопроверка одного текущего не подходит
+		if !on || !s.AutoCheck || s.Mode == api.ModeManual || s.Mode == api.ModeRoutes || running {
 			continue
 		}
 		c.autoTick(e, &nextProbe, &lastSearch)

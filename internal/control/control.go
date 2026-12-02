@@ -57,13 +57,13 @@ type Controller struct {
 	geo      api.Geo
 	geoTried time.Time
 
-	// Режим «Приоритет»: блок выше, который ждёт подтверждения, и сколько раз подряд он был рабочим
-	pendingUp    string
-	pendingCount int
-	stats        map[string][]pingBucket // проверки по часам, по id сервера
-	hist         history                 // остальная статистика (stats.go)
-	smp          *sampler                // скорость и трафик текущего подключения
-	statsDirty   bool                    // есть несохранённая статистика
+	// «Приоритет» и маршруты: блок выше, который ждёт подтверждения (ключ "" — «Приоритет»,
+	// иначе id маршрута)
+	pends      map[string]pend
+	stats      map[string][]pingBucket // проверки по часам, по id сервера
+	hist       history                 // остальная статистика (stats.go)
+	smp        *sampler                // скорость и трафик текущего подключения
+	statsDirty bool                    // есть несохранённая статистика
 
 	// «Качество» (quality.go)
 	run   *speedRun       // идущий тест скорости
@@ -85,7 +85,7 @@ type Controller struct {
 func New(dir, version string, elevated bool) *Controller {
 	c := &Controller{Version: version, Elevated: elevated, dir: dir,
 		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
-		lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
+		pends: map[string]pend{}, lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
 	// Ядро ищет ext:-файлы (базы российских сайтов) здесь
 	os.Setenv("XRAY_LOCATION_ASSET", dir)
@@ -210,7 +210,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 	}
 	s = c.s
 	o := xconf.Options{Tun: s.Tun, ProxyPort: s.ProxyPort, Verbose: s.Verbose,
-		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic, BypassRu: s.BypassRu && geo.Have(c.dir)}
+		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic, BypassRu: s.BypassRu && geo.Have(c.dir), Routes: c.routesLocked()}
 	start := time.Now()
 	e, err := engine.Start(o, profiles)
 	if err != nil {
@@ -229,7 +229,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 		e.Use(tag)
 	}
 	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", s.ProxyPort,
-		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "bypassRu", o.BypassRu,
+		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "routes", len(o.Routes.Balancers()), "bypassRu", o.BypassRu,
 		"took", logx.Since(start))
 	slog.Info("текущий сервер", "server", c.nameLocked(e.Current()))
 	c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), To: c.nameLocked(e.Current()), Kind: api.SwitchConnect, Reason: "подключение"})
@@ -338,8 +338,15 @@ func (c *Controller) Use(id string) error {
 	}
 	// Выбор сервера вручную переводит в режим «Вручную», как в Android-версии
 	if c.s.Mode != api.ModeManual {
+		was := c.s.Mode
 		c.s.Mode = api.ModeManual
 		slog.Info("режим выбора сервера", "mode", api.ModeManual)
+		if was == api.ModeRoutes {
+			if err := c.applyRoutesLocked(); err != nil {
+				c.s.Mode = was
+				return err
+			}
+		}
 	}
 	if c.e == nil {
 		c.s.Selected = id
@@ -455,6 +462,7 @@ func (c *Controller) Status() Status {
 		cur = st.Current
 	}
 	st.Blocks = c.blockStatesLocked(cur)
+	st.Routes = c.routeStatesLocked()
 	pool := c.poolLocked()
 	ids := make([]string, len(pool))
 	for i, p := range pool {
@@ -482,6 +490,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	// источники и выбор меняются своими методами
 	n.Selected, n.Subscriptions, n.Manual, n.Excluded = old.Selected, old.Subscriptions, old.Manual, old.Excluded
 	n.Mode, n.CheckSec, n.BypassRu, n.GeoUpdatedAt, n.Blocks = old.Mode, old.CheckSec, old.BypassRu, old.GeoUpdatedAt, old.Blocks
+	n.Routes, n.RestRoute, n.ProxyRoute = old.Routes, old.RestRoute, old.ProxyRoute
 	n.SweepLastAt = old.SweepLastAt
 	c.s = n
 	if err := saveSettings(c.settingsPath(), n); err != nil {
@@ -622,6 +631,34 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 			return nil, err
 		}
 		return nil, c.MoveBlock(p.ID, p.Dir)
+	case "saveRoute":
+		var r api.Route
+		if err := json.Unmarshal(params, &r); err != nil {
+			return nil, err
+		}
+		id, err := c.SaveRoute(r)
+		return map[string]string{"id": id}, err
+	case "deleteRoute":
+		var p struct{ ID string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.DeleteRoute(p.ID)
+	case "moveRoute":
+		var p struct {
+			ID  string
+			Dir int
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.MoveRoute(p.ID, p.Dir)
+	case "setRestRoutes":
+		var p struct{ Rest, Proxy string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.SetRestRoutes(p.Rest, p.Proxy)
 	case "refresh":
 		var p struct{ ID string }
 		if len(params) > 0 {

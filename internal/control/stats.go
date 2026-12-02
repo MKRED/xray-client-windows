@@ -214,6 +214,7 @@ func (c *Controller) sampleLocked(now time.Time) {
 	}
 	h := c.histLocked()
 	cur := s.e.Current()
+	active := c.activeTagsLocked(s.e) // время — серверам, через которые идут новые соединения
 	hour := now.Truncate(time.Hour).Unix()
 	var down, up int64
 	seen := map[string]bool{}
@@ -235,7 +236,8 @@ func (c *Controller) sampleLocked(now time.Time) {
 		if tag == cur {
 			c.feedAutoLocked(cur, dd, du)
 		}
-		if tag != cur && du == 0 && dd == 0 {
+		on := slices.Contains(active, tag)
+		if !on && du == 0 && dd == 0 {
 			continue
 		}
 		id := p.ID()
@@ -247,7 +249,7 @@ func (c *Controller) sampleLocked(now time.Time) {
 		b := &list[len(list)-1]
 		b.Down += dd
 		b.Up += du
-		if tag == cur {
+		if on {
 			b.Seconds++
 		}
 		h.Usage[id] = list

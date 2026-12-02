@@ -1,0 +1,2344 @@
+{
+ "all ru=false tun=false": {
+  "inbounds": [
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-1"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "all ru=false tun=true": {
+  "inbounds": [
+   {
+    "protocol": "tun",
+    "settings": {
+     "autoOutboundsInterface": "auto",
+     "autoSystemRoutingTable": [
+      "0.0.0.0/5",
+      "8.0.0.0/7",
+      "11.0.0.0/8",
+      "12.0.0.0/6",
+      "16.0.0.0/4",
+      "32.0.0.0/3",
+      "64.0.0.0/2",
+      "128.0.0.0/3",
+      "160.0.0.0/5",
+      "168.0.0.0/8",
+      "169.0.0.0/9",
+      "169.128.0.0/10",
+      "169.192.0.0/11",
+      "169.224.0.0/12",
+      "169.240.0.0/13",
+      "169.248.0.0/14",
+      "169.252.0.0/15",
+      "169.255.0.0/16",
+      "170.0.0.0/7",
+      "172.0.0.0/12",
+      "172.32.0.0/11",
+      "172.64.0.0/10",
+      "172.128.0.0/9",
+      "173.0.0.0/8",
+      "174.0.0.0/7",
+      "176.0.0.0/4",
+      "192.0.0.0/9",
+      "192.128.0.0/11",
+      "192.160.0.0/13",
+      "192.169.0.0/16",
+      "192.170.0.0/15",
+      "192.172.0.0/14",
+      "192.176.0.0/12",
+      "192.192.0.0/10",
+      "193.0.0.0/8",
+      "194.0.0.0/7",
+      "196.0.0.0/6",
+      "200.0.0.0/5",
+      "208.0.0.0/4",
+      "224.0.0.0/3"
+     ],
+     "gateway": [
+      "172.19.0.1/30"
+     ],
+     "mtu": 1500,
+     "name": "XrayVPN",
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "tun"
+   },
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-1"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "all ru=true tun=false": {
+  "inbounds": [
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-1"
+    },
+    {
+     "inboundTag": [
+      "local"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-2"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-3"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-4"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-5"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-6"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-7"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "all ru=true tun=true": {
+  "inbounds": [
+   {
+    "protocol": "tun",
+    "settings": {
+     "autoOutboundsInterface": "auto",
+     "autoSystemRoutingTable": [
+      "0.0.0.0/5",
+      "8.0.0.0/7",
+      "11.0.0.0/8",
+      "12.0.0.0/6",
+      "16.0.0.0/4",
+      "32.0.0.0/3",
+      "64.0.0.0/2",
+      "128.0.0.0/3",
+      "160.0.0.0/5",
+      "168.0.0.0/8",
+      "169.0.0.0/9",
+      "169.128.0.0/10",
+      "169.192.0.0/11",
+      "169.224.0.0/12",
+      "169.240.0.0/13",
+      "169.248.0.0/14",
+      "169.252.0.0/15",
+      "169.255.0.0/16",
+      "170.0.0.0/7",
+      "172.0.0.0/12",
+      "172.32.0.0/11",
+      "172.64.0.0/10",
+      "172.128.0.0/9",
+      "173.0.0.0/8",
+      "174.0.0.0/7",
+      "176.0.0.0/4",
+      "192.0.0.0/9",
+      "192.128.0.0/11",
+      "192.160.0.0/13",
+      "192.169.0.0/16",
+      "192.170.0.0/15",
+      "192.172.0.0/14",
+      "192.176.0.0/12",
+      "192.192.0.0/10",
+      "193.0.0.0/8",
+      "194.0.0.0/7",
+      "196.0.0.0/6",
+      "200.0.0.0/5",
+      "208.0.0.0/4",
+      "224.0.0.0/3"
+     ],
+     "gateway": [
+      "172.19.0.1/30"
+     ],
+     "mtu": 1500,
+     "name": "XrayVPN",
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "tun"
+   },
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-1"
+    },
+    {
+     "inboundTag": [
+      "local"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-2"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-3"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-4"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-5"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-6"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-7"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "except ru=false tun=false": {
+  "inbounds": [
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-1"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-2"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "except ru=false tun=true": {
+  "inbounds": [
+   {
+    "protocol": "tun",
+    "settings": {
+     "autoOutboundsInterface": "auto",
+     "autoSystemRoutingTable": [
+      "0.0.0.0/5",
+      "8.0.0.0/7",
+      "11.0.0.0/8",
+      "12.0.0.0/6",
+      "16.0.0.0/4",
+      "32.0.0.0/3",
+      "64.0.0.0/2",
+      "128.0.0.0/3",
+      "160.0.0.0/5",
+      "168.0.0.0/8",
+      "169.0.0.0/9",
+      "169.128.0.0/10",
+      "169.192.0.0/11",
+      "169.224.0.0/12",
+      "169.240.0.0/13",
+      "169.248.0.0/14",
+      "169.252.0.0/15",
+      "169.255.0.0/16",
+      "170.0.0.0/7",
+      "172.0.0.0/12",
+      "172.32.0.0/11",
+      "172.64.0.0/10",
+      "172.128.0.0/9",
+      "173.0.0.0/8",
+      "174.0.0.0/7",
+      "176.0.0.0/4",
+      "192.0.0.0/9",
+      "192.128.0.0/11",
+      "192.160.0.0/13",
+      "192.169.0.0/16",
+      "192.170.0.0/15",
+      "192.172.0.0/14",
+      "192.176.0.0/12",
+      "192.192.0.0/10",
+      "193.0.0.0/8",
+      "194.0.0.0/7",
+      "196.0.0.0/6",
+      "200.0.0.0/5",
+      "208.0.0.0/4",
+      "224.0.0.0/3"
+     ],
+     "gateway": [
+      "172.19.0.1/30"
+     ],
+     "mtu": 1500,
+     "name": "XrayVPN",
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "tun"
+   },
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-1"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-2"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "except ru=true tun=false": {
+  "inbounds": [
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-1"
+    },
+    {
+     "inboundTag": [
+      "local"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-2"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-3"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-4"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-5"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-6"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-7"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-8"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "except ru=true tun=true": {
+  "inbounds": [
+   {
+    "protocol": "tun",
+    "settings": {
+     "autoOutboundsInterface": "auto",
+     "autoSystemRoutingTable": [
+      "0.0.0.0/5",
+      "8.0.0.0/7",
+      "11.0.0.0/8",
+      "12.0.0.0/6",
+      "16.0.0.0/4",
+      "32.0.0.0/3",
+      "64.0.0.0/2",
+      "128.0.0.0/3",
+      "160.0.0.0/5",
+      "168.0.0.0/8",
+      "169.0.0.0/9",
+      "169.128.0.0/10",
+      "169.192.0.0/11",
+      "169.224.0.0/12",
+      "169.240.0.0/13",
+      "169.248.0.0/14",
+      "169.252.0.0/15",
+      "169.255.0.0/16",
+      "170.0.0.0/7",
+      "172.0.0.0/12",
+      "172.32.0.0/11",
+      "172.64.0.0/10",
+      "172.128.0.0/9",
+      "173.0.0.0/8",
+      "174.0.0.0/7",
+      "176.0.0.0/4",
+      "192.0.0.0/9",
+      "192.128.0.0/11",
+      "192.160.0.0/13",
+      "192.169.0.0/16",
+      "192.170.0.0/15",
+      "192.172.0.0/14",
+      "192.176.0.0/12",
+      "192.192.0.0/10",
+      "193.0.0.0/8",
+      "194.0.0.0/7",
+      "196.0.0.0/6",
+      "200.0.0.0/5",
+      "208.0.0.0/4",
+      "224.0.0.0/3"
+     ],
+     "gateway": [
+      "172.19.0.1/30"
+     ],
+     "mtu": 1500,
+     "name": "XrayVPN",
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "tun"
+   },
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-1"
+    },
+    {
+     "inboundTag": [
+      "local"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-2"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-3"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-4"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-5"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-6"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "network": "tcp,udp",
+     "outboundTag": "direct",
+     "ruleTag": "route0-7"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "network": "tcp,udp",
+     "ruleTag": "route0-8"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "only ru=false tun=false": {
+  "inbounds": [
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-1"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "only ru=false tun=true": {
+  "inbounds": [
+   {
+    "protocol": "tun",
+    "settings": {
+     "autoOutboundsInterface": "auto",
+     "autoSystemRoutingTable": [
+      "0.0.0.0/5",
+      "8.0.0.0/7",
+      "11.0.0.0/8",
+      "12.0.0.0/6",
+      "16.0.0.0/4",
+      "32.0.0.0/3",
+      "64.0.0.0/2",
+      "128.0.0.0/3",
+      "160.0.0.0/5",
+      "168.0.0.0/8",
+      "169.0.0.0/9",
+      "169.128.0.0/10",
+      "169.192.0.0/11",
+      "169.224.0.0/12",
+      "169.240.0.0/13",
+      "169.248.0.0/14",
+      "169.252.0.0/15",
+      "169.255.0.0/16",
+      "170.0.0.0/7",
+      "172.0.0.0/12",
+      "172.32.0.0/11",
+      "172.64.0.0/10",
+      "172.128.0.0/9",
+      "173.0.0.0/8",
+      "174.0.0.0/7",
+      "176.0.0.0/4",
+      "192.0.0.0/9",
+      "192.128.0.0/11",
+      "192.160.0.0/13",
+      "192.169.0.0/16",
+      "192.170.0.0/15",
+      "192.172.0.0/14",
+      "192.176.0.0/12",
+      "192.192.0.0/10",
+      "193.0.0.0/8",
+      "194.0.0.0/7",
+      "196.0.0.0/6",
+      "200.0.0.0/5",
+      "208.0.0.0/4",
+      "224.0.0.0/3"
+     ],
+     "gateway": [
+      "172.19.0.1/30"
+     ],
+     "mtu": 1500,
+     "name": "XrayVPN",
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "tun"
+   },
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-1"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "only ru=true tun=false": {
+  "inbounds": [
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-1"
+    },
+    {
+     "inboundTag": [
+      "local"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-2"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-3"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-4"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-5"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-6"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-7"
+    }
+   ]
+  },
+  "stats": {}
+ },
+ "only ru=true tun=true": {
+  "inbounds": [
+   {
+    "protocol": "tun",
+    "settings": {
+     "autoOutboundsInterface": "auto",
+     "autoSystemRoutingTable": [
+      "0.0.0.0/5",
+      "8.0.0.0/7",
+      "11.0.0.0/8",
+      "12.0.0.0/6",
+      "16.0.0.0/4",
+      "32.0.0.0/3",
+      "64.0.0.0/2",
+      "128.0.0.0/3",
+      "160.0.0.0/5",
+      "168.0.0.0/8",
+      "169.0.0.0/9",
+      "169.128.0.0/10",
+      "169.192.0.0/11",
+      "169.224.0.0/12",
+      "169.240.0.0/13",
+      "169.248.0.0/14",
+      "169.252.0.0/15",
+      "169.255.0.0/16",
+      "170.0.0.0/7",
+      "172.0.0.0/12",
+      "172.32.0.0/11",
+      "172.64.0.0/10",
+      "172.128.0.0/9",
+      "173.0.0.0/8",
+      "174.0.0.0/7",
+      "176.0.0.0/4",
+      "192.0.0.0/9",
+      "192.128.0.0/11",
+      "192.160.0.0/13",
+      "192.169.0.0/16",
+      "192.170.0.0/15",
+      "192.172.0.0/14",
+      "192.176.0.0/12",
+      "192.192.0.0/10",
+      "193.0.0.0/8",
+      "194.0.0.0/7",
+      "196.0.0.0/6",
+      "200.0.0.0/5",
+      "208.0.0.0/4",
+      "224.0.0.0/3"
+     ],
+     "gateway": [
+      "172.19.0.1/30"
+     ],
+     "mtu": 1500,
+     "name": "XrayVPN",
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "tun"
+   },
+   {
+    "listen": "127.0.0.1",
+    "port": 10808,
+    "protocol": "mixed",
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "userLevel": 8
+    },
+    "sniffing": {
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "enabled": true
+    },
+    "tag": "local"
+   }
+  ],
+  "log": {
+   "access": "none",
+   "dnsLog": false,
+   "loglevel": "warning"
+  },
+  "outbounds": [
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-1"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "address": "1.2.3.4",
+     "level": 8,
+     "method": "aes-128-gcm",
+     "password": "pass",
+     "port": 8388
+    },
+    "tag": "srv-2"
+   }
+  ],
+  "policy": {
+   "levels": {
+    "8": {
+     "connIdle": 7200,
+     "downlinkOnly": 1,
+     "handshake": 4,
+     "uplinkOnly": 1
+    }
+   },
+   "system": {
+    "statsOutboundDownlink": true,
+    "statsOutboundUplink": true
+   }
+  },
+  "routing": {
+   "balancers": [
+    {
+     "selector": [
+      "srv-"
+     ],
+     "tag": "proxy"
+    }
+   ],
+   "domainStrategy": "AsIs",
+   "rules": [
+    {
+     "network": "udp",
+     "outboundTag": "block",
+     "port": "443",
+     "ruleTag": "quic"
+    },
+    {
+     "ip": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "224.0.0.0/4",
+      "255.255.255.255/32",
+      "fc00::/7",
+      "fe80::/10",
+      "ff00::/8"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "lan"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-0"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "local"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-1"
+    },
+    {
+     "inboundTag": [
+      "local"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "ruleTag": "route0-2"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "local"
+     ],
+     "ruleTag": "route0-3"
+    },
+    {
+     "balancerTag": "proxy",
+     "domain": [
+      "ext:ru-geosite.dat:ru-blocked"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-4"
+    },
+    {
+     "domain": [
+      "ext:ru-geosite.dat:category-ru",
+      "ext:ru-geosite.dat:tld-ru",
+      "ext:ru-geosite.dat:ru-available-only-inside"
+     ],
+     "inboundTag": [
+      "tun"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-5"
+    },
+    {
+     "inboundTag": [
+      "tun"
+     ],
+     "ip": [
+      "ext:ru-geoip.dat:ru"
+     ],
+     "outboundTag": "direct",
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-6"
+    },
+    {
+     "balancerTag": "proxy",
+     "inboundTag": [
+      "tun"
+     ],
+     "process": [
+      "putty.exe",
+      "chrome.exe"
+     ],
+     "ruleTag": "route0-7"
+    }
+   ]
+  },
+  "stats": {}
+ }
+}

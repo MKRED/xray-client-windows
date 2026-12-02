@@ -9,6 +9,7 @@ export const P = {
   settings:['M4 6h10','M18 6h2','M4 18h4','M12 18h8','M4 12h2','M10 12h10','M14 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0','M8 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0','M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0'],
   refresh:['M21 12a9 9 0 1 1 -2.6 -6.4','M21 3v6h-6'],
   chevron:['M9 6l6 6l-6 6'],
+  arrow:['M5 12h14','M13 6l6 6l-6 6'],
   x:['M6 6l12 12','M18 6l-12 12'],
   plus:['M12 5v14','M5 12h14'],
   back:['M15 6l-6 6l6 6'],
@@ -31,7 +32,7 @@ export const P = {
 export const ic = n => `<svg class="ic" viewBox="0 0 24 24">${P[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const $ = id => document.getElementById(id);
-export const tabs = [['home','Главная','power'],['servers','Серверы','servers'],['sources','Источники','link'],['stats','Статистика','chart'],['logs','Логи','lines'],['settings','Настройки','settings']];
+export const tabs = [['home','Главная','power'],['servers','Режим','servers'],['sources','Источники','link'],['stats','Статистика','chart'],['logs','Логи','lines'],['settings','Настройки','settings']];
 export const splitNames = {all:'Все программы', only:'Только выбранные', except:'Кроме выбранных'};
 let toastT;
 export function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }
@@ -46,7 +47,7 @@ export function ago(iso){
   const m = Math.round((Date.now()-new Date(iso))/60000);
   return m<1?'только что':m<60?m+' мин назад':Math.round(m/60)+' ч назад';
 }
-export const modeNames = {fastest:'Быстрый', priority:'Приоритет', manual:'Вручную'};
+export const modeNames = {fastest:'Быстрый', priority:'Приоритет', manual:'Вручную', routes:'Маршруты'};
 export const blockTypes = {
   subKeywords:['Серверы подписки по словам','Из одной подписки — только серверы, в названии которых есть нужные слова'],
   subscription:['Вся подписка','Все включённые серверы подписки'],

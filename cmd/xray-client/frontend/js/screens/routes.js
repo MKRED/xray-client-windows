@@ -1,0 +1,167 @@
+// Режим «Маршруты»: список на вкладке «Режим», редактор маршрута и список на главной.
+// Каждое действие сразу меняет экран (act), служба применяет его без переподключения.
+import {render} from '../render.js';
+import {S, act, call} from '../state.js';
+import {$, blockStatus, blockTypes, esc, ic, pc, plural, pt, toast} from '../ui.js';
+
+export const routeColors = ['#3DDC84','#6EA8FE','#F5B971','#C792EA','#FF8A80','#4DD0E1'];
+const DIRECT = 'direct';
+const routes = () => S.st?.settings?.routes || [];
+const stateOf = id => (S.st?.routes || []).find(x=>x.id===id);
+const srv = id => S.st?.servers?.find(x=>x.id===id);
+const live = () => S.st?.state==='on' && S.st?.settings?.mode==='routes';
+const proxyRoute = s => s.proxyRoute || s.routes[0]?.id || DIRECT;
+const isDir = a => /[\\/]$/.test(a);
+const appLabel = a => isDir(a) ? a.split(/[\\/]/).filter(Boolean).pop() : a.replace(/\.exe$/i,'');
+const newId = () => [...crypto.getRandomValues(new Uint8Array(4))].map(b=>b.toString(16).padStart(2,'0')).join('');
+
+// Справа: пинг сервера маршрута или запасной вариант
+function nowRight(r){
+  if (!live()) return '';
+  const rs = stateOf(r.id), c = srv(rs?.current);
+  if (c) return `<span class="ping ${pc(c.pingMs)}">${pt(c.pingMs)}</span>`;
+  if (rs?.fallback) return `<span class="${r.fallback==='direct'?'y':'r'}" style="font-size:13px;white-space:nowrap">${r.fallback==='direct'?'напрямую':'нет серверов'}</span>`;
+  return '';
+}
+function nowLine(r){
+  const rs = stateOf(r.id), c = srv(rs?.current), i = rs?.blocks?.findIndex(b=>b.status==='active') ?? -1;
+  if (!live()) return plural(r.blocks.length,'блок','блока','блоков',1);
+  if (c) return esc(c.name) + (i>=0 ? ` · блок ${i+1} из ${r.blocks.length}` : '');
+  if (rs?.fallback) return r.fallback==='direct' ? 'Рабочих серверов нет, идёт напрямую' : 'Рабочих серверов нет, без интернета';
+  return 'Выбираю сервер…';
+}
+const restName = s => s.restRoute===DIRECT ? 'напрямую' : 'как «' + (routes().find(x=>x.id===s.restRoute)?.name||'') + '»';
+
+// Главная: маршруты вместо карточки текущего сервера
+export function homeRoutes(){
+  const s = S.st.settings;
+  return `<div class="card list rlist">${routes().map(r=>{ const c = srv(stateOf(r.id)?.current);
+    return `<div class="it pick" data-ropen="${esc(r.id)}"><i class="bar2" style="background:${esc(r.color)}"></i><div class="grow" style="min-width:0"><div class="nm">${esc(r.name)}</div>
+    <div class="mt ell">${plural(r.apps.length,'программа','программы','программ',1)} · ${c&&live() ? esc(c.name) : '—'}</div></div>${nowRight(r)}</div>`; }).join('')}
+    <div class="it pick" data-tab="servers"><i class="bar2" style="background:#3A3F4A"></i><div class="grow"><div class="nm mu">Остальные программы</div><div class="mt">${esc(restName(s))}</div></div>${ic('chevron')}</div></div>`;
+}
+
+// Выбор «Напрямую или маршрут»: «Напрямую» отдельной кнопкой, маршруты — с цветной точкой
+const pickSeg = (attr, cur) => `<div class="seg rseg"><button class="dir" ${attr}="${DIRECT}" aria-pressed="${cur===DIRECT}">${ic('arrow')}Напрямую, без VPN</button>${routes().length?'<span class="sep"></span>':''}${routes().map(r=>`<button ${attr}="${esc(r.id)}" aria-pressed="${cur===r.id}"><i style="background:${esc(r.color)}"></i>${esc(r.name)}</button>`).join('')}</div>`;
+
+// «Режим» → «Маршруты»
+export function routesList(){
+  const s = S.st.settings;
+  return routes().map(r=>`<div class="card rc pick" data-ropen="${esc(r.id)}"><i class="bar2" style="background:${esc(r.color)}"></i><div class="rcb">
+      <div class="row"><div class="grow" style="min-width:0"><div class="nm" style="font-size:16px">${esc(r.name)}</div><div class="mt ell">${nowLine(r)}</div></div>${nowRight(r)}</div>
+      <div class="chips2">${r.apps.slice(0,6).map(a=>`<span class="tag">${isDir(a)?'📁 ':''}${esc(appLabel(a))}</span>`).join('')}${r.apps.length>6?`<span class="tag">+${r.apps.length-6}</span>`:''}${r.apps.length?'':'<span class="mt">Добавьте программы</span>'}</div></div></div>`).join('')
+  + `<button class="btn o" data-ract="add" style="justify-content:center">${ic('plus')} Новый маршрут</button>
+  <h2>ОСТАЛЬНЫЕ</h2>
+  <div class="card col"><div class="n2">Остальные программы</div><div class="mt">Всё, что не попало ни в один маршрут, в том числе службы Windows</div>${pickSeg('data-rrest', s.restRoute)}</div>
+  <div class="card col"><div class="n2">Локальный прокси 127.0.0.1:${s.proxyPort}</div><div class="mt">Программа из маршрута и через прокси идёт своим маршрутом. Остальные клиенты прокси:</div>${pickSeg('data-rproxy', proxyRoute(s))}</div>
+  <div class="mt dim">Правки маршрутов применяются сразу и не трогают TUN: открытые соединения, в том числе PuTTY, продолжают работать на прежнем сервере.</div>`;
+}
+
+// Редактор маршрута
+export function routeView(){
+  const r = routes().find(x=>x.id===S.route);
+  if (!r) { S.route = null; return ''; }
+  const others = new Map(routes().filter(x=>x!==r).flatMap(x=>x.apps.map(a=>[a.toLowerCase(), x.name])));
+  const has = p => r.apps.some(a=>a.toLowerCase()===p.toLowerCase());
+  const procs = S.procs.filter(p=>!has(p));
+  const rs = stateOf(r.id), on = live();
+  return `<div class="scr"><div class="hd"><button class="sq" data-ract="back" title="Назад">${ic('back')}</button>
+    <div class="grow" style="min-width:0"><div class="lbl" style="color:${esc(r.color)}">МАРШРУТ</div><input class="f ttl" id="rName" value="${esc(r.name)}" spellcheck="false" aria-label="Название маршрута"></div></div>
+  <div class="row" style="gap:10px;flex-wrap:wrap">${routeColors.map(c=>`<button class="dotc ${c===r.color?'on':''}" data-rcolor="${c}" style="background:${c}" aria-label="Цвет"></button>`).join('')}</div>
+  <h2>ПРОГРАММЫ · ${r.apps.length}</h2>
+  <div class="card list">${r.apps.map(a=>`<div class="it"><span class="pico">${isDir(a)?'📁':esc(appLabel(a)[0]?.toUpperCase()||'?')}</span><div class="grow" style="min-width:0"><div class="n2 ell">${esc(isDir(a)?'Папка '+a:a)}</div>${isDir(a)?'<div class="mt">все программы из этой папки и вложенных</div>':''}</div><button class="x" data-rrm="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') || '<div class="it mt">Пока пусто: добавьте программы ниже</div>'}</div>
+  ${procs.length ? `<div class="mt">Запущенные сейчас — нажмите, чтобы добавить. Программа может быть только в одном маршруте.</div>
+  <div class="chips2">${procs.map(p=>`<button class="tag add" data-radd="${esc(p)}">${ic('plus')}${esc(appLabel(p))}${others.has(p.toLowerCase())?`<small> из «${esc(others.get(p.toLowerCase()))}»</small>`:''}</button>`).join('')}</div>` : ''}
+  <div class="row"><input class="f" id="rIn" placeholder="program.exe или папка C:\\Games\\" spellcheck="false"><button class="btn o" data-ract="addIn">Добавить</button></div>
+  <h2>СЕРВЕРЫ · БЛОКИ ПО ПОРЯДКУ</h2>
+  ${r.blocks.map((b,i)=>{ const bs = rs?.blocks?.[i], [sl,sc] = blockStatus[bs?.status]||['',''], act = bs?.status==='active' && on, cur = srv(rs?.current);
+    return `<div class="card blk pick ${act?'on':''}" data-rblk="${i}" data-flip="rb-${esc(b.id)}"><div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${act?'g':sc}">${esc(blockTypes[b.type]?.[0].toUpperCase()||'')}${on&&sl?' · '+sl:''}</div><div class="nm">${esc(bs?.title||'')}</div></div>
+    <button class="ib2" data-rmv="${i}" data-dir="-1" title="Выше" ${i?'':'disabled'}>${ic('up')}</button><button class="ib2" data-rmv="${i}" data-dir="1" title="Ниже" ${i<r.blocks.length-1?'':'disabled'}>${ic('down')}</button></div>
+    ${act&&cur?`<div class="inset"><div class="cur"><b>${esc(cur.name)}</b><span class="g">${pt(cur.pingMs)} ✓</span></div></div>`:`<div class="mt">${bs ? plural(bs.servers.length,'сервер','сервера','серверов',1) + ' · рабочих ' + bs.working.length : ''}</div>`}
+    ${b.maxPingMs ? `<div><span class="cond">только если пинг < ${b.maxPingMs} мс</span></div>` : ''}</div>`; }).join('') || '<div class="card mt">Блоков нет: маршрут сразу идёт по запасному варианту ниже.</div>'}
+  <button class="btn o" data-ract="blk" style="justify-content:center">${ic('plus')} Добавить блок</button>
+  <h2>ЕСЛИ НИ ОДИН СЕРВЕР НЕ РАБОТАЕТ</h2>
+  <div class="seg">${[['block','Без интернета'],['direct','Напрямую']].map(([k,t])=>`<button data-rfb="${k}" aria-pressed="${r.fallback===k}">${t}</button>`).join('')}</div>
+  <div class="mt">${r.fallback==='block' ? 'Программы маршрута ничего не отправят мимо VPN.' : 'Программы маршрута пойдут без VPN, пока не появится рабочий сервер.'}</div>
+  <button class="btn d" data-ract="del" style="align-self:flex-start">Удалить маршрут</button></div>`;
+}
+
+// Сохранить маршрут: экран меняется сразу, служба применяет без переподключения
+export function saveRoute(r, apply, msg){
+  return act(apply, async ()=>{ await call('saveRoute', structuredClone(r)); if (msg) toast(msg); });
+}
+// Блоки маршрута редактируются тем же редактором, что и в «Приоритете» (blocks.js)
+export function saveRouteBlock(rid, b, isNew){
+  const r = routes().find(x=>x.id===rid); if (!r) return;
+  return saveRoute(r, ()=>{ if (isNew) { b.id ||= newId(); r.blocks.push(b); } else r.blocks = r.blocks.map(x=>x.id===b.id?b:x); }, isNew?'Блок добавлен':'Блок сохранён');
+}
+export function deleteRouteBlock(rid, id){
+  const r = routes().find(x=>x.id===rid); if (!r) return;
+  const i = r.blocks.findIndex(x=>x.id===id);
+  return saveRoute(r, ()=>{ r.blocks.splice(i,1); stateOf(rid)?.blocks?.splice(i,1); }, 'Блок удалён');
+}
+
+function addApps(r, names, msg){
+  return saveRoute(r, ()=>{
+    for (const n of names){
+      // одна программа — один маршрут
+      routes().forEach(x=>{ if (x!==r) x.apps = x.apps.filter(a=>a.toLowerCase()!==n.toLowerCase()); });
+      if (!r.apps.some(a=>a.toLowerCase()===n.toLowerCase())) r.apps.push(n);
+    }
+  }, msg);
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-ropen],[data-ract],[data-rrest],[data-rproxy],[data-rcolor],[data-rrm],[data-radd],[data-rmv],[data-rfb],[data-rblk]');
+  if (!t || t.disabled) return;
+  const d = t.dataset, s = S.st.settings, r = routes().find(x=>x.id===S.route);
+  if (d.ropen){ S.tab = 'servers'; S.blk = null; S.route = d.ropen; render(true); $('main').scrollTop = 0; loadProcs(); return; }
+  if (d.rrest){ if (d.rrest===s.restRoute) return; return act(()=>{ s.restRoute = d.rrest; }, async ()=>{ await call('setRestRoutes', {rest:d.rrest}); toast('Остальные программы: ' + restName(s) + ', без переподключения'); }); }
+  if (d.rproxy){ if (d.rproxy===proxyRoute(s)) return; return act(()=>{ s.proxyRoute = d.rproxy; }, ()=>call('setRestRoutes', {proxy:d.rproxy})); }
+  if (d.rblk){ if (e.target.closest('[data-rmv]')) return; const b = r.blocks[+d.rblk]; S.blk = {draft:structuredClone(b), isNew:false, route:r.id}; render(true); $('main').scrollTop = 0; return; }
+  if (!r && !d.ract) return;
+  if (d.rcolor) return saveRoute(r, ()=>{ r.color = d.rcolor; });
+  if (d.rrm) return saveRoute(r, ()=>{ r.apps = r.apps.filter(a=>a!==d.rrm); }, 'Убрано, открытые соединения не тронуты');
+  if (d.radd) return addApps(r, [d.radd], 'Добавлено без переподключения');
+  if (d.rmv){ e.stopPropagation(); const i = +d.rmv, j = i + +d.dir;
+    return saveRoute(r, ()=>{ S.moved = {id:'rb-'+r.blocks[i].id, at:Date.now()}; [r.blocks[i], r.blocks[j]] = [r.blocks[j], r.blocks[i]]; const bs = stateOf(r.id)?.blocks; if (bs?.[j]) [bs[i], bs[j]] = [bs[j], bs[i]]; }); }
+  if (d.rfb){ if (d.rfb===r.fallback) return; return saveRoute(r, ()=>{ r.fallback = d.rfb; }); }
+  switch(d.ract){
+    case 'back': S.route = null; render(true); return;
+    case 'add': {
+      const sub = s.subscriptions.find(x=>x.enabled);
+      const nr = {id:newId(), name:'Новый маршрут', color:routeColors[routes().length % routeColors.length], apps:[], fallback:'block',
+        blocks: sub ? [{id:newId(), type:'subscription', sub:sub.id, keywords:[], maxPingMs:0}] : []};
+      S.route = nr.id; loadProcs();
+      await saveRoute(nr, ()=>{ s.routes = [...routes(), nr]; S.st.routes = [...(S.st.routes||[]), {id:nr.id, current:'', fallback:false, blocks:[]}]; }, 'Маршрут добавлен');
+      setTimeout(()=>{ const n = $('rName'); n?.focus(); n?.select(); }, 0);
+      return;
+    }
+    case 'addIn': { let v = $('rIn').value.trim(); if (!v) return;
+      if (!isDir(v) && !/[\\/]/.test(v) && !/\.exe$/i.test(v)) v += '.exe';
+      $('rIn').value = ''; return addApps(r, [v], 'Добавлено без переподключения'); }
+    case 'blk': S.blk = {pick:true, route:r.id}; render(true); $('main').scrollTop = 0; return;
+    case 'del': {
+      const {dialog} = await import('../dialog.js');
+      return dialog({title:`Удалить «${r.name}»?`, text:`Его программы перейдут к остальным: ${restName(s)}.`, ok:'Удалить', danger:true}, async ()=>{
+        S.route = null; s.routes = routes().filter(x=>x!==r); S.st.routes = (S.st.routes||[]).filter(x=>x.id!==r.id);
+        if (s.restRoute===r.id) s.restRoute = DIRECT; if (s.proxyRoute===r.id) s.proxyRoute = DIRECT;
+        render(true); await call('deleteRoute', {id:r.id}); toast('Маршрут удалён');
+      });
+    }
+  }
+});
+// Название: сохраняется по Enter или при уходе из поля, экран не перерисовывается на каждую букву
+document.addEventListener('change', e => {
+  if (e.target.id!=='rName') return;
+  const r = routes().find(x=>x.id===S.route), v = e.target.value.trim();
+  if (r && v && v!==r.name) saveRoute(r, ()=>{ r.name = v; });
+});
+document.addEventListener('keydown', e => {
+  if (e.key==='Enter' && e.target.id==='rIn') document.querySelector('[data-ract=addIn]')?.click();
+  if (e.key==='Enter' && e.target.id==='rName') e.target.blur();
+});
+async function loadProcs(){
+  try { const {backend} = await import('../backend.js'); S.procs = (await backend.processes()) || []; } catch {}
+  if (S.route) render();
+}

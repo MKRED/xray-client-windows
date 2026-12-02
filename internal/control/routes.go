@@ -1,0 +1,285 @@
+package control
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mkred/xray-client-windows/internal/api"
+	"github.com/mkred/xray-client-windows/internal/engine"
+	"github.com/mkred/xray-client-windows/internal/xconf"
+)
+
+// Режим «Маршруты» — перенос маршрутов Android-версии. У каждого маршрута в ядре свой
+// балансировщик r-<id>: сервер маршрута меняется его целью, программы — заменой правил.
+// TUN не пересоздаётся ни при выборе сервера, ни при правке маршрутов, ни при смене режима.
+
+// routesLocked — маршруты для ядра; nil — сейчас не режим «Маршруты».
+func (c *Controller) routesLocked() *xconf.Routes {
+	if c.s.Mode != api.ModeRoutes {
+		return nil
+	}
+	r := &xconf.Routes{List: []xconf.Route{}}
+	for _, rt := range c.s.Routes {
+		r.List = append(r.List, xconf.Route{Tag: xconf.RouteTag(rt.ID), Apps: rt.Apps})
+	}
+	if c.s.RestRoute != api.RouteDirect {
+		r.Rest = xconf.RouteTag(c.s.RestRoute)
+	}
+	if p := c.s.ProxyRouteID(); p != api.RouteDirect {
+		r.Proxy = xconf.RouteTag(p)
+	}
+	return r
+}
+
+// applyRoutesLocked передаёт ядру маршруты после смены режима или правки маршрутов.
+func (c *Controller) applyRoutesLocked() error {
+	if c.e == nil {
+		return nil
+	}
+	return c.e.SetRoutes(c.routesLocked())
+}
+
+// cleanRouteApps — программы без пустых строк и повторов. Регистр сохраняется: ядро
+// сравнивает имена с учётом регистра, а варианты добавляет xconf.ProcessNames.
+func cleanRouteApps(in []string) []string {
+	out := []string{}
+	for _, a := range in {
+		a = strings.TrimSpace(a)
+		if a != "" && !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, a) }) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// targetNameLocked — название цели маршрута для журнала: сервер или запасной вариант.
+func (c *Controller) targetNameLocked(tag string) string {
+	switch tag {
+	case xconf.DirectTag:
+		return "напрямую"
+	case xconf.BlockTag:
+		return "без интернета"
+	}
+	return c.nameLocked(tag)
+}
+
+func fallbackTag(r api.Route) string {
+	if r.Fallback == api.FallbackDirect {
+		return xconf.DirectTag
+	}
+	return xconf.BlockTag
+}
+
+// selectRoutes — выбор сервера для каждого маршрута, как reselect для одного «Приоритета».
+// Маршрут без рабочих серверов уходит на запасной вариант; как только рабочий появился —
+// сразу на него.
+func (c *Controller) selectRoutes(e *engine.Engine, cause string, first bool) {
+	c.mu.Lock()
+	routes := slices.Clone(c.s.Routes)
+	c.mu.Unlock()
+	sc := c.scorer(e)
+	delays := map[string]int{} // замеры этого выбора, общие для всех маршрутов
+	for _, r := range routes {
+		btag := xconf.RouteTag(r.ID)
+		cur := e.RouteTarget(btag)
+		ch, none := c.pickBlocks(e, r.Blocks, cur, first, cause != "", sc, r.ID, delays)
+		if none {
+			if fb := fallbackTag(r); cur != fb {
+				ch = &choice{fb, "нет рабочих серверов"}
+			}
+		}
+		if ch == nil || ch.tag == cur {
+			continue
+		}
+		reason := ch.reason
+		if cause != "" {
+			reason = cause + " · " + reason
+		}
+		c.mu.Lock()
+		gone := c.e != e || e.RouteTarget(btag) != cur || !slices.ContainsFunc(c.s.Routes, func(x api.Route) bool { return x.ID == r.ID })
+		if !gone {
+			if err := e.UseRoute(btag, ch.tag); err != nil {
+				slog.Warn("маршрут: не переключился", "route", r.Name, "err", err)
+			} else {
+				from, to := c.targetNameLocked(cur), c.targetNameLocked(ch.tag)
+				kind := switchKind(ch.reason, cause)
+				if none {
+					kind = api.SwitchFail
+				}
+				c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: from, To: to, Kind: kind, Reason: "«" + r.Name + "» · " + reason})
+				slog.Info("маршрут: новые соединения идут через другой сервер, открытые и TUN не тронуты",
+					"route", r.Name, "from", from, "to", to, "reason", reason)
+			}
+		}
+		c.mu.Unlock()
+	}
+}
+
+// routeTagsLocked — серверы, на которых сейчас стоят маршруты (без запасных вариантов).
+func (c *Controller) routeTagsLocked(e *engine.Engine) []string {
+	var out []string
+	for _, r := range c.s.Routes {
+		if t := e.RouteTarget(xconf.RouteTag(r.ID)); t != xconf.DirectTag && t != xconf.BlockTag && t != "" && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// activeTagsLocked — серверы, через которые сейчас идут новые соединения: в «Маршрутах» —
+// серверы маршрутов, иначе текущий. Им статистика начисляет время.
+func (c *Controller) activeTagsLocked(e *engine.Engine) []string {
+	if c.s.Mode == api.ModeRoutes {
+		return c.routeTagsLocked(e)
+	}
+	return []string{e.Current()}
+}
+
+// routeStatesLocked — маршруты для окна.
+func (c *Controller) routeStatesLocked() []api.RouteState {
+	out := make([]api.RouteState, 0, len(c.s.Routes))
+	for _, r := range c.s.Routes {
+		st := api.RouteState{ID: r.ID}
+		cur := ""
+		if c.e != nil && c.s.Mode == api.ModeRoutes {
+			t := c.e.RouteTarget(xconf.RouteTag(r.ID))
+			st.Fallback = t == xconf.DirectTag || t == xconf.BlockTag
+			if p, ok := c.e.Profile(t); ok {
+				cur = p.ID()
+			}
+		}
+		st.Current = cur
+		st.Blocks = c.blockStatesOfLocked(r.Blocks, cur)
+		out = append(out, st)
+	}
+	return out
+}
+
+// SaveRoute добавляет маршрут (пустой ID) или меняет существующий. Программы, которые
+// уже были в других маршрутах, оттуда убираются: одна программа — один маршрут.
+func (c *Controller) SaveRoute(r api.Route) (string, error) {
+	r.Name = strings.TrimSpace(r.Name)
+	if r.Name == "" {
+		r.Name = "Маршрут"
+	}
+	r.Apps = cleanRouteApps(r.Apps)
+	if r.Blocks == nil {
+		r.Blocks = []api.Block{}
+	}
+	for i := range r.Blocks {
+		b := &r.Blocks[i]
+		if err := checkBlock(b); err != nil {
+			return "", err
+		}
+		if b.ID == "" || b.ID == api.AnyBlock {
+			b.ID = api.NewID()
+		}
+	}
+	if r.Fallback != api.FallbackDirect {
+		r.Fallback = api.FallbackBlock
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// Окно само придумывает id нового маршрута, чтобы показать его сразу, до ответа службы
+	if !validID(r.ID) {
+		r.ID = api.NewID()
+	}
+	if i := slices.IndexFunc(c.s.Routes, func(x api.Route) bool { return x.ID == r.ID }); i >= 0 {
+		c.s.Routes[i] = r
+	} else {
+		c.s.Routes = append(c.s.Routes, r)
+	}
+	for i := range c.s.Routes {
+		if o := &c.s.Routes[i]; o.ID != r.ID {
+			o.Apps = slices.DeleteFunc(o.Apps, func(a string) bool {
+				return slices.ContainsFunc(r.Apps, func(x string) bool { return strings.EqualFold(x, a) })
+			})
+		}
+	}
+	slog.Info("маршрут сохранён", "route", r.Name, "apps", strings.Join(r.Apps, ","), "blocks", len(r.Blocks), "fallback", r.Fallback)
+	return r.ID, c.routesChangedLocked()
+}
+
+// validID — id маршрута годится для тега ядра: 1–16 латинских букв и цифр.
+func validID(id string) bool {
+	if id == "" || len(id) > 16 {
+		return false
+	}
+	for _, ch := range id {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// DeleteRoute удаляет маршрут; его программы переходят к остальным.
+func (c *Controller) DeleteRoute(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(c.s.Routes)
+	c.s.Routes = slices.DeleteFunc(c.s.Routes, func(x api.Route) bool { return x.ID == id })
+	if len(c.s.Routes) == n {
+		return errors.New("маршрут не найден")
+	}
+	delete(c.pends, id)
+	c.s.Normalize() // остальные программы и прокси, если шли этим маршрутом
+	return c.routesChangedLocked()
+}
+
+// MoveRoute сдвигает маршрут в списке на dir позиций.
+func (c *Controller) MoveRoute(id string, dir int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.IndexFunc(c.s.Routes, func(x api.Route) bool { return x.ID == id })
+	j := i + dir
+	if i < 0 || j < 0 || j >= len(c.s.Routes) {
+		return errors.New("маршрут нельзя сдвинуть")
+	}
+	c.s.Routes[i], c.s.Routes[j] = c.s.Routes[j], c.s.Routes[i]
+	return c.routesChangedLocked()
+}
+
+// SetRestRoutes задаёт, куда идут остальные программы TUN и остальные клиенты локального
+// прокси: RouteDirect или id маршрута. Пустая строка — не менять.
+func (c *Controller) SetRestRoutes(rest, proxy string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ok := func(id string) bool {
+		return id == api.RouteDirect || slices.ContainsFunc(c.s.Routes, func(x api.Route) bool { return x.ID == id })
+	}
+	if rest != "" {
+		if !ok(rest) {
+			return errors.New("маршрут не найден")
+		}
+		c.s.RestRoute = rest
+	}
+	if proxy != "" {
+		if !ok(proxy) {
+			return errors.New("маршрут не найден")
+		}
+		c.s.ProxyRoute = proxy
+	}
+	slog.Info("остальные программы и прокси", "rest", c.s.RestRoute, "proxy", c.s.ProxyRouteID())
+	return c.routesChangedLocked()
+}
+
+// routesChangedLocked сохраняет маршруты и в режиме «Маршруты» применяет их на ходу.
+func (c *Controller) routesChangedLocked() error {
+	if err := c.saveLocked(); err != nil {
+		return err
+	}
+	if c.e == nil || c.s.Mode != api.ModeRoutes {
+		return nil
+	}
+	if err := c.applyRoutesLocked(); err != nil {
+		return fmt.Errorf("маршруты не применились: %w", err)
+	}
+	slog.Info("маршруты применены без переподключения", "routes", len(c.s.Routes))
+	go c.reselect(c.e, "изменены маршруты", false)
+	return nil
+}

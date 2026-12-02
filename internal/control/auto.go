@@ -76,14 +76,20 @@ func (c *Controller) monitor(e *engine.Engine, stop chan struct{}) {
 			c.reselect(e, "", false)
 			continue
 		}
-		cur := e.Current()
-		if cur == "" {
-			continue
-		}
-		if d := c.measure(e, cur); d <= 0 && mode != api.ModeManual {
-			slog.Info("текущий сервер не ответил — проверяю все серверы", "server", c.name(e, cur))
-			lastFull = time.Now()
-			c.reselect(e, "", false)
+		// Текущий сервер, а в «Маршрутах» — серверы всех маршрутов
+		c.mu.Lock()
+		tags := c.activeTagsLocked(e)
+		c.mu.Unlock()
+		for _, cur := range tags {
+			if cur == "" {
+				continue
+			}
+			if d := c.measure(e, cur); d <= 0 && mode != api.ModeManual {
+				slog.Info("текущий сервер не ответил — проверяю все серверы", "server", c.name(e, cur))
+				lastFull = time.Now()
+				c.reselect(e, "", false)
+				break
+			}
 		}
 	}
 }
@@ -231,6 +237,11 @@ func (c *Controller) reselect(e *engine.Engine, cause string, first bool) {
 		c.mu.Unlock()
 	}()
 
+	if mode == api.ModeRoutes {
+		defer c.saveStats()
+		c.selectRoutes(e, cause, first)
+		return
+	}
 	cur := e.Current()
 	var ch *choice
 	switch mode {
@@ -285,7 +296,7 @@ func (c *Controller) name(e *engine.Engine, tag string) string {
 
 // SetMode меняет режим выбора и сразу применяет его.
 func (c *Controller) SetMode(mode string) error {
-	if mode != api.ModeFastest && mode != api.ModePriority && mode != api.ModeManual {
+	if mode != api.ModeFastest && mode != api.ModePriority && mode != api.ModeManual && mode != api.ModeRoutes {
 		return fmt.Errorf("неизвестный режим %q", mode)
 	}
 	c.mu.Lock()
@@ -293,8 +304,16 @@ func (c *Controller) SetMode(mode string) error {
 	if c.s.Mode == mode {
 		return nil
 	}
+	was := c.s.Mode
 	c.s.Mode = mode
 	slog.Info("режим выбора сервера", "mode", mode)
+	if was == api.ModeRoutes || mode == api.ModeRoutes {
+		// Правила меняются на ходу, TUN и открытые соединения не трогаются
+		if err := c.applyRoutesLocked(); err != nil {
+			c.s.Mode = was
+			return fmt.Errorf("режим не сменился: %w", err)
+		}
+	}
 	if err := c.saveLocked(); err != nil {
 		return err
 	}

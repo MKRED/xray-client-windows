@@ -5,6 +5,7 @@ package xconf
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/mkred/xray-client-windows/internal/links"
@@ -45,6 +46,40 @@ type Options struct {
 	Apps      []string
 	BlockQuic bool
 	BypassRu  bool // российские сайты напрямую; нужны файлы GeoIPFile и GeoSiteFile
+	// Routes — режим «Маршруты»; nil — обычные режимы (Split/Apps).
+	Routes *Routes
+}
+
+// RoutePrefix — начало тега балансировщика маршрута.
+const RoutePrefix = "r-"
+
+// RouteTag — тег балансировщика маршрута с id.
+func RouteTag(id string) string { return RoutePrefix + id }
+
+// Route — маршрут: программы, соединения которых идут через балансировщик Tag.
+type Route struct {
+	Tag  string
+	Apps []string // имена (telegram.exe), полные пути или папки с \ или / на конце
+}
+
+// Routes — режим «Маршруты». Каждый маршрут — свой балансировщик: сервер маршрута
+// меняется целью балансировщика, программы — заменой правил, TUN не трогается.
+type Routes struct {
+	List  []Route
+	Rest  string // балансировщик остальных программ TUN; пусто — напрямую
+	Proxy string // балансировщик остальных клиентов локального прокси; пусто — напрямую
+}
+
+// Balancers — теги балансировщиков маршрутов.
+func (r *Routes) Balancers() []string {
+	if r == nil {
+		return nil
+	}
+	out := make([]string, len(r.List))
+	for i, rt := range r.List {
+		out[i] = rt.Tag
+	}
+	return out
 }
 
 // Базы для обхода российских сайтов — урезанные geoip/geosite из релиза rules Android-версии.
@@ -152,7 +187,7 @@ func Full(o Options, servers map[string]links.Profile) M {
 		"outbounds": outbounds,
 		"routing": M{
 			"domainStrategy": "AsIs",
-			"balancers":      []any{M{"tag": BalancerTag, "selector": []string{ServerPrefix}}},
+			"balancers":      Balancers(o.Routes.Balancers()),
 			"rules":          rules,
 		},
 		"stats": M{},
@@ -163,6 +198,16 @@ func Full(o Options, servers map[string]links.Profile) M {
 			"system": M{"statsOutboundUplink": true, "statsOutboundDownlink": true},
 		},
 	}
+}
+
+// Balancers — «proxy» и балансировщики маршрутов. Все выбирают из серверов, а нужный
+// сервер (или block/direct) служба задаёт целью.
+func Balancers(tags []string) []any {
+	out := []any{M{"tag": BalancerTag, "selector": []string{ServerPrefix}}}
+	for _, t := range tags {
+		out = append(out, M{"tag": t, "selector": []string{ServerPrefix}})
+	}
+	return out
 }
 
 // StaticRules — правила, которые не меняются на ходу. Идут первыми.
@@ -185,21 +230,37 @@ func RouteRules(o Options) []M {
 	// vpn — трафик под условием cond идёт через VPN, а с обходом сначала отсеиваются
 	// российские сайты. Порядок как в Android-версии: заблокированные в РФ — в туннель,
 	// потом российские домены и IP — напрямую.
-	vpn := func(cond M) {
+	via := func(cond M, bal string) {
 		if o.BypassRu {
 			site := func(c string) string { return "ext:" + GeoSiteFile + ":" + c }
 			r = append(r,
-				with(cond, M{"domain": []string{site("ru-blocked")}, "balancerTag": BalancerTag}),
+				with(cond, M{"domain": []string{site("ru-blocked")}, "balancerTag": bal}),
 				with(cond, M{"domain": []string{site("category-ru"), site("tld-ru"), site("ru-available-only-inside")}, "outboundTag": DirectTag}),
 				with(cond, M{"ip": []string{"ext:" + GeoIPFile + ":ru"}, "outboundTag": DirectTag}))
 		}
-		r = append(r, with(cond, M{"balancerTag": BalancerTag}))
+		r = append(r, with(cond, M{"balancerTag": bal}))
 	}
+	tun := []string{TunTag}
+	if rs := o.Routes; rs != nil {
+		// Программа из маршрута идёт своим маршрутом и через TUN, и через локальный прокси
+		for _, rt := range rs.List {
+			if apps := ProcessNames(rt.Apps); len(apps) > 0 {
+				via(M{"inboundTag": []string{TunTag, LocalTag}, "process": apps}, rt.Tag)
+			}
+		}
+		if rs.Proxy != "" {
+			via(M{"inboundTag": []string{LocalTag}}, rs.Proxy)
+		}
+		if rs.Rest != "" {
+			via(M{"inboundTag": tun, "network": "tcp,udp"}, rs.Rest)
+		}
+		return r
+	}
+	vpn := func(cond M) { via(cond, BalancerTag) }
 	// Локальный прокси — всегда через VPN
 	vpn(M{"inboundTag": []string{LocalTag}})
 
 	apps := cleanApps(o.Apps)
-	tun := []string{TunTag}
 	all := M{"inboundTag": tun, "network": "tcp,udp"}
 	switch o.Split {
 	case SplitOnly:
@@ -246,6 +307,40 @@ func cleanApps(apps []string) []string {
 		if a = strings.TrimSpace(a); a != "" {
 			out = append(out, a)
 		}
+	}
+	return out
+}
+
+// ProcessNames — условие process для программ маршрута. Ядро сравнивает имена с учётом
+// регистра (Telegram.exe ≠ telegram.exe), поэтому для имени без пути добавляются варианты
+// «как есть», строчными и с заглавной. Пути и папки — с прямыми слэшами, папка — со слэшем
+// на конце, как ждёт ядро.
+func ProcessNames(apps []string) []string {
+	var out []string
+	add := func(s string) {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	for _, a := range apps {
+		a = strings.TrimSpace(strings.ReplaceAll(a, `\`, "/"))
+		if a == "" {
+			continue
+		}
+		if strings.Contains(a, "/") {
+			if len(a) > 1 && a[1] == ':' {
+				a = strings.ToUpper(a[:1]) + a[1:] // буква диска у Windows заглавная
+			}
+			add(a)
+			continue
+		}
+		if !strings.HasSuffix(strings.ToLower(a), ".exe") {
+			a += ".exe"
+		}
+		low := strings.ToLower(a)
+		add(a)
+		add(low)
+		add(strings.ToUpper(low[:1]) + low[1:])
 	}
 	return out
 }

@@ -1,0 +1,205 @@
+package control
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mkred/xray-client-windows/internal/api"
+)
+
+// Режим «Маршруты» в службе: у маршрута свой сервер по его блокам, запасной вариант,
+// правка маршрута и смена режима на ходу. Открытое соединение («PuTTY») при этом живёт.
+// Программа определяется по процессу — здесь это сам тест через локальный прокси.
+func TestRoutes(t *testing.T) {
+	echo := echoServer(t)
+	portA, portB := freePort(t), freePort(t)
+	srv := ssServers(t, portA, portB)
+	defer srv.Close()
+	slowA, slowB := new(atomic.Int64), new(atomic.Int64)
+	proxyA, proxyB := delayProxy(t, portA, slowA), delayProxy(t, portB, slowB)
+
+	dir := t.TempDir()
+	s := Defaults()
+	s.Tun, s.ProxyPort = false, freePort(t)
+	saveSettings(dir+"/settings.json", s)
+	c := New(dir, "test", false)
+	defer c.Close()
+	c.AddLinks(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#A-nl\nss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#B-de", proxyA, proxyB))
+	ids := map[string]string{}
+	for _, sv := range c.Status().Servers {
+		ids[sv.Name] = sv.ID
+	}
+	self, _ := os.Executable()
+	me := strings.ToUpper(filepath.Base(self)[:1]) + filepath.Base(self)[1:] // регистр не важен
+
+	// Маршрут «Работа»: эта программа, только серверы «b-», нет рабочих — без интернета
+	work, err := c.SaveRoute(api.Route{Name: "Работа", Apps: []string{me, " ", me}, Fallback: "x",
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"b-"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, _ := c.SaveRoute(api.Route{Name: "Браузеры", Apps: []string{"chrome.exe"}, Fallback: api.FallbackDirect,
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"a-"}}}})
+	st := c.Status().Settings
+	if len(st.Routes) != 2 || len(st.Routes[0].Apps) != 1 || st.Routes[0].Fallback != api.FallbackBlock || st.ProxyRouteID() != work || st.RestRoute != api.RouteDirect {
+		t.Fatalf("%+v", st)
+	}
+	if err := c.SetMode(api.ModeRoutes); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	route := func(id string) api.RouteState {
+		for _, r := range c.Status().Routes {
+			if r.ID == id {
+				return r
+			}
+		}
+		t.Fatalf("нет маршрута %s", id)
+		return api.RouteState{}
+	}
+	waitFor(t, "маршруты на своих серверах", func() bool {
+		return route(work).Current == ids["B-de"] && route(web).Current == ids["A-nl"] && !c.Status().Checking
+	})
+	if b := route(work).Blocks; len(b) != 1 || b[0].Status != "active" {
+		t.Fatalf("%+v", b)
+	}
+
+	putty := socks(t, s.ProxyPort, echo)
+	defer putty.Close()
+	rd := bufio.NewReader(putty)
+	upB := traffic(c, "B-de")
+	echoLine(t, putty, rd, "via work route")
+	if traffic(c, "B-de") <= upB {
+		t.Fatal("программа маршрута «Работа» прошла не через B")
+	}
+
+	// Маршрут перенастроили на «a-»: новые соединения идут через A, PuTTY остаётся на B
+	if _, err := c.SaveRoute(api.Route{ID: work, Name: "Работа", Apps: []string{me},
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"a-"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "маршрут на A", func() bool { return route(work).Current == ids["A-nl"] })
+	upB = traffic(c, "B-de")
+	echoLine(t, putty, rd, "after route edit")
+	if traffic(c, "B-de") <= upB {
+		t.Fatal("открытое соединение ушло с B")
+	}
+
+	// A упал: «Работа» — без интернета, «Браузеры» — напрямую
+	slowA.Store(-1)
+	waitFor(t, "запасные варианты", func() bool { return route(work).Fallback && route(web).Fallback })
+	if tryEcho(s.ProxyPort, echo) == nil {
+		t.Fatal("маршрут без интернета пропустил соединение")
+	}
+	echoLine(t, putty, rd, "during fallback")
+	sw := c.Stats().Switch
+	if len(sw) == 0 || sw[0].Kind != api.SwitchFail || !strings.Contains(sw[0].Reason, "нет рабочих серверов") {
+		t.Fatalf("%+v", sw)
+	}
+	// Ожил — маршрут сразу возвращается на сервер
+	slowA.Store(0)
+	waitFor(t, "возврат с запасного", func() bool { return route(work).Current == ids["A-nl"] })
+	if err := tryEcho(s.ProxyPort, echo); err != nil {
+		t.Fatal(err)
+	}
+
+	// Программа переехала в другой маршрут — из старого она убирается
+	if _, err := c.SaveRoute(api.Route{ID: web, Name: "Браузеры", Apps: []string{"chrome.exe", strings.ToLower(me)}, Fallback: api.FallbackDirect,
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"b-"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if a := c.Status().Settings.Routes[0].Apps; len(a) != 0 {
+		t.Fatalf("программа осталась в двух маршрутах: %v", a)
+	}
+
+	// Смена режима туда и обратно — правила на ходу, PuTTY жив
+	if err := c.SetMode(api.ModeFastest); err != nil {
+		t.Fatal(err)
+	}
+	echoLine(t, putty, rd, "after mode fastest")
+	if r := route(work); r.Current != "" || r.Fallback {
+		t.Fatalf("вне режима маршрутов у маршрута нет сервера: %+v", r)
+	}
+	if err := c.SetMode(api.ModeRoutes); err != nil {
+		t.Fatal(err)
+	}
+	echoLine(t, putty, rd, "after mode routes")
+	if err := c.SetRestRoutes(web, api.RouteDirect); err != nil {
+		t.Fatal(err)
+	}
+	if c.SetRestRoutes("nope", "") == nil {
+		t.Fatal("несуществующий маршрут принят")
+	}
+	if err := c.MoveRoute(web, -1); err != nil || c.Status().Settings.Routes[0].ID != web {
+		t.Fatal(err)
+	}
+
+	// Удалённый маршрут: остальные программы снова напрямую
+	if err := c.DeleteRoute(web); err != nil {
+		t.Fatal(err)
+	}
+	if st := c.Status().Settings; st.RestRoute != api.RouteDirect || len(st.Routes) != 1 {
+		t.Fatalf("%+v", st)
+	}
+	echoLine(t, putty, rd, "end")
+
+	// Ручной выбор сервера выключает маршруты, как в Android-версии
+	if err := c.Use(ids["A-nl"]); err != nil {
+		t.Fatal(err)
+	}
+	echoLine(t, putty, rd, "after manual")
+	c.Disconnect()
+	if st := New(dir, "test", false).Status().Settings; st.Mode != api.ModeManual || len(st.Routes) != 1 || st.Routes[0].ID != work {
+		t.Fatalf("%+v", st)
+	}
+}
+
+// traffic — байты через сервер с таким названием с запуска ядра.
+func traffic(c *Controller, name string) int64 {
+	for _, s := range c.Status().Servers {
+		if s.Name == name {
+			return s.Up + s.Down
+		}
+	}
+	return 0
+}
+
+// tryEcho — новое соединение через прокси и один обмен строкой.
+func tryEcho(proxyPort int, target string) error {
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", proxyPort), 3*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	host, port, _ := net.SplitHostPort(target)
+	var p int
+	fmt.Sscan(port, &p)
+	c.Write([]byte{5, 1, 0})
+	b := make([]byte, 2)
+	if _, err := io.ReadFull(c, b); err != nil {
+		return err
+	}
+	c.Write(append(append([]byte{5, 1, 0, 1}, net.ParseIP(host).To4()...), byte(p>>8), byte(p)))
+	head := make([]byte, 10)
+	if _, err := io.ReadFull(c, head); err != nil {
+		return err
+	}
+	io.WriteString(c, "ping\n")
+	got, err := bufio.NewReader(c).ReadString('\n')
+	if err == nil && got != "ping\n" {
+		err = fmt.Errorf("got %q", got)
+	}
+	return err
+}

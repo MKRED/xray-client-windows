@@ -10,6 +10,7 @@ import (
 
 	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/engine"
+	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
 // Режим «Приоритет» — перенос ServerSelector.priority и Blocks.kt из Android-версии.
@@ -140,9 +141,13 @@ func (c *Controller) pingByIDLocked() map[string]int {
 
 // blockStatesLocked — блоки для окна: подходящие и рабочие серверы, состояние.
 func (c *Controller) blockStatesLocked(current string) []api.BlockState {
+	return c.blockStatesOfLocked(c.blocksLocked(), current)
+}
+
+// blockStatesOfLocked — то же для любых блоков (у маршрута свои).
+func (c *Controller) blockStatesOfLocked(blocks []api.Block, current string) []api.BlockState {
 	pool := c.poolLocked()
 	pings := c.pingByIDLocked()
-	blocks := c.blocksLocked()
 	active := -1
 	if current != "" && c.e != nil {
 		for i, b := range blocks {
@@ -189,8 +194,20 @@ func (c *Controller) blockStatesLocked(current string) []api.BlockState {
 // first), immediate — без ожидания подтверждения (смена настроек).
 func (c *Controller) priority(e *engine.Engine, cur string, first, immediate bool, sc scorer) *choice {
 	c.mu.Lock()
-	pool := c.poolLocked()
 	blocks := c.blocksLocked()
+	c.mu.Unlock()
+	ch, _ := c.pickBlocks(e, blocks, cur, first, immediate, sc, "", map[string]int{})
+	return ch
+}
+
+// pickBlocks — выбор по блокам сверху вниз, общий для «Приоритета» и маршрутов: первый
+// блок с рабочим сервером, внутри — лучший по метрике; на блок выше — после upChecks
+// проверок подряд. key — чьё ожидание подтверждения ("" — «Приоритет», id маршрута).
+// delays — уже сделанные в этом выборе замеры по id сервера (дополняется), чтобы маршруты
+// с общими серверами не проверяли их по нескольку раз. none — ни одного рабочего сервера.
+func (c *Controller) pickBlocks(e *engine.Engine, blocks []api.Block, cur string, first, immediate bool, sc scorer, key string, delays map[string]int) (_ *choice, none bool) {
+	c.mu.Lock()
+	pool := c.poolLocked()
 	cands := make([][]cand, len(blocks))
 	for i, b := range blocks {
 		cands[i] = c.candidatesLocked(b, pool)
@@ -204,7 +221,6 @@ func (c *Controller) priority(e *engine.Engine, cur string, first, immediate boo
 	}
 	c.mu.Unlock()
 
-	delays := map[string]int{} // по id
 	measured := func(list []cand) {
 		var tags []string
 		for _, p := range list {
@@ -246,16 +262,16 @@ func (c *Controller) priority(e *engine.Engine, cur string, first, immediate boo
 		}
 	}
 	if targetIdx < 0 {
-		// Ни одного рабочего: при работающем VPN остаёмся на текущем
-		return nil
+		// Ни одного рабочего: при работающем VPN «Приоритет» остаётся на текущем
+		return nil, true
 	}
 	name := anyTitle
 	if blocks[targetIdx].ID != api.AnyBlock {
 		name = fmt.Sprintf("блок %d", targetIdx+1)
 	}
 	if first {
-		c.resetPending()
-		return &choice{tagOf[target], name}
+		c.resetPending(key)
+		return &choice{tagOf[target], name}, false
 	}
 
 	// В каком блоке сейчас текущий сервер (первый подходящий по порядку)
@@ -273,35 +289,39 @@ func (c *Controller) priority(e *engine.Engine, cur string, first, immediate boo
 	switch {
 	case curIdx < 0:
 		// Текущий никуда не подходит (упал, выключен, не проходит условия) — сразу уходим
-		c.resetPending()
-		if delays[curID] <= 0 {
-			return &choice{tagOf[target], "не отвечал"}
+		c.resetPending(key)
+		if cur == xconf.DirectTag || cur == xconf.BlockTag {
+			return &choice{tagOf[target], name + ": есть рабочий сервер"}, false // был запасной вариант
 		}
-		return &choice{tagOf[target], "не подходит под блоки"}
+		if delays[curID] <= 0 {
+			return &choice{tagOf[target], "не отвечал"}, false
+		}
+		return &choice{tagOf[target], "не подходит под блоки"}, false
 	case targetIdx < curIdx:
 		// Ожил блок выше — возвращаемся после нескольких проверок подряд
 		if immediate {
-			c.resetPending()
-			return &choice{tagOf[target], name + " выше по приоритету"}
+			c.resetPending(key)
+			return &choice{tagOf[target], name + " выше по приоритету"}, false
 		}
 		c.mu.Lock()
-		if c.pendingUp == blocks[targetIdx].ID {
-			c.pendingCount++
+		p := c.pends[key]
+		if p.up == blocks[targetIdx].ID {
+			p.n++
 		} else {
-			c.pendingUp, c.pendingCount = blocks[targetIdx].ID, 1
+			p = pend{blocks[targetIdx].ID, 1}
 		}
-		n := c.pendingCount
+		c.pends[key] = p
 		c.mu.Unlock()
-		if n >= upChecks {
-			c.resetPending()
-			return &choice{tagOf[target], name + " снова доступен"}
+		if p.n >= upChecks {
+			c.resetPending(key)
+			return &choice{tagOf[target], name + " снова доступен"}, false
 		}
-		slog.Info("блок выше доступен, жду подтверждения", "block", name, "checks", fmt.Sprintf("%d/%d", n, upChecks))
-		return nil
+		slog.Info("блок выше доступен, жду подтверждения", "block", name, "checks", fmt.Sprintf("%d/%d", p.n, upChecks))
+		return nil, false
 	default:
 		// Тот же блок — правило «заметно быстрее»
-		c.resetPending()
-		return betterInGroup(cur, tagOf[target], tagDelays(delays, tagOf), sc)
+		c.resetPending(key)
+		return betterInGroup(cur, tagOf[target], tagDelays(delays, tagOf), sc), false
 	}
 }
 
@@ -315,26 +335,23 @@ func tagDelays(byID map[string]int, tagOf map[string]string) map[string]int {
 	return out
 }
 
-func (c *Controller) resetPending() {
+// pend — блок выше, который ждёт подтверждения, и сколько раз подряд он был рабочим.
+type pend struct {
+	up string
+	n  int
+}
+
+func (c *Controller) resetPending(key string) {
 	c.mu.Lock()
-	c.pendingUp, c.pendingCount = "", 0
+	delete(c.pends, key)
 	c.mu.Unlock()
 }
 
 // SaveBlock добавляет блок (пустой ID) или меняет существующий.
 func (c *Controller) SaveBlock(b api.Block) (string, error) {
-	switch b.Type {
-	case api.BlockSubKeywords, api.BlockSubscription, api.BlockServer, api.BlockAllKeywords, api.BlockMostStable, api.BlockManual:
-	default:
-		return "", fmt.Errorf("неизвестный вид блока %q", b.Type)
+	if err := checkBlock(&b); err != nil {
+		return "", err
 	}
-	if b.Keywords == nil {
-		b.Keywords = []string{}
-	}
-	if b.Type == api.BlockMostStable && b.TopN <= 0 {
-		b.TopN = 5
-	}
-	b.MaxPingMs = max(b.MaxPingMs, 0)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if b.ID == "" || b.ID == api.AnyBlock {
@@ -347,6 +364,23 @@ func (c *Controller) SaveBlock(b api.Block) (string, error) {
 	}
 	slog.Info("блок приоритета сохранён", "block", c.blockTitleLocked(b))
 	return b.ID, c.blocksChangedLocked()
+}
+
+// checkBlock проверяет вид блока и подставляет значения по умолчанию.
+func checkBlock(b *api.Block) error {
+	switch b.Type {
+	case api.BlockSubKeywords, api.BlockSubscription, api.BlockServer, api.BlockAllKeywords, api.BlockMostStable, api.BlockManual:
+	default:
+		return fmt.Errorf("неизвестный вид блока %q", b.Type)
+	}
+	if b.Keywords == nil {
+		b.Keywords = []string{}
+	}
+	if b.Type == api.BlockMostStable && b.TopN <= 0 {
+		b.TopN = 5
+	}
+	b.MaxPingMs = max(b.MaxPingMs, 0)
+	return nil
 }
 
 // DeleteBlock удаляет блок.

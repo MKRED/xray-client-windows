@@ -15,6 +15,9 @@
     .pw[disabled]{cursor:default;opacity:.5}
     .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
     .chip{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:var(--s);border:1px solid var(--b);color:var(--t);font-size:13px;cursor:pointer}
+    .rlist .it{gap:14px}
+    .rlist .bar2{width:5px;align-self:stretch;border-radius:3px;flex:none}
+    .rlist .nm{font-size:15px}
     .chip .dot{width:8px;height:8px;border-radius:50%;background:var(--m)}
     .scr.on .chip .dot{background:var(--a)}
     @media (max-width:600px){ .pw{width:160px;height:160px} }

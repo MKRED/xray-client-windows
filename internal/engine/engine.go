@@ -45,11 +45,15 @@ type Engine struct {
 	routes  []string                 // теги правил RouteRules в ядре
 	gen     int                      // поколение этих правил
 	self    map[string]*atomic.Int64 // тег → байты, скачанные самой службой (тест скорости)
+	bal     map[string]bool          // балансировщики маршрутов, уже созданные в ядре
 }
 
 // Start запускает ядро со всеми серверами. Первый сервер становится текущим.
 func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
-	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*atomic.Int64{}}
+	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*atomic.Int64{}, bal: map[string]bool{}}
+	for _, t := range o.Routes.Balancers() {
+		e.bal[t] = true
+	}
 	for _, p := range profiles {
 		e.servers[xconf.ServerTag(e.nextID)] = p
 		e.nextID++
@@ -79,6 +83,10 @@ func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
 		if err := e.Use(tags[0]); err != nil {
 			e.Close()
 			return nil, err
+		}
+		// Пока служба не выбрала серверы маршрутов, они идут через тот же сервер
+		for t := range e.bal {
+			e.UseRoute(t, tags[0])
 		}
 	}
 	return e, nil
@@ -135,6 +143,39 @@ func (e *Engine) Use(tag string) error {
 	return e.router.(routing.BalancerOverrider).SetOverrideTarget(xconf.BalancerTag, tag)
 }
 
+// RouteTarget — куда сейчас идут новые соединения маршрута с балансировщиком btag:
+// тег сервера, DirectTag или BlockTag.
+func (e *Engine) RouteTarget(btag string) string {
+	t, _ := e.router.(routing.BalancerOverrider).GetOverrideTarget(btag)
+	return t
+}
+
+// UseRoute направляет новые соединения маршрута btag на сервер tag, или напрямую
+// (DirectTag), или в никуда (BlockTag). Открытые соединения не трогаются.
+func (e *Engine) UseRoute(btag, tag string) error {
+	if _, ok := e.Profile(tag); !ok && tag != xconf.DirectTag && tag != xconf.BlockTag {
+		return fmt.Errorf("нет сервера %s", tag)
+	}
+	e.mu.Lock()
+	ok := e.bal[btag]
+	e.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("нет маршрута %s", btag)
+	}
+	return e.router.(routing.BalancerOverrider).SetOverrideTarget(btag, tag)
+}
+
+// SetRoutes включает режим «Маршруты» (или выключает, r == nil) и меняет его на ходу:
+// новые маршруты получают свой балансировщик, правила заменяются. TUN и открытые
+// соединения не трогаются.
+func (e *Engine) SetRoutes(r *xconf.Routes) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	o := e.opts
+	o.Routes = r
+	return e.setRoutesLocked(o)
+}
+
 // SetSplit меняет раздельное туннелирование, не трогая TUN и открытые соединения.
 func (e *Engine) SetSplit(mode xconf.SplitMode, apps []string) error {
 	e.mu.Lock()
@@ -163,8 +204,20 @@ func (e *Engine) ReloadGeo() error {
 // маршруте принимается при открытии соединения, уже открытые это не затрагивает.
 func (e *Engine) setRoutesLocked(o xconf.Options) error {
 	rules, tags := xconf.TaggedRouteRules(o, e.gen+1)
-	if len(rules) > 0 {
-		raw, _ := json.Marshal(xconf.M{"rules": rules})
+	// Балансировщик нельзя добавить второй раз, поэтому созданные остаются в ядре навсегда
+	// (удалённый маршрут просто перестаёт получать соединения), а новые идут вместе с правилами.
+	var fresh []string
+	for _, t := range o.Routes.Balancers() {
+		if !e.bal[t] {
+			fresh = append(fresh, t)
+		}
+	}
+	if len(rules) > 0 || len(fresh) > 0 {
+		cfg := xconf.M{"rules": rules}
+		if len(fresh) > 0 {
+			cfg["balancers"] = xconf.Balancers(fresh)[1:]
+		}
+		raw, _ := json.Marshal(cfg)
 		rc := new(conf.RouterConfig)
 		if err := json.Unmarshal(raw, rc); err != nil {
 			return err
@@ -175,6 +228,13 @@ func (e *Engine) setRoutesLocked(o xconf.Options) error {
 		}
 		if err := e.router.AddRule(serial.ToTypedMessage(c), true); err != nil {
 			return err
+		}
+	}
+	cur := e.Current()
+	for _, t := range fresh {
+		e.bal[t] = true
+		if cur != "" {
+			_ = e.router.(routing.BalancerOverrider).SetOverrideTarget(t, cur)
 		}
 	}
 	for _, t := range e.routes {
@@ -234,14 +294,23 @@ func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
 		d.Added++
 	}
 
-	// Если текущий исчез — сначала переключиться
-	cur := e.Current()
-	if p, ok := e.Profile(cur); ok {
-		if _, still := want[p.Key()]; !still {
-			for _, t := range e.Tags() {
-				if q, _ := e.Profile(t); t != cur && hasKey(want, q.Key()) {
-					_ = e.Use(t)
-					break
+	// Если текущий сервер (общий или маршрута) исчез — сначала переключиться
+	ov := e.router.(routing.BalancerOverrider)
+	e.mu.Lock()
+	bals := []string{xconf.BalancerTag}
+	for t := range e.bal {
+		bals = append(bals, t)
+	}
+	e.mu.Unlock()
+	for _, b := range bals {
+		cur, _ := ov.GetOverrideTarget(b)
+		if p, ok := e.Profile(cur); ok {
+			if _, still := want[p.Key()]; !still {
+				for _, t := range e.Tags() {
+					if q, _ := e.Profile(t); t != cur && hasKey(want, q.Key()) {
+						_ = ov.SetOverrideTarget(b, t)
+						break
+					}
 				}
 			}
 		}

@@ -138,6 +138,60 @@ func processes() []string {
 	return out
 }
 
+// userApps — программы, которые человек обычно выбирает для маршрута: запущены в его
+// сеансе (не службы) и лежат не в папке Windows. Так из списка уходят svchost, ctfmon,
+// службы VPN и драйверов, а Telegram в трее, Docker Desktop, WinSCP остаются.
+// Если путь процесса узнать нельзя (запущен с правами администратора), он остаётся.
+func userApps() []string {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return []string{}
+	}
+	defer windows.CloseHandle(snap)
+	var mySession uint32
+	windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &mySession)
+	winDir := strings.ToLower(os.Getenv("SystemRoot"))
+	if winDir == "" {
+		winDir = `c:\windows`
+	}
+	winDir += `\`
+	all := processes()
+	out := []string{}
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		name := windows.UTF16ToString(e.ExeFile[:])
+		if !slices.Contains(all, name) || slices.Contains(out, name) {
+			continue
+		}
+		var sess uint32
+		if windows.ProcessIdToSessionId(e.ProcessID, &sess) != nil || sess != mySession {
+			continue
+		}
+		if path := processPath(e.ProcessID); path != "" && strings.HasPrefix(strings.ToLower(path), winDir) {
+			continue
+		}
+		out = append(out, name)
+	}
+	slices.SortFunc(out, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return out
+}
+
+// processPath — полный путь exe процесса или "", если его не отдают.
+func processPath(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 const runName = "XrayVPN"
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mkred/xray-client-windows/internal/api"
+	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
 // Режим «Маршруты» в службе: у маршрута свой сервер по его блокам, запасной вариант,
@@ -202,4 +203,40 @@ func tryEcho(proxyPort int, target string) error {
 		err = fmt.Errorf("got %q", got)
 	}
 	return err
+}
+
+// Сразу после подключения, ещё до проверки серверов, маршрут уже стоит на сервере своих
+// блоков, а не на общем текущем.
+func TestRoutesPresetBeforeCheck(t *testing.T) {
+	portA, portB := freePort(t), freePort(t)
+	srv := ssServers(t, portA, portB)
+	defer srv.Close()
+	slowA, slowB := new(atomic.Int64), new(atomic.Int64)
+	slowB.Store(2000) // проверка B идёт долго: смотрим, куда маршрут встал до её конца
+	proxyA, proxyB := delayProxy(t, portA, slowA), delayProxy(t, portB, slowB)
+
+	dir := t.TempDir()
+	s := Defaults()
+	s.Tun, s.ProxyPort = false, freePort(t)
+	saveSettings(dir+"/settings.json", s)
+	c := New(dir, "test", false)
+	defer c.Close()
+	c.AddLinks(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#A-nl\nss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#B-de", proxyA, proxyB))
+	id, err := c.SaveRoute(api.Route{Name: "Нейросети", Apps: []string{"claude.exe"},
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"b-"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetMode(api.ModeRoutes); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	got := c.nameLocked(c.e.RouteTarget(xconf.RouteTag(id)))
+	c.mu.Unlock()
+	if got != "B-de" {
+		t.Fatalf("до проверки маршрут на %q, ждали B-de", got)
+	}
 }

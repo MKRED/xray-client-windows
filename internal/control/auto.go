@@ -313,6 +313,9 @@ func (c *Controller) SetMode(mode string) error {
 			c.s.Mode = was
 			return fmt.Errorf("режим не сменился: %w", err)
 		}
+		if c.e != nil {
+			c.presetRoutesLocked(c.e)
+		}
 	}
 	if err := c.saveLocked(); err != nil {
 		return err

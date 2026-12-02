@@ -18,13 +18,13 @@ document.addEventListener('click', async e => {
     const mv = a => { const i = a.findIndex(x=>x.id===d.mvblk), j = i+dir; if (i>=0 && j>=0 && j<a.length && a[j].id!=='any') [a[i],a[j]] = [a[j],a[i]]; };
     return act(()=>{ S.moved = {id:d.mvblk, at:Date.now()}; mv(S.st.settings.blocks); if (S.st.blocks) { mv(S.st.blocks); reactivate(S.st); } }, ()=>call('moveBlock', {id:d.mvblk, dir})); }
   if (d.openblk){ const b = S.st.settings.blocks.find(x=>x.id===d.openblk); if (b){ S.blk = {draft:structuredClone(b), isNew:false}; render(); $('main').scrollTop = 0; } return; }
-  if (d.newblk){ S.blk = {draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }
+  if (d.newblk){ S.blk = {route:S.blk?.route, draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }
   if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
   if (d.maxping){ S.blk.draft.maxPingMs = +d.maxping; render(); return; }
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
   if (d.setpage){ const tab = S.tab; S.set = d.setpage; S.tab = 'settings'; render(true); $('main').scrollTop = 0; if (tab!=='settings') onTab(); return; }
   if (d.rowsw){ t.querySelector('.sw')?.click(); return; }
-  if (d.tab){ if (d.tab==='settings') S.set = null; if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; S.tab = d.tab; render(); onTab(); return; }
+  if (d.tab){ if (d.tab==='settings') S.set = null; if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; if (d.tab!=='servers' || d.tab===S.tab) S.route = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
   if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; loadQh(); return; }
   if (d.subon){ const en = t.getAttribute('aria-checked')!=='true';
@@ -42,7 +42,7 @@ document.addEventListener('click', async e => {
   if (d.period){ S.statsPeriod = d.period; render(true); return; }
   if (d.statsall){ S.statsAll[d.statsall] = !S.statsAll[d.statsall]; render(true); return; }
   if (d.srv){ if (d.srv===S.st.current) return; return act(()=>{ S.st.current = d.srv; }, async ()=>{ await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); }); }
-  if (d.mode){ if (d.mode===S.st.settings.mode) return; return act(()=>{ S.st.settings.mode = d.mode; if (d.mode!=='manual') S.st.checking = true; }, async ()=>{ await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : d.mode==='priority' ? 'Служба выбирает по блокам приоритета' : 'Сервер выбираете вы'); }); }
+  if (d.mode){ if (d.mode===S.st.settings.mode) return; return act(()=>{ S.st.settings.mode = d.mode; if (d.mode!=='manual') S.st.checking = true; }, async ()=>{ await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : d.mode==='routes' ? 'Каждая группа программ идёт своим маршрутом, без переподключения' : d.mode==='priority' ? 'Служба выбирает по блокам приоритета' : 'Сервер выбираете вы'); }); }
   if (d.split){ return act(()=>{ S.st.settings.split = d.split; }, ()=>call('split', {mode:d.split, apps:S.st.settings.apps})); }
   if (d.rmapp) return saveSettings({apps:S.st.settings.apps.filter(a=>a!==d.rmapp)}, 'Убрано без переподключения');
   if (d.sw){
@@ -66,7 +66,7 @@ document.addEventListener('change', e => {
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
 });
-document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && (S.src || S.set && S.tab==='settings')) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
+document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && S.route){ S.route = null; render(true); return; } if (e.key==='Escape' && (S.src || S.set && S.tab==='settings')) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
 
 export async function onTab(){
   if (S.tab==='settings'){ try { S.procs = (await backend.processes()) || []; S.autostart = !!(await backend.autostart()); } catch {} render(); }

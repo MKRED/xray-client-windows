@@ -184,13 +184,14 @@ func (c *Controller) SaveRoute(r api.Route) (string, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r.ID == "" {
+	// Окно само придумывает id нового маршрута, чтобы показать его сразу, до ответа службы
+	if !validID(r.ID) {
 		r.ID = api.NewID()
-		c.s.Routes = append(c.s.Routes, r)
-	} else if i := slices.IndexFunc(c.s.Routes, func(x api.Route) bool { return x.ID == r.ID }); i >= 0 {
+	}
+	if i := slices.IndexFunc(c.s.Routes, func(x api.Route) bool { return x.ID == r.ID }); i >= 0 {
 		c.s.Routes[i] = r
 	} else {
-		return "", errors.New("маршрут не найден")
+		c.s.Routes = append(c.s.Routes, r)
 	}
 	for i := range c.s.Routes {
 		if o := &c.s.Routes[i]; o.ID != r.ID {
@@ -201,6 +202,19 @@ func (c *Controller) SaveRoute(r api.Route) (string, error) {
 	}
 	slog.Info("маршрут сохранён", "route", r.Name, "apps", strings.Join(r.Apps, ","), "blocks", len(r.Blocks), "fallback", r.Fallback)
 	return r.ID, c.routesChangedLocked()
+}
+
+// validID — id маршрута годится для тега ядра: 1–16 латинских букв и цифр.
+func validID(id string) bool {
+	if id == "" || len(id) > 16 {
+		return false
+	}
+	for _, ch := range id {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // DeleteRoute удаляет маршрут; его программы переходят к остальным.

@@ -47,7 +47,7 @@ export function blockValid(b){
 }
 export function blockView(st, v){
   if (v.pick) return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button><h1 class="grow">Новый блок</h1></div>
-    <div class="mt">Добавится в конец, перед «Любой рабочий». Потом его можно переместить.</div>
+    <div class="mt">${v.route ? 'Добавится в конец маршрута' : 'Добавится в конец, перед «Любой рабочий»'}. Потом его можно переместить.</div>
     <div class="card list types">${Object.entries(blockTypes).map(([k,[t,d]])=>`<div class="it pick" data-newblk="${k}"><div class="grow"><div class="n2">${t}</div><div class="mt">${d}</div></div>${ic('chevron')}</div>`).join('')}</div></div>`;
   const b = v.draft, subs = st.settings.subscriptions, needSub = ['subKeywords','subscription','server'].includes(b.type);
   const valid = blockValid(b);

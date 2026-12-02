@@ -32,7 +32,7 @@ export function settings(){
   </div>
   <h2>Подключение</h2>
   <div class="card list">
-   ${row({icon:['apps','b'], t:'Программы через VPN', sub:splitNames[s.split] + (s.split==='all' ? '' : ' · ' + s.apps.length), page:'apps'})}
+   ${row({icon:['apps','b'], t:'Программы через VPN', sub:s.mode==='routes' ? 'В режиме «Маршруты» не действует' : splitNames[s.split] + (s.split==='all' ? '' : ' · ' + s.apps.length), page:'apps'})}
    ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:geoShort(st), swKey:'bypassRu', swOn:s.bypassRu, extra:st.geo?.busy?'<span class="spin"></span>':undefined})}
    ${row({icon:['home','b'], t:'Локальная сеть мимо VPN', sub:s.lanDirect ? 'Роутер, принтер, NAS и ТВ — напрямую' : 'Выключено: всё идёт через VPN', swKey:'lanDirect', swOn:s.lanDirect})}
    ${row({icon:['bolt','b'], t:'Блокировать QUIC', sub:s.blockQuic ? 'Браузеры идут по TCP, так ровнее через VPN' : 'QUIC разрешён', swKey:'blockQuic', swOn:s.blockQuic})}
@@ -57,7 +57,8 @@ function appsPage(st){
    ${s.split==='all' ? '' : `<div class="list" style="margin:0 -16px">${s.apps.length ? s.apps.map(a=>`<div class="it"><div class="grow n2">${esc(a)}</div><button class="x" data-rmapp="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') : '<div class="it mt">Список пуст</div>'}</div>
    <div class="row"><input class="f" id="appIn" list="procs" placeholder="program.exe или выберите из запущенных" spellcheck="false"><datalist id="procs">${opts.map(p=>`<option value="${esc(p)}">`).join('')}</datalist><button class="btn o" data-act="addApp">Добавить</button></div>`}
   </div>
-  ${s.tun ? '' : '<div class="mt">TUN выключен: выбор программ заработает, когда его включить.</div>'}`;
+  ${s.tun ? '' : '<div class="mt">TUN выключен: выбор программ заработает, когда его включить.</div>'}
+  ${s.mode==='routes' ? '<div class="mt y">Сейчас режим «Маршруты»: программы выбираются в маршрутах на вкладке «Режим». Этот список действует в остальных режимах.</div>' : ''}`;
 }
 
 function aboutPage(st){

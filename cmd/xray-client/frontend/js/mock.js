@@ -11,9 +11,26 @@ export function mockBlocks(m){
     let c = b.id==='any' ? m.servers.filter(x=>!x.off) : b.type==='mostStable' ? m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).slice(0,b.topN) : blockPreview(st, b) || [];
     const work = c.filter(x=>x.pingMs>0 && (!b.maxPingMs || x.pingMs<b.maxPingMs)).sort((a,z)=>a.pingMs-z.pingMs);
     if (active<0 && m.state==='on' && c.some(x=>x.id===m.current)) active = i;
-    const sub = m.settings.subscriptions.find(x=>x.id===b.sub)?.name || 'подписка не выбрана', ws = (b.keywords||[]).join(', ') || 'слова не заданы';
-    const title = {any:'Любой рабочий', allKeywords:'Все подписки · '+ws, subKeywords:sub+' · '+ws, subscription:sub, server:m.servers.find(x=>x.id===b.server)?.name||'сервер не найден', mostStable:'Топ-'+b.topN+' по доступности за 24 ч', manual:'Добавленные по ссылке'}[b.type];
-    return {id:b.id, title, servers:c.map(x=>x.id), working:work.map(x=>x.id), status: i===active?'active':!c.length?'empty':work.length?'ok':c.every(x=>x.pingMs)?'noWorking':'notTested'};
+    return {id:b.id, title:blockTitle(m, b), servers:c.map(x=>x.id), working:work.map(x=>x.id), status: i===active?'active':!c.length?'empty':work.length?'ok':c.every(x=>x.pingMs)?'noWorking':'notTested'};
+  });
+}
+function blockTitle(m, b){
+  const sub = m.settings.subscriptions.find(x=>x.id===b.sub)?.name || 'подписка не выбрана', ws = (b.keywords||[]).join(', ') || 'слова не заданы';
+  return {any:'Любой рабочий', allKeywords:'Все подписки · '+ws, subKeywords:sub+' · '+ws, subscription:sub, server:m.servers.find(x=>x.id===b.server)?.name||'сервер не найден', mostStable:'Топ-'+b.topN+' по доступности за 24 ч', manual:'Добавленные по ссылке'}[b.type];
+}
+// Маршруты глазами службы: у каждого первый блок с рабочим сервером, в нём самый быстрый
+function mockRoutes(m){
+  const st = {servers:m.servers, settings:m.settings}, on = m.state==='on' && m.settings.mode==='routes';
+  return m.settings.routes.map(r => {
+    let cur = '', active = -1;
+    const blocks = r.blocks.map((b, i) => {
+      const c = b.type==='mostStable' ? m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).slice(0,b.topN) : blockPreview(st, b) || [];
+      const work = c.filter(x=>x.pingMs>0 && (!b.maxPingMs || x.pingMs<b.maxPingMs)).sort((a,z)=>a.pingMs-z.pingMs);
+      if (active<0 && work.length){ active = i; cur = work[0].id; }
+      return {id:b.id, title:blockTitle(m, b), servers:c.map(x=>x.id), working:work.map(x=>x.id), status:!c.length?'empty':work.length?'ok':c.every(x=>x.pingMs)?'noWorking':'notTested'};
+    });
+    if (on && active>=0) blocks[active].status = 'active';
+    return {id:r.id, current:on?cur:'', fallback:on && !cur, blocks};
   });
 }
 // Как служба после правки блоков: первый блок с рабочим сервером, в нём самый быстрый
@@ -82,11 +99,17 @@ export function makeMock(){
       {id:'b2', name:'Своя панель', url:'https://panel.example.org/sub/****', enabled:true, exclude:[], updatedAt:new Date(now-1500000).toISOString()},
       {id:'c3', name:'Запасная', url:'https://reserve.example.net/s/****', enabled:false, exclude:[], updatedAt:new Date(now-86400000*2).toISOString()},
     ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, lanDirect:false, verbose:false, autoConnect:true,
-    mode:'fastest', checkSec:30, bypassRu:true,
+    mode:window.XRAY_MODE || 'fastest', checkSec:30, bypassRu:true,
     metric:'quality', qSpeedMax:50, qPingFull:50, qPingZero:500, speedTestMb:5, autoCheck:true, slowMbps:5, sweep:true, sweepHours:6, sweepLastAt:new Date(now-2.3*3600000).toISOString(),
     blocks:[{id:'k1', type:'allKeywords', keywords:['Нидерланды','Финляндия'], topN:0, maxPingMs:0},
       {id:'k2', type:'subscription', sub:'b2', keywords:[], maxPingMs:150},
-      {id:'k3', type:'mostStable', keywords:[], topN:3, maxPingMs:0}], geoUpdatedAt:new Date(now-86400000).toISOString()},
+      {id:'k3', type:'mostStable', keywords:[], topN:3, maxPingMs:0}],
+    routes:[
+      {id:'r1', name:'Мессенджеры', color:'#6EA8FE', apps:['Telegram.exe','WhatsApp.exe'], fallback:'block', blocks:[{id:'rb1', type:'subscription', sub:'a1', keywords:[], maxPingMs:0}]},
+      {id:'r2', name:'Discord', color:'#C792EA', apps:['Discord.exe'], fallback:'block', blocks:[{id:'rb2', type:'subKeywords', sub:'b2', keywords:['Казахстан'], maxPingMs:0}, {id:'rb3', type:'subscription', sub:'a1', keywords:[], maxPingMs:0}]},
+      {id:'r3', name:'Браузеры', color:'#3DDC84', apps:['chrome.exe','msedge.exe','firefox.exe'], fallback:'direct', blocks:[{id:'rb4', type:'mostStable', keywords:[], topN:3, maxPingMs:0}]},
+      {id:'r4', name:'Работа', color:'#F5B971', apps:['putty.exe','WinSCP.exe','C:\\Tools\\Remote\\'], fallback:'block', blocks:[{id:'rb5', type:'manual', keywords:[], maxPingMs:0}, {id:'rb6', type:'allKeywords', keywords:['Нидерланды','Финляндия'], maxPingMs:0}]},
+    ], restRoute:'direct', proxyRoute:'r3', geoUpdatedAt:new Date(now-86400000).toISOString()},
     switch:{at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇫🇮 Финляндия', reason:'быстрее на 87 мс'}, geo:{}};
   m.servers = [mk('a1','🇳🇱 Нидерланды','vless','reality','tcp',48), mk('a1','🇫🇮 Финляндия','vless','reality','xhttp',39), mk('a1','🇩🇪 Германия','vless','tls','ws',61),
     mk('a1','ℹ️ Подписка: осталось 12 дней','vless','reality','tcp',0,'word:осталось'), mk('a1','🇵🇱 Польша','vmess','tls','ws',-1,'manual'),
@@ -148,7 +171,7 @@ export function makeMock(){
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
         return {version:m.version||'0.5.0', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list.map(s=>({...s, q:quality(s), noSpeed:!!m.settings.subscriptions.find(b=>b.id===s.source)?.noSpeedTest})), speed:m.run?{...m.run}:null,
-          auto:m.state==='on'&&m.settings.autoCheck&&m.settings.metric==='quality'?{kind:'ok', text:'Скорость в норме · 63 Мбит/с', at:new Date(Date.now()-40000).toISOString()}:null, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
+          auto:m.state==='on'&&m.settings.autoCheck&&m.settings.metric==='quality'?{kind:'ok', text:'Скорость в норме · 63 Мбит/с', at:new Date(Date.now()-40000).toISOString()}:null, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), routes:mockRoutes(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
       }
       case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
       case 'disconnect': m.state='off'; return null;
@@ -168,6 +191,11 @@ export function makeMock(){
         if (p.name) m.servers.find(x=>x.id===p.id).name = p.name; apply(); return null; }
       case 'removeServer': m.servers = m.servers.filter(x=>x.id!==p.id); return null;
       case 'serverLink': return 'vless://00000000-0000-0000-0000-000000000000@example.net:443?security=reality#Пример';
+      case 'saveRoute': { const r = structuredClone(p), rs = m.settings.routes, i = rs.findIndex(x=>x.id===r.id);
+        if (i>=0) rs[i] = r; else rs.push(r);
+        rs.forEach(x=>{ if (x.id!==r.id) x.apps = x.apps.filter(a=>!r.apps.some(b=>b.toLowerCase()===a.toLowerCase())); }); return {id:r.id}; }
+      case 'deleteRoute': { const s = m.settings; s.routes = s.routes.filter(x=>x.id!==p.id); if (s.restRoute===p.id) s.restRoute = 'direct'; if (s.proxyRoute===p.id) s.proxyRoute = 'direct'; return null; }
+      case 'setRestRoutes': if (p.rest) m.settings.restRoute = p.rest; if (p.proxy) m.settings.proxyRoute = p.proxy; return null;
       case 'split': m.settings = {...m.settings, split:p.mode, apps:p.apps}; return null;
       case 'ping': await wait(900); m.servers.forEach(s=>{ if(s.pingMs>0 && !s.off) s.pingMs = Math.max(20, s.pingMs + Math.round(Math.random()*20-10)); }); return null;
       case 'refresh': await wait(600); m.settings.subscriptions.forEach(b => { if (!p?.id || b.id===p.id) b.updatedAt = new Date().toISOString(); }); return {Added:0, Removed:0, Kept:7};
@@ -198,7 +226,7 @@ export function makeMock(){
     async installService(){},
     async openLogs(){ toast('В программе откроется папка логов'); },
     async saveLogs(){ await new Promise(r=>setTimeout(r,700)); return 'C:\\Users\\Mikhail\\Downloads\\xray-logs-2026-11-30-1042.zip'; },
-    async processes(){ return ['putty.exe','chrome.exe','telegram.exe','discord.exe','steam.exe','code.exe','winscp.exe']; },
+    async processes(){ return ['chrome.exe','Code.exe','Discord.exe','obs64.exe','putty.exe','Spotify.exe','steam.exe','Telegram.exe','WinSCP.exe']; },
     async autostart(){ return true; },
     async setAutostart(){},
     async version(){ return '0.5.0'; },

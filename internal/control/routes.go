@@ -280,6 +280,63 @@ func (c *Controller) routesChangedLocked() error {
 		return fmt.Errorf("маршруты не применились: %w", err)
 	}
 	slog.Info("маршруты применены без переподключения", "routes", len(c.s.Routes))
+	c.presetRoutesLocked(c.e)
 	go c.reselect(c.e, "изменены маршруты", false)
 	return nil
+}
+
+// presetRoutesLocked сразу, без замеров, ставит каждый маршрут на сервер из его же блоков:
+// лучший по последним известным пингам, иначе первый подходящий. Иначе до конца первой
+// проверки (несколько секунд) маршрут шёл бы через общий текущий сервер, которого может
+// не быть в его блоках. Маршрут, уже стоящий на сервере своих блоков, не трогается.
+func (c *Controller) presetRoutesLocked(e *engine.Engine) {
+	if c.s.Mode != api.ModeRoutes {
+		return
+	}
+	pool := c.poolLocked()
+	pings := c.pingByIDLocked()
+	for _, r := range c.s.Routes {
+		btag := xconf.RouteTag(r.ID)
+		cur := e.RouteTarget(btag)
+		curID := ""
+		if p, ok := e.Profile(cur); ok {
+			curID = p.ID()
+		}
+		pick, first, inBlocks := "", "", false
+		for _, b := range r.Blocks {
+			best := ""
+			for _, p := range c.candidatesLocked(b, pool) {
+				if p.id == curID {
+					inBlocks = true
+				}
+				if first == "" {
+					first = p.id
+				}
+				if passes(b, pings[p.id]) && (best == "" || pings[p.id] < pings[best]) {
+					best = p.id
+				}
+			}
+			if pick == "" && best != "" {
+				pick = best
+			}
+		}
+		if inBlocks {
+			continue
+		}
+		if pick == "" {
+			pick = first
+		}
+		target := fallbackTag(r)
+		if t := c.tagByIDLocked(pick); t != "" {
+			target = t
+		}
+		if target == cur {
+			continue
+		}
+		if err := e.UseRoute(btag, target); err != nil {
+			slog.Warn("маршрут: сервер до проверки не выбран", "route", r.Name, "err", err)
+			continue
+		}
+		slog.Info("маршрут: до проверки — сервер из его блоков", "route", r.Name, "server", c.targetNameLocked(target))
+	}
 }

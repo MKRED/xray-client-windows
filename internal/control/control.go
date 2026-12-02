@@ -228,6 +228,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 	if tag := c.tagByIDLocked(s.Selected); tag != "" {
 		e.Use(tag)
 	}
+	c.presetRoutesLocked(e)
 	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", s.ProxyPort,
 		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "routes", len(o.Routes.Balancers()), "bypassRu", o.BypassRu,
 		"took", logx.Since(start))

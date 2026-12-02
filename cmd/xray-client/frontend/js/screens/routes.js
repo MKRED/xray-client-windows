@@ -95,10 +95,15 @@ export function saveRouteBlock(rid, b, isNew){
   const r = routes().find(x=>x.id===rid); if (!r) return;
   return saveRoute(r, ()=>{ if (isNew) { b.id ||= newId(); r.blocks.push(b); } else r.blocks = r.blocks.map(x=>x.id===b.id?b:x); }, isNew?'Блок добавлен':'Блок сохранён');
 }
-export function deleteRouteBlock(rid, id){
+// Вызывается из диалога, который сам уже стоит в очереди действий (dialog.js → act).
+// Поэтому здесь не act: вложенное действие ждало бы конца внешнего, а внешнее — его,
+// и очередь окна вставала навсегда.
+export async function deleteRouteBlock(rid, id){
   const r = routes().find(x=>x.id===rid); if (!r) return;
-  const i = r.blocks.findIndex(x=>x.id===id);
-  return saveRoute(r, ()=>{ r.blocks.splice(i,1); stateOf(rid)?.blocks?.splice(i,1); }, 'Блок удалён');
+  const i = r.blocks.findIndex(x=>x.id===id); if (i < 0) return;
+  r.blocks.splice(i,1); stateOf(rid)?.blocks?.splice(i,1);
+  render(true);
+  await call('saveRoute', structuredClone(r)); toast('Блок удалён');
 }
 
 function addApps(r, names, msg){

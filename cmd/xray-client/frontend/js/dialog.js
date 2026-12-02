@@ -16,6 +16,7 @@ export function closeDlg(){ $('ov').hidden = true; $('ov').innerHTML = ''; dlgOk
 export async function dlgSubmit(){
   const vals = [...$('ov').querySelectorAll('.f')].map(x=>x.value);
   const f = dlgOk; closeDlg();
+  // Обработчик уже идёт в очереди действий: внутри него нельзя вызывать act или saveSettings
   if (f) await act(null, ()=>f(vals));
 }
 export async function clip(){

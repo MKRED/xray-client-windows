@@ -72,6 +72,9 @@ func (a *App) OpenLogs() error { return openLogs() }
 // Processes — имена запущенных программ для выбора в раздельном туннелировании.
 func (a *App) Processes() []string { return processes() }
 
+// Apps — только программы пользователя из запущенных (без служб и системных), для маршрутов.
+func (a *App) Apps() []string { return userApps() }
+
 // Autostart — запускается ли окно (в трее) при входе в Windows.
 func (a *App) Autostart() bool { return autostart() }
 

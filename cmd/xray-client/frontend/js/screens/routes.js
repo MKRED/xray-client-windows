@@ -61,18 +61,16 @@ export function routesList(){
 export function routeView(){
   const r = routes().find(x=>x.id===S.route);
   if (!r) { S.route = null; return ''; }
-  const others = new Map(routes().filter(x=>x!==r).flatMap(x=>x.apps.map(a=>[a.toLowerCase(), x.name])));
-  const has = p => r.apps.some(a=>a.toLowerCase()===p.toLowerCase());
-  const procs = S.procs.filter(p=>!has(p));
   const rs = stateOf(r.id), on = live();
   return `<div class="scr"><div class="hd"><button class="sq" data-ract="back" title="Назад">${ic('back')}</button>
     <div class="grow" style="min-width:0"><div class="lbl" style="color:${esc(r.color)}">МАРШРУТ</div><input class="f ttl" id="rName" value="${esc(r.name)}" spellcheck="false" aria-label="Название маршрута"></div></div>
   <div class="row" style="gap:10px;flex-wrap:wrap">${routeColors.map(c=>`<button class="dotc ${c===r.color?'on':''}" data-rcolor="${c}" style="background:${c}" aria-label="Цвет"></button>`).join('')}</div>
   <h2>ПРОГРАММЫ · ${r.apps.length}</h2>
   <div class="card list">${r.apps.map(a=>`<div class="it"><span class="pico">${isDir(a)?'📁':esc(appLabel(a)[0]?.toUpperCase()||'?')}</span><div class="grow" style="min-width:0"><div class="n2 ell">${esc(isDir(a)?'Папка '+a:a)}</div>${isDir(a)?'<div class="mt">все программы из этой папки и вложенных</div>':''}</div><button class="x" data-rrm="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') || '<div class="it mt">Пока пусто: добавьте программы ниже</div>'}</div>
-  ${procs.length ? `<div class="mt">Запущенные сейчас — нажмите, чтобы добавить. Программа может быть только в одном маршруте.</div>
-  <div class="chips2">${procs.map(p=>`<button class="tag add" data-radd="${esc(p)}">${ic('plus')}${esc(appLabel(p))}${others.has(p.toLowerCase())?`<small> из «${esc(others.get(p.toLowerCase()))}»</small>`:''}</button>`).join('')}</div>` : ''}
-  <div class="row"><input class="f" id="rIn" placeholder="program.exe или папка C:\\Games\\" spellcheck="false"><button class="btn o" data-ract="addIn">Добавить</button></div>
+  <div class="card col"><div class="row"><div class="grow"><div class="n2">Добавить из запущенных</div><div class="mt">Программа может быть только в одном маршруте</div></div></div>
+    <input class="f" id="rFind" placeholder="Поиск: telegram, docker…" value="${esc(S.rFind||'')}" spellcheck="false" autocomplete="off">
+    <div id="rProcs" class="col" style="gap:10px">${procsHtml(r)}</div></div>
+  <div class="row"><input class="f" id="rIn" placeholder="Или вручную: program.exe или папка C:\\Games\\" spellcheck="false"><button class="btn o" data-ract="addIn">Добавить</button></div>
   <h2>СЕРВЕРЫ · БЛОКИ ПО ПОРЯДКУ</h2>
   ${r.blocks.map((b,i)=>{ const bs = rs?.blocks?.[i], [sl,sc] = blockStatus[bs?.status]||['',''], act = bs?.status==='active' && on, cur = srv(rs?.current);
     return `<div class="card blk pick ${act?'on':''}" data-rblk="${i}" data-flip="rb-${esc(b.id)}"><div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${act?'g':sc}">${esc(blockTypes[b.type]?.[0].toUpperCase()||'')}${on&&sl?' · '+sl:''}</div><div class="nm">${esc(bs?.title||'')}</div></div>
@@ -84,6 +82,21 @@ export function routeView(){
   <div class="seg">${[['block','Без интернета'],['direct','Напрямую']].map(([k,t])=>`<button data-rfb="${k}" aria-pressed="${r.fallback===k}">${t}</button>`).join('')}</div>
   <div class="mt">${r.fallback==='block' ? 'Программы маршрута ничего не отправят мимо VPN.' : 'Программы маршрута пойдут без VPN, пока не появится рабочий сервер.'}</div>
   <button class="btn d" data-ract="del" style="align-self:flex-start">Удалить маршрут</button></div>`;
+}
+
+// Запущенные программы для маршрута. По умолчанию — только программы пользователя (без
+// служб и системных процессов Windows), поиск идёт по всем процессам.
+function procsHtml(r){
+  const has = p => r.apps.some(a=>a.toLowerCase()===p.toLowerCase());
+  const others = new Map(routes().filter(x=>x!==r).flatMap(x=>x.apps.map(a=>[a.toLowerCase(), x.name])));
+  const q = (S.rFind||'').trim().toLowerCase(), apps = S.userApps || S.procs;
+  const base = q || S.allProcs ? S.procs : apps;
+  const list = base.filter(p=>!has(p) && (!q || p.toLowerCase().includes(q)));
+  const hidden = S.procs.length - apps.length;
+  const chips = list.length ? `<div class="chips2">${list.map(p=>`<button class="tag add" data-radd="${esc(p)}">${ic('plus')}${esc(appLabel(p))}${others.has(p.toLowerCase())?`<small> из «${esc(others.get(p.toLowerCase()))}»</small>`:''}</button>`).join('')}</div>`
+    : `<div class="mt">${q ? 'Не нашёл среди запущенных. Можно добавить вручную ниже.' : S.procs.length ? 'Все запущенные программы уже в маршруте' : 'Загружаю список…'}</div>`;
+  const more = !q && hidden > 0 ? `<button class="lnk" data-ract="allprocs" style="align-self:flex-start;margin:-4px -10px">${S.allProcs ? 'Только программы' : 'Показать системные и службы · ' + hidden}</button>` : '';
+  return chips + more;
 }
 
 // Сохранить маршрут: экран меняется сразу, служба применяет без переподключения
@@ -120,7 +133,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-ropen],[data-ract],[data-rrest],[data-rproxy],[data-rcolor],[data-rrm],[data-radd],[data-rmv],[data-rfb],[data-rblk]');
   if (!t || t.disabled) return;
   const d = t.dataset, s = S.st.settings, r = routes().find(x=>x.id===S.route);
-  if (d.ropen){ S.tab = 'servers'; S.blk = null; S.route = d.ropen; render(true); $('main').scrollTop = 0; loadProcs(); return; }
+  if (d.ropen){ S.tab = 'servers'; S.blk = null; S.route = d.ropen; S.rFind = ''; S.allProcs = false; render(true); $('main').scrollTop = 0; loadProcs(); return; }
   if (d.rrest){ if (d.rrest===s.restRoute) return; return act(()=>{ s.restRoute = d.rrest; }, async ()=>{ await call('setRestRoutes', {rest:d.rrest}); toast('Остальные программы: ' + restName(s) + ', без переподключения'); }); }
   if (d.rproxy){ if (d.rproxy===proxyRoute(s)) return; return act(()=>{ s.proxyRoute = d.rproxy; }, ()=>call('setRestRoutes', {proxy:d.rproxy})); }
   if (d.rblk){ if (e.target.closest('[data-rmv]')) return; const b = r.blocks[+d.rblk]; S.blk = {draft:structuredClone(b), isNew:false, route:r.id}; render(true); $('main').scrollTop = 0; return; }
@@ -144,6 +157,7 @@ document.addEventListener('click', async e => {
     case 'addIn': { let v = $('rIn').value.trim(); if (!v) return;
       if (!isDir(v) && !/[\\/]/.test(v) && !/\.exe$/i.test(v)) v += '.exe';
       $('rIn').value = ''; return addApps(r, [v], 'Добавлено без переподключения'); }
+    case 'allprocs': S.allProcs = !S.allProcs; $('rProcs').innerHTML = procsHtml(r); return;
     case 'blk': S.blk = {pick:true, route:r.id}; render(true); $('main').scrollTop = 0; return;
     case 'del': {
       const {dialog} = await import('../dialog.js');
@@ -161,11 +175,19 @@ document.addEventListener('change', e => {
   const r = routes().find(x=>x.id===S.route), v = e.target.value.trim();
   if (r && v && v!==r.name) saveRoute(r, ()=>{ r.name = v; });
 });
+// Поиск по запущенным: меняется только список, поле ввода не перерисовывается
+document.addEventListener('input', e => {
+  if (e.target.id!=='rFind') return;
+  const r = routes().find(x=>x.id===S.route); S.rFind = e.target.value;
+  if (r) $('rProcs').innerHTML = procsHtml(r);
+});
 document.addEventListener('keydown', e => {
+  // Enter в поиске: если найдена одна программа — сразу добавить её
+  if (e.key==='Enter' && e.target.id==='rFind'){ const b = $('rProcs').querySelectorAll('[data-radd]'); if (b.length===1) b[0].click(); }
   if (e.key==='Enter' && e.target.id==='rIn') document.querySelector('[data-ract=addIn]')?.click();
   if (e.key==='Enter' && e.target.id==='rName') e.target.blur();
 });
 async function loadProcs(){
-  try { const {backend} = await import('../backend.js'); S.procs = (await backend.processes()) || []; } catch {}
+  try { const {backend} = await import('../backend.js'); const [all, apps] = await Promise.all([backend.processes(), backend.apps?.().catch(()=>null)]); S.procs = all || []; S.userApps = apps || null; } catch {}
   if (S.route) render();
 }

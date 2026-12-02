@@ -12,6 +12,7 @@ export async function initBackend(){
       openLogs: () => fn('OpenLogs'),
       saveLogs: () => fn('SaveLogs'),
       processes: () => fn('Processes'),
+      apps: () => fn('Apps'),
       autostart: () => fn('Autostart'),
       setAutostart: v => fn('SetAutostart', v),
       version: () => fn('Version'),

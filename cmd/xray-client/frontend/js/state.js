@@ -10,10 +10,12 @@ export async function call(method, params){
 }
 export async function refresh(){
   try {
+    unstick();
     const gen = S.gen;
     const st = await call('status');
     // пока идёт действие человека или ответ устарел — не затирать то, что он уже видит
     if (gen !== S.gen || S.pending) return;
+    S.freshAt = Date.now();
     // Go отдаёт пустые списки как null
     st.servers ||= []; st.settings ||= {}; st.settings.apps ||= []; st.settings.subscriptions ||= []; st.settings.excluded ||= [];
     st.settings.subscriptions.forEach(b => b.exclude ||= []);
@@ -33,13 +35,34 @@ export async function refresh(){
 // потом отправляем в службу. Действия уходят в службу строго по очереди, в порядке
 // нажатий. Статус перечитывается, когда очередь опустела; при ошибке он вернёт как было.
 export async function act(apply, fn){
-  S.gen = (S.gen||0) + 1; S.pending = (S.pending||0) + 1;
-  try { apply?.(); } catch {}
-  render(true);
-  const run = (S.queue || Promise.resolve()).then(async ()=>{ try { await fn(); } catch {} });
-  S.queue = run;
-  await run;
-  if (--S.pending === 0) await refresh();
+  S.gen = (S.gen||0) + 1; S.pending = (S.pending||0) + 1; S.pendingAt = Date.now();
+  try {
+    try { apply?.(); } catch (e) { winLog('действие: ' + errText(e)); }
+    try { render(true); } catch (e) { winLog('отрисовка: ' + errText(e)); }
+    const run = (S.queue || Promise.resolve()).then(async ()=>{ try { await fn(); } catch {} });
+    S.queue = run;
+    await run;
+  } finally {
+    // счётчик уменьшается всегда, иначе статус от службы больше не показывался бы
+    S.pending = Math.max(0, S.pending - 1);
+  }
+  if (S.pending === 0) await refresh();
+}
+// Страховка: если действие или ответ службы где-то потерялись, окно не должно навсегда
+// остаться со старым состоянием (было: «Подключение…» при работающем VPN). Через минуту
+// ожидание снимается, а в лог службы уходит, что именно застряло.
+const STUCK = 60000;
+function unstick(){
+  const now = Date.now();
+  if (S.pending && now - (S.pendingAt||now) > STUCK){ winLog(`окно ждало действие ${Math.round((now-S.pendingAt)/1000)} с, ожидание снято (pending=${S.pending})`); S.pending = 0; S.queue = null; }
+  if (S.busy && now - (S.busyAt||now) > 2*STUCK){ winLog(`кнопка «${S.busy}» ждала ответа ${Math.round((now-S.busyAt)/1000)} с, ожидание снято`); S.busy = ''; }
+}
+export const errText = e => String(e?.stack || e?.message || e).slice(0, 1500);
+// Ошибки окна — в лог службы, чтобы их было видно во вкладке «Логи». Не чаще раза в 5 с.
+let lastLog = 0;
+export function winLog(msg){
+  const now = Date.now(); if (now - lastLog < 5000) return; lastLog = now;
+  try { backend.call('windowLog', {msg:String(msg).slice(0, 2000)}).catch(()=>{}); } catch {}
 }
 // Настройки: если прошлое сохранение ещё ждёт очереди, новое не встаёт следом, а заменяет
 // его содержимое. Пять быстрых нажатий на TUN — не больше двух перезапусков ядра,
@@ -61,7 +84,7 @@ export function markOff(st){
   st.servers.forEach(x=>{ const b = subs[x.source], word = x.off?.startsWith('word:') ? x.off : '';
     x.off = b && !b.enabled ? 'sub' : st.settings.excluded.includes(x.id) ? 'manual' : word; });
 }
-export async function busy(name, fn){ S.gen=(S.gen||0)+1; S.busy=name; render(); try { await fn(); } catch {} S.busy=''; await refresh(); }
+export async function busy(name, fn){ S.gen=(S.gen||0)+1; S.busy=name; S.busyAt=Date.now(); try { render(); await fn(); } catch {} finally { if (S.busy===name) S.busy=''; } await refresh(); }
 // История замеров для карточки сервера в «Источниках» (не входит в статус, спрашиваем отдельно)
 export async function loadQh(){
   try { const h = await backend.call('qualityHist'); if (h){ h.speeds ||= {}; h.pings ||= {}; S.qh = h; } } catch {}

@@ -134,9 +134,8 @@ document.addEventListener('click', async e => {
   switch(d.ract){
     case 'back': S.route = null; render(true); return;
     case 'add': {
-      const sub = s.subscriptions.find(x=>x.enabled);
-      const nr = {id:newId(), name:'Новый маршрут', color:routeColors[routes().length % routeColors.length], apps:[], fallback:'block',
-        blocks: sub ? [{id:newId(), type:'subscription', sub:sub.id, keywords:[], maxPingMs:0}] : []};
+      // Без готовых блоков: человек сам добавляет нужные, а не удаляет лишние
+      const nr = {id:newId(), name:'Новый маршрут', color:routeColors[routes().length % routeColors.length], apps:[], fallback:'block', blocks:[]};
       S.route = nr.id; loadProcs();
       await saveRoute(nr, ()=>{ s.routes = [...routes(), nr]; S.st.routes = [...(S.st.routes||[]), {id:nr.id, current:'', fallback:false, blocks:[]}]; }, 'Маршрут добавлен');
       setTimeout(()=>{ const n = $('rName'); n?.focus(); n?.select(); }, 0);

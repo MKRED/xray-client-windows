@@ -255,7 +255,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 
 // setLanLocked снимает маршруты частных сетей с TUN (direct) или ставит их обратно.
 // Ошибка не мешает работе VPN, поэтому только пишется в лог.
-// applyInputsLocked меняет входы ядра на ходу: блокировку QUIC, порт прокси, TUN.
+// applyInputsLocked меняет входы ядра на ходу: блокировку QUIC, порт прокси, включение TUN.
 // Ядро не перезапускается, соединения через локальный прокси (PuTTY) живут.
 func (c *Controller) applyInputsLocked(old, n Settings) error {
 	e := c.e
@@ -270,6 +270,11 @@ func (c *Controller) applyInputsLocked(old, n Settings) error {
 			return fmt.Errorf("порт прокси: %w", err)
 		}
 		slog.Info("порт локального прокси на ходу", "from", old.ProxyPort, "to", n.ProxyPort)
+	}
+	if old.Tun && !n.Tun {
+		// Выключение TUN — перезапуском: на ходу ядро осталось бы привязанным к последнему
+		// адаптеру (autoOutboundsInterface не снимается) и не заметило бы смену сети
+		return errors.New("TUN выключается перезапуском ядра")
 	}
 	if old.Tun != n.Tun {
 		if n.Tun && !c.Elevated {
@@ -540,7 +545,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 			return false, nil
 		}
 		// Запасной путь — как раньше: ядро заново со всеми настройками
-		slog.Warn("на ходу не применилось, перезапускаю ядро", "err", err)
+		slog.Warn("перезапускаю ядро", "why", err)
 		c.stopLocked()
 		c.state = "off"
 		c.mu.Unlock()

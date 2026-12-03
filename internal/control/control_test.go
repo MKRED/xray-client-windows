@@ -96,14 +96,14 @@ func TestControllerOverIPC(t *testing.T) {
 		t.Fatalf("after use/split: current=%s split=%s apps=%v", st.Current, st.Settings.Split, st.Settings.Apps)
 	}
 
-	// Смена порта требует перезапуска ядра; выбранный сервер сохраняется
+	// Смена порта — на ходу, без перезапуска ядра; выбранный сервер сохраняется
 	n := st.Settings
 	n.ProxyPort = freePort(t)
 	var r map[string]bool
 	call("saveSettings", n, &r)
 	call("status", nil, &st)
-	if !r["restarted"] || st.State != "on" || st.Current != b || st.Settings.ProxyPort != n.ProxyPort {
-		t.Fatalf("after restart: %v %+v", r, st)
+	if r["restarted"] || st.State != "on" || st.Current != b || st.Settings.ProxyPort != n.ProxyPort {
+		t.Fatalf("after port change: %v %+v", r, st)
 	}
 
 	// Смена только списка программ — без перезапуска

@@ -70,6 +70,48 @@ type Routes struct {
 	Proxy string // балансировщик остальных клиентов локального прокси; пусто — напрямую
 }
 
+// TunInbound — вход TUN. Служба может добавить и убрать его на ходу (engine.SetTun).
+func TunInbound() M {
+	return M{
+		"tag":      TunTag,
+		"protocol": "tun",
+		"settings": M{
+			"name":      TunName,
+			"mtu":       MTU,
+			"userLevel": userLevel,
+			"gateway":   []string{"172.19.0.1/30"},
+			// Весь IPv4, кроме локальных сетей, в TUN. Маршруты локальных сетей служба
+			// добавляет и снимает на TUN сама (пакет lanroute), так настройка «Локальная
+			// сеть мимо VPN» меняется без перезапуска TUN. Собственные соединения Xray
+			// привязываются к основному интерфейсу (autoOutboundsInterface), поэтому петли нет.
+			"autoSystemRoutingTable": TunRoutes(),
+			"autoOutboundsInterface": "auto",
+		},
+		"sniffing": sniffing(),
+	}
+}
+
+// LocalInbound — локальный прокси (SOCKS и HTTP) на 127.0.0.1:port.
+func LocalInbound(port int) M {
+	return M{
+		"tag":      LocalTag,
+		"listen":   "127.0.0.1",
+		"port":     port,
+		"protocol": "mixed",
+		"settings": M{"auth": "noauth", "udp": true, "userLevel": userLevel},
+		"sniffing": sniffing(),
+	}
+}
+
+// QuicRule — блокировка QUIC: внутри VLESS поверх TCP он работает плохо, браузеры
+// без него переходят на TCP.
+func QuicRule() M {
+	return M{"ruleTag": QuicTag, "network": "udp", "port": "443", "outboundTag": BlockTag}
+}
+
+// QuicTag — тег правила блокировки QUIC.
+const QuicTag = "quic"
+
 // Balancers — теги балансировщиков маршрутов.
 func (r *Routes) Balancers() []string {
 	if r == nil {
@@ -139,33 +181,10 @@ func Full(o Options, servers map[string]links.Profile) M {
 
 	var inbounds []any
 	if o.Tun {
-		inbounds = append(inbounds, M{
-			"tag":      TunTag,
-			"protocol": "tun",
-			"settings": M{
-				"name":      TunName,
-				"mtu":       MTU,
-				"userLevel": userLevel,
-				"gateway":   []string{"172.19.0.1/30"},
-				// Весь IPv4, кроме локальных сетей, в TUN. Маршруты локальных сетей служба
-				// добавляет и снимает на TUN сама (пакет lanroute), так настройка «Локальная
-				// сеть мимо VPN» меняется без перезапуска TUN. Собственные соединения Xray
-				// привязываются к основному интерфейсу (autoOutboundsInterface), поэтому петли нет.
-				"autoSystemRoutingTable": TunRoutes(),
-				"autoOutboundsInterface": "auto",
-			},
-			"sniffing": sniffing(),
-		})
+		inbounds = append(inbounds, TunInbound())
 	}
 	if o.ProxyPort > 0 {
-		inbounds = append(inbounds, M{
-			"tag":      LocalTag,
-			"listen":   "127.0.0.1",
-			"port":     o.ProxyPort,
-			"protocol": "mixed",
-			"settings": M{"auth": "noauth", "udp": true, "userLevel": userLevel},
-			"sniffing": sniffing(),
-		})
+		inbounds = append(inbounds, LocalInbound(o.ProxyPort))
 	}
 
 	// Первый исходящий — исходящий по умолчанию: всё, что не попало под правила, идёт напрямую.
@@ -214,8 +233,7 @@ func Balancers(tags []string) []any {
 func StaticRules(o Options) []any {
 	var rules []any
 	if o.BlockQuic {
-		// QUIC внутри VLESS поверх TCP работает плохо — блокируем, браузеры переходят на TCP
-		rules = append(rules, M{"ruleTag": "quic", "network": "udp", "port": "443", "outboundTag": BlockTag})
+		rules = append(rules, QuicRule())
 	}
 	// Локальная сеть и широковещательные адреса — напрямую
 	return append(rules, M{"ruleTag": "lan", "ip": []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",

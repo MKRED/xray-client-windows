@@ -59,3 +59,17 @@ func TestXrayLevel(t *testing.T) {
 		}
 	}
 }
+
+// «Подробный лог» включается у ядра без перезапуска: уровень спрашивается у нашего обработчика.
+func TestXraySeverityFollowsVerbose(t *testing.T) {
+	defer SetVerbose(false)
+	CaptureXray()
+	SetVerbose(false)
+	if s := xlog.GetSeverity(); s != xlog.Severity_Warning {
+		t.Fatal(s)
+	}
+	SetVerbose(true)
+	if s := xlog.GetSeverity(); s != xlog.Severity_Debug {
+		t.Fatal(s)
+	}
+}

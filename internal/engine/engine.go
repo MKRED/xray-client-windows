@@ -20,6 +20,7 @@ import (
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/routing"
 	"github.com/xtls/xray-core/features/stats"
@@ -194,6 +195,82 @@ func (e *Engine) SetBypassRu(on bool) error {
 	return e.setRoutesLocked(o)
 }
 
+// SetBlockQuic включает и выключает блокировку QUIC на ходу. Уже открытые соединения
+// QUIC при включении не обрываются, новые блокируются.
+func (e *Engine) SetBlockQuic(on bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	o := e.opts
+	o.BlockQuic = on
+	return e.setRoutesLocked(o)
+}
+
+// SetProxyPort переносит локальный прокси на другой порт (0 — выключает) на ходу.
+// Ядро и TUN не перезапускаются. Если новый порт занят, остаётся старый.
+func (e *Engine) SetProxyPort(port int) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	old := e.opts.ProxyPort
+	if old == port {
+		return nil
+	}
+	ihm := e.inst.GetFeature(inbound.ManagerType()).(inbound.Manager)
+	if old > 0 {
+		if err := ihm.RemoveHandler(context.Background(), xconf.LocalTag); err != nil {
+			return fmt.Errorf("старый порт %d: %w", old, err)
+		}
+	}
+	if port > 0 {
+		if err := e.addInbound(xconf.LocalInbound(port)); err != nil {
+			if old > 0 {
+				if err2 := e.addInbound(xconf.LocalInbound(old)); err2 != nil {
+					e.opts.ProxyPort = 0
+					return fmt.Errorf("порт %d: %w; прежний %d тоже не открылся: %v", port, err, old, err2)
+				}
+			}
+			return fmt.Errorf("порт %d: %w", port, err)
+		}
+	}
+	e.opts.ProxyPort = port
+	return nil
+}
+
+// SetTun добавляет или убирает TUN на ходу. Остальное ядро не перезапускается, поэтому
+// соединения через локальный прокси (PuTTY) живут. Соединения через TUN при выключении
+// рвутся: программы уходят на основной адаптер с другим адресом.
+func (e *Engine) SetTun(on bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.opts.Tun == on {
+		return nil
+	}
+	if on {
+		if err := e.addInbound(xconf.TunInbound()); err != nil {
+			return err
+		}
+	} else {
+		ihm := e.inst.GetFeature(inbound.ManagerType()).(inbound.Manager)
+		if err := ihm.RemoveHandler(context.Background(), xconf.TunTag); err != nil {
+			return err
+		}
+	}
+	e.opts.Tun = on
+	return nil
+}
+
+func (e *Engine) addInbound(m xconf.M) error {
+	raw, _ := json.Marshal(m)
+	ic := new(conf.InboundDetourConfig)
+	if err := json.Unmarshal(raw, ic); err != nil {
+		return err
+	}
+	built, err := ic.Build()
+	if err != nil {
+		return err
+	}
+	return core.AddInboundHandler(e.inst, built)
+}
+
 // ReloadGeo перечитывает базы geoip/geosite в уже действующих правилах после их обновления.
 func (e *Engine) ReloadGeo() error {
 	return errors.Join(geodata.IPReg.Reload(), geodata.DomainReg.Reload())
@@ -204,6 +281,12 @@ func (e *Engine) ReloadGeo() error {
 // маршруте принимается при открытии соединения, уже открытые это не затрагивает.
 func (e *Engine) setRoutesLocked(o xconf.Options) error {
 	rules, tags := xconf.TaggedRouteRules(o, e.gen+1)
+	// Блокировка QUIC должна стоять раньше правил «в VPN»: включённая на ходу, она идёт
+	// первой в том же наборе, что и новые правила, а старые правила снимаются следом.
+	quicOn := o.BlockQuic && !e.opts.BlockQuic
+	if quicOn {
+		rules = append([]any{xconf.QuicRule()}, rules...)
+	}
 	// Балансировщик нельзя добавить второй раз, поэтому созданные остаются в ядре навсегда
 	// (удалённый маршрут просто перестаёт получать соединения), а новые идут вместе с правилами.
 	var fresh []string
@@ -239,6 +322,9 @@ func (e *Engine) setRoutesLocked(o xconf.Options) error {
 	}
 	for _, t := range e.routes {
 		_ = e.router.RemoveRule(t)
+	}
+	if !o.BlockQuic && e.opts.BlockQuic {
+		_ = e.router.RemoveRule(xconf.QuicTag)
 	}
 	e.gen++
 	e.routes, e.opts = tags, o

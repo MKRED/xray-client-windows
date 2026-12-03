@@ -199,7 +199,7 @@ export function makeMock(){
       case 'split': m.settings = {...m.settings, split:p.mode, apps:p.apps}; return null;
       case 'ping': await wait(900); m.servers.forEach(s=>{ if(s.pingMs>0 && !s.off) s.pingMs = Math.max(20, s.pingMs + Math.round(Math.random()*20-10)); }); return null;
       case 'refresh': await wait(600); m.settings.subscriptions.forEach(b => { if (!p?.id || b.id===p.id) b.updatedAt = new Date().toISOString(); }); return {Added:0, Removed:0, Kept:7};
-      case 'saveSettings': { const restarted = m.state==='on' && (p.tun!==m.settings.tun || p.proxyPort!==m.settings.proxyPort || p.blockQuic!==m.settings.blockQuic || p.verbose!==m.settings.verbose); m.settings = p; return {restarted}; }
+      case 'saveSettings': { m.settings = p; return {restarted:false}; } // TUN, порт, QUIC и лог — на ходу
       case 'logs': {
         // в превью лог растёт: раз в 4 с приходит строка, иногда предупреждение
         if (Date.now() - (m.logAt||0) > 4000){ m.logAt = Date.now(); const t = new Date(), p2 = n => String(n).padStart(2,'0'), ts = `${t.getFullYear()}-${p2(t.getMonth()+1)}-${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}:${p2(t.getSeconds())}.${String(t.getMilliseconds()).padStart(3,'0')}`;

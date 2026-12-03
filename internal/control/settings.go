@@ -46,8 +46,9 @@ func saveSettings(path string, s Settings) error {
 	return os.Rename(tmp, path)
 }
 
-// needsRestart — изменились параметры, которые меняют входы ядра (TUN, порт).
-// Всё остальное применяется на лету.
+// needsRestart — изменились входы ядра (TUN, порт, QUIC). Сначала они меняются на ходу
+// (applyInputsLocked), перезапуск — только если так не вышло. Подробный лог ядро
+// спрашивает у службы само (logx), ему перезапуск не нужен.
 func needsRestart(a, b Settings) bool {
-	return a.Tun != b.Tun || a.ProxyPort != b.ProxyPort || a.BlockQuic != b.BlockQuic || a.Verbose != b.Verbose
+	return a.Tun != b.Tun || a.ProxyPort != b.ProxyPort || a.BlockQuic != b.BlockQuic
 }

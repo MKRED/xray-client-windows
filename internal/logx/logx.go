@@ -197,6 +197,17 @@ func xrayLevel(m xlog.Message) slog.Level {
 	return slog.LevelDebug
 }
 
+// Severity — до какого уровня ядру вообще собирать сообщения. Без подробного лога
+// строки о каждом соединении (Info/Debug) не нужны, и ядро их даже не формирует.
+// Уровень читается на каждое сообщение, поэтому переключатель «Подробный лог»
+// действует сразу, без перезапуска ядра.
+func (h xrayHandler) Severity() xlog.Severity {
+	if level.Level() <= slog.LevelDebug {
+		return xlog.Severity_Debug
+	}
+	return xlog.Severity_Warning
+}
+
 func (h xrayHandler) Handle(m xlog.Message) {
 	h.l.Log(context.Background(), xrayLevel(m), m.String())
 }

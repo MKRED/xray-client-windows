@@ -255,6 +255,38 @@ func (c *Controller) Connect(ctx context.Context) error {
 
 // setLanLocked снимает маршруты частных сетей с TUN (direct) или ставит их обратно.
 // Ошибка не мешает работе VPN, поэтому только пишется в лог.
+// applyInputsLocked меняет входы ядра на ходу: блокировку QUIC, порт прокси, TUN.
+// Ядро не перезапускается, соединения через локальный прокси (PuTTY) живут.
+func (c *Controller) applyInputsLocked(old, n Settings) error {
+	e := c.e
+	if old.BlockQuic != n.BlockQuic {
+		if err := e.SetBlockQuic(n.BlockQuic); err != nil {
+			return fmt.Errorf("блокировка QUIC: %w", err)
+		}
+		slog.Info("блокировка QUIC на ходу", "on", n.BlockQuic)
+	}
+	if old.ProxyPort != n.ProxyPort {
+		if err := e.SetProxyPort(n.ProxyPort); err != nil {
+			return fmt.Errorf("порт прокси: %w", err)
+		}
+		slog.Info("порт локального прокси на ходу", "from", old.ProxyPort, "to", n.ProxyPort)
+	}
+	if old.Tun != n.Tun {
+		if n.Tun && !c.Elevated {
+			return errors.New("для TUN нужны права администратора")
+		}
+		start := time.Now()
+		if err := e.SetTun(n.Tun); err != nil {
+			return fmt.Errorf("TUN: %w", err)
+		}
+		if n.Tun {
+			c.setLanLocked(n.LanDirect)
+		}
+		slog.Info("TUN на ходу, локальный прокси не тронут", "on", n.Tun, "took", logx.Since(start))
+	}
+	return nil
+}
+
 func (c *Controller) setLanLocked(direct bool) {
 	if err := lanroute.Set(xconf.TunName, !direct); err != nil {
 		slog.Warn("маршруты локальной сети не изменены", "direct", direct, "err", err)
@@ -502,7 +534,13 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	slog.Info("настройки сохранены")
 	on := c.e != nil
 	if on && needsRestart(old, n) {
-		slog.Info("перезапуск ядра: изменились TUN, порт или параметры ядра")
+		err := c.applyInputsLocked(old, n)
+		if err == nil {
+			c.mu.Unlock()
+			return false, nil
+		}
+		// Запасной путь — как раньше: ядро заново со всеми настройками
+		slog.Warn("на ходу не применилось, перезапускаю ядро", "err", err)
 		c.stopLocked()
 		c.state = "off"
 		c.mu.Unlock()

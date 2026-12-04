@@ -14,7 +14,8 @@ export function progressCard(v, stage, pct){
     : 'VPN переподключится через несколько секунд, окно откроется заново само.';
   return `<div class="card"><div class="row"><div class="n2 grow">${dl?'Скачиваю обновление':'Устанавливаю'} v${esc(v)}</div><div class="mt" style="font-variant-numeric:tabular-nums">${STAGES[stage]||'Готовлю'}${det?' '+pct+'%':'…'}</div></div>
     <div class="bar${det?'':' ind'}" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${det?`aria-valuenow="${pct}"`:''}><i style="width:${det?pct:100}%"></i></div>
-    <div class="mt" style="margin-top:8px">${hint}</div></div>`;
+    ${dl ? `<div class="row" style="margin-top:8px;align-items:flex-end"><div class="mt grow">${hint}</div><button class="btn o" data-act="cancelUpdate">Отменить</button></div>`
+      : `<div class="mt" style="margin-top:8px">${hint}</div>`}</div>`;
 }
 export function updateCard(st){
   const u = st?.update;

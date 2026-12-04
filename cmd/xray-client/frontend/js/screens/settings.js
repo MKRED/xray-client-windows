@@ -69,7 +69,10 @@ function aboutPage(st){
     ${['installing','downloading'].includes(u.state)||S.updating ? '' : u.state==='ready' ? `<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(u.version)}</button>`
       : `<button class="btn o" data-act="checkUpdate" ${S.busy||u.state==='checking'?'disabled':''}>${S.busy==='checkUpdate'||u.state==='checking'?'Проверяю…':'Проверить'}</button>`}
   </div>
-  <div class="mt">Обновления проверяются при запуске и раз в 6 часов, скачиваются сами, а ставятся только по кнопке.</div>`;
+  <div class="card list">
+   ${row({icon:['shield','b'], t:'Скачивать обновления через VPN', sub:st.settings.updateViaVpn ? 'Через текущий сервер, когда VPN включён' : 'Напрямую, мимо VPN', swKey:'updateViaVpn', swOn:st.settings.updateViaVpn})}
+  </div>
+  <div class="mt">Обновления проверяются при запуске и раз в 6 часов, скачиваются сами, а ставятся только по кнопке. Когда VPN выключен, скачиваются напрямую.</div>`;
 }
 
 // Короткая строка о базах для списка
@@ -92,6 +95,7 @@ export function updLine(u){
   if (u.state==='ready') return 'Скачана версия ' + esc(u.version) + ', установится по кнопке';
   if (u.state==='downloading') return 'Скачиваю v' + esc(u.version) + '…';
   if (u.state==='checking') return 'Проверяю…';
+  if (u.state==='cancelled') return 'Скачивание v' + esc(u.version) + ' отменено. Нажмите «Проверить», чтобы скачать снова';
   if (u.state==='installing') return 'Устанавливаю v' + esc(u.version) + '…';
   return (u.checkedAt && !u.checkedAt.startsWith('0001') ? 'Установлена последняя версия, проверено ' + ago(u.checkedAt) : 'Проверка при запуске и раз в 6 часов');
 }

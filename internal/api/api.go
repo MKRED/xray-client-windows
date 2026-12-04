@@ -29,6 +29,9 @@ type Settings struct {
 	LanDirect      bool            `json:"lanDirect"` // локальная сеть мимо TUN, меняется на лету
 	Verbose        bool            `json:"verbose"`
 	AutoConnect    bool            `json:"autoConnect"` // подключаться при старте службы
+	// Проверять и скачивать обновления через VPN (текущий сервер). Выключено — напрямую,
+	// мимо VPN, даже если TUN включён.
+	UpdateViaVPN bool `json:"updateViaVpn"`
 	Selected       string          `json:"selected"`    // id выбранного вручную сервера
 
 	// Выбор сервера, как в Android-версии: fastest — самый быстрый из рабочих,
@@ -451,7 +454,8 @@ type Geo struct {
 // Update — состояние обновления программы.
 type Update struct {
 	// idle, checking, downloading, ready (скачано и проверено, ждёт решения),
-	// installing, error
+	// installing, error, cancelled (скачивание отменено человеком: само не начнётся
+	// до перезапуска службы или кнопки «Проверить»)
 	State     string    `json:"state"`
 	Stage     string    `json:"stage,omitempty"` // downloading: download, verify; installing: install, restart
 	Progress  int       `json:"progress"`        // 0–100, скачивание

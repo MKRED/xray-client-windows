@@ -98,7 +98,7 @@ export function makeMock(){
       {id:'a1', name:'Мой провайдер', url:'https://sub.example.com/api/sub/****', enabled:true, exclude:['осталось'], updatedAt:new Date(now-7200000).toISOString(), info:{upload:3.1e9, download:38.4e9, total:100e9, expire:Math.floor(now/1000)+12*86400}},
       {id:'b2', name:'Своя панель', url:'https://panel.example.org/sub/****', enabled:true, exclude:[], updatedAt:new Date(now-1500000).toISOString()},
       {id:'c3', name:'Запасная', url:'https://reserve.example.net/s/****', enabled:false, exclude:[], updatedAt:new Date(now-86400000*2).toISOString()},
-    ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, lanDirect:false, verbose:false, autoConnect:true,
+    ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, lanDirect:false, verbose:false, autoConnect:true, updateViaVpn:false,
     mode:window.XRAY_MODE || 'fastest', checkSec:30, bypassRu:true,
     metric:'quality', qSpeedMax:50, qPingFull:50, qPingZero:500, speedTestMb:5, autoCheck:true, slowMbps:5, sweep:true, sweepHours:6, sweepLastAt:new Date(now-2.3*3600000).toISOString(),
     blocks:[{id:'k1', type:'allKeywords', keywords:['Нидерланды','Финляндия'], topN:0, maxPingMs:0},
@@ -213,7 +213,14 @@ export function makeMock(){
         m.run = {title:p.title, ids, index:0, current:ids[0], bytes:0, live:0, done:0, planned:ids.length*m.settings.speedTestMb*1e6, start:Date.now(), all:!!p.all}; return null; }
       case 'stopSpeed': m.run = null; return null;
       case 'clearStats': m.hist = {cleared:true}; return null;
-      case 'checkUpdate': await wait(700); m.update = {...m.update, checkedAt:new Date().toISOString()}; return m.update;
+      case 'checkUpdate': { await wait(700); clearInterval(m.dl);
+        m.update = {state:'downloading', version:'0.6.6', stage:'download', progress:0, checkedAt:new Date().toISOString()};
+        m.dl = setInterval(()=>{ const u = m.update; if (u.state!=='downloading') return clearInterval(m.dl);
+          if (u.stage==='download' && u.progress<100) m.update = {...u, progress:Math.min(100, u.progress+4)};
+          else if (u.stage==='download') m.update = {...u, stage:'verify'};
+          else { clearInterval(m.dl); m.update = {...u, state:'ready', stage:'', progress:0}; } }, 500);
+        return m.update; }
+      case 'cancelUpdate': clearInterval(m.dl); if (m.update.state==='downloading') m.update = {...m.update, state:'cancelled', stage:'', progress:0}; return null;
       case 'dismissUpdate': m.update = {...m.update, dismissed:true}; return null;
       case 'applyUpdate': {
         m.update = {...m.update, state:'installing', stage:'install'};

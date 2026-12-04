@@ -462,6 +462,22 @@ func (e *Engine) client(tag string) *http.Transport {
 	}
 }
 
+// Dial открывает соединение через исходящий tag работающего ядра: сервер, DirectTag
+// (напрямую; при TUN — через основной адаптер, мимо TUN) или BlockTag.
+func (e *Engine) Dial(ctx context.Context, tag, network, addr string) (net.Conn, error) {
+	dest, err := xnet.ParseDestination(network + ":" + addr)
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	inst := e.inst
+	e.mu.Unlock()
+	if inst == nil {
+		return nil, errors.New("ядро остановлено")
+	}
+	return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
+}
+
 // Ping меряет задержку HTTP-запроса через сервер tag.
 func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
 	// Оба запроса идут по одному соединению, как в Android-версии (xraycore/delay.go):

@@ -396,3 +396,81 @@ func TestExportLogs(t *testing.T) {
 		t.Fatal(z.Name)
 	}
 }
+
+// «Отменить» во время скачивания: скачивание встаёт, само не возобновляется,
+// а «Проверить» начинает заново.
+func TestCancelUpdate(t *testing.T) {
+	release := make(chan struct{})
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases":
+			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/zip"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
+		case "/sums":
+			fmt.Fprintf(w, "%064x  xray-client-0.2.0-windows-amd64.zip\n", 0)
+		case "/zip":
+			w.Header().Set("Content-Length", "1000000")
+			w.Write(make([]byte, 1000))
+			w.(http.Flusher).Flush()
+			select { // висит, пока клиент не оборвёт
+			case <-r.Context().Done():
+			case <-release:
+			}
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	c := New(t.TempDir(), "0.1.1", false)
+	c.InstallDir, c.UpdateAPI = t.TempDir(), srv.URL+"/releases"
+	c.CheckUpdate(context.Background())
+	for i := 0; i < 200 && c.Status().Update.Progress == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	c.CancelUpdate()
+	if u := c.Status().Update; u.State != "cancelled" || u.Version != "0.2.0" {
+		t.Fatalf("cancel: %+v", u)
+	}
+	// горутина скачивания завершилась и состояние не перетёрла
+	for i := 0; i < 200; i++ {
+		c.mu.Lock()
+		done := c.dlCancel == nil
+		c.mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if u := c.Status().Update; u.State != "cancelled" || u.Error != "" || c.staged != "" {
+		t.Fatalf("after cancel: %+v", u)
+	}
+	c.CheckUpdate(context.Background())
+	if u := c.Status().Update; u.State != "downloading" {
+		t.Fatalf("recheck: %+v", u)
+	}
+	c.CancelUpdate()
+}
+
+// Без VPN обновление качается напрямую через update.Dial контроллера.
+func TestUpdateDialDirectWhenOff(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		if cn, err := ln.Accept(); err == nil {
+			cn.Close()
+		}
+	}()
+	c := New(t.TempDir(), "0.1.1", false)
+	c.s.UpdateViaVPN = true // VPN выключен — всё равно напрямую
+	cn, err := update.Dial(context.Background(), "tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cn.Close()
+	if r := c.updateRouteLocked(); !strings.Contains(r, "напрямую") {
+		t.Fatalf("route %q", r)
+	}
+}

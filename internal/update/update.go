@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,7 +39,21 @@ func AssetName(version string) string {
 	return "xray-client-" + version + "-windows-amd64.zip"
 }
 
-var client = &http.Client{Timeout: 5 * time.Minute}
+// Dial — как служба выходит в сеть за обновлениями: напрямую или через VPN (задаёт
+// служба). nil — обычное соединение.
+var Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+
+var client = &http.Client{Timeout: 5 * time.Minute, Transport: &http.Transport{
+	Proxy: http.ProxyFromEnvironment,
+	DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if d := Dial; d != nil {
+			return d(ctx, network, addr)
+		}
+		return (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, network, addr)
+	},
+	TLSHandshakeTimeout: 30 * time.Second,
+	IdleConnTimeout:     30 * time.Second,
+}}
 
 // Latest возвращает самую новую версию новее current или nil, если обновлений нет.
 // Сборки для разработки (0.0.0-…) не обновляются.

@@ -49,6 +49,11 @@ export const actions = {
     catch {}
     S.busy = ''; render();
   },
+  async cancelUpdate(){
+    // экран меняется сразу, служба останавливает скачивание следом
+    S.st.update = {...S.st.update, state:'cancelled', stage:'', progress:0}; render();
+    try { await call('cancelUpdate'); toast('Скачивание отменено'); } catch {}
+  },
   async dismissUpdate(){
     try { await call('dismissUpdate'); S.st.update = {...S.st.update, dismissed:true}; toast('Установить можно позже в Настройках → Обновления'); } catch {}
     render();

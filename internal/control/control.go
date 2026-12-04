@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,8 +78,9 @@ type Controller struct {
 	Restart    func() error // перезапуск службы после подмены файлов
 	upd        api.Update
 	rel        *update.Release
-	staged     string // распакованная новая версия, ждёт «Обновить»
-	badVersion string // версия, которая не запустилась и была откачена
+	dlCancel   context.CancelFunc // останавливает идущее скачивание обновления
+	staged     string             // распакованная новая версия, ждёт «Обновить»
+	badVersion string             // версия, которая не запустилась и была откачена
 }
 
 // New читает настройки из dir/settings.json. Лог ожидается в dir/logs/app.log.
@@ -94,6 +96,7 @@ func New(dir, version string, elevated bool) *Controller {
 		slog.Error("настройки не прочитаны, использую стандартные", "err", err)
 	}
 	c.s = s
+	update.Dial = c.updateDial
 	c.loadCache()
 	c.loadStats()
 	if f := update.ReadFailed(dir); f != nil {
@@ -139,7 +142,8 @@ func (c *Controller) Run() {
 			return
 		case <-t.C:
 			c.mu.Lock()
-			due := c.InstallDir != "" && !c.busyUpdate() && time.Since(c.upd.CheckedAt) >= 6*time.Hour
+			// Отменённое скачивание само не возобновляется: только по кнопке «Проверить»
+			due := c.InstallDir != "" && !c.busyUpdate() && c.upd.State != "cancelled" && time.Since(c.upd.CheckedAt) >= 6*time.Hour
 			c.mu.Unlock()
 			if due {
 				go c.CheckUpdate(context.Background())
@@ -790,6 +794,9 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return c.upd, nil
 	case "applyUpdate":
 		return nil, c.ApplyUpdate(ctx)
+	case "cancelUpdate":
+		c.CancelUpdate()
+		return nil, nil
 	case "dismissUpdate":
 		c.DismissUpdate()
 		return nil, nil
@@ -865,11 +872,20 @@ func (c *Controller) setStage(stage string, pct int) {
 func (c *Controller) download(r *update.Release) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	slog.Info("обновление: скачиваю", "version", r.Version)
+	c.mu.Lock()
+	c.dlCancel = cancel
+	via := c.updateRouteLocked()
+	c.mu.Unlock()
+	slog.Info("обновление: скачиваю", "version", r.Version, "via", via)
 	start := time.Now()
 	staged, err := update.Download(ctx, r, filepath.Join(c.dir, "update"), c.setStage)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.dlCancel = nil
+	if c.upd.State == "cancelled" {
+		slog.Info("обновление: скачивание отменено", "version", r.Version)
+		return
+	}
 	if err != nil {
 		c.upd.State, c.upd.Stage, c.upd.Progress, c.upd.Error = "error", "", 0, err.Error()
 		slog.Error("обновление: скачивание", "version", r.Version, "err", err)
@@ -878,6 +894,63 @@ func (c *Controller) download(r *update.Release) {
 	c.staged = staged
 	c.upd.State, c.upd.Stage, c.upd.Progress = "ready", "", 100
 	slog.Info("обновление скачано, ждёт подтверждения", "version", r.Version, "took", logx.Since(start))
+}
+
+// CancelUpdate останавливает скачивание обновления. Само оно не возобновится до кнопки
+// «Проверить» или перезапуска службы.
+func (c *Controller) CancelUpdate() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.upd.State != "downloading" {
+		return
+	}
+	c.upd.State, c.upd.Stage, c.upd.Progress, c.upd.Error = "cancelled", "", 0, ""
+	if c.dlCancel != nil {
+		c.dlCancel()
+	}
+}
+
+// updateDial — соединения за обновлениями: через текущий сервер VPN, если так
+// выбрано в настройках и VPN включён, иначе напрямую мимо VPN (при работающем ядре —
+// его исходящим direct, он привязан к основному адаптеру, а не к TUN).
+func (c *Controller) updateDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	c.mu.Lock()
+	e := c.e
+	tag := ""
+	if e != nil {
+		tag = c.updateTagLocked(e)
+	}
+	c.mu.Unlock()
+	if e == nil {
+		return (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, network, addr)
+	}
+	return e.Dial(ctx, tag, network, addr)
+}
+
+// updateTagLocked — исходящий ядра для обновлений.
+func (c *Controller) updateTagLocked(e *engine.Engine) string {
+	if c.s.UpdateViaVPN {
+		for _, t := range c.activeTagsLocked(e) {
+			if _, ok := e.Profile(t); ok {
+				return t
+			}
+		}
+		if t := e.Current(); t != "" {
+			return t
+		}
+	}
+	return xconf.DirectTag
+}
+
+// updateRouteLocked — для лога: как пойдёт обновление.
+func (c *Controller) updateRouteLocked() string {
+	if c.e == nil {
+		return "напрямую (VPN выключен)"
+	}
+	if t := c.updateTagLocked(c.e); t != xconf.DirectTag {
+		return "через VPN: " + c.nameLocked(t)
+	}
+	return "напрямую, мимо VPN"
 }
 
 // DismissUpdate прячет предложение обновиться до следующей версии

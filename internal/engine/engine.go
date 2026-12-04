@@ -464,7 +464,15 @@ func (e *Engine) client(tag string) *http.Transport {
 
 // Ping меряет задержку HTTP-запроса через сервер tag.
 func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
-	c := &http.Client{Transport: e.client(tag), Timeout: 6 * time.Second}
+	// Оба запроса идут по одному соединению, как в Android-версии (xraycore/delay.go):
+	// второй меряет только путь запроса через уже открытый туннель. Раньше соединение
+	// не переиспользовалось, и второй замер снова включал рукопожатие с сервером, TCP и
+	// TLS до gstatic — пинг выходил в 4–6 раз больше, чем на телефоне, и сильно зависел
+	// от транспорта (gRPC держит соединение с сервером сам, TCP и WS — нет).
+	tr := e.client(tag)
+	tr.DisableKeepAlives = false
+	defer tr.CloseIdleConnections()
+	c := &http.Client{Transport: tr, Timeout: 6 * time.Second}
 	get := func() (time.Duration, error) {
 		start := time.Now()
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, PingURL, nil)
@@ -479,7 +487,7 @@ func (e *Engine) Ping(ctx context.Context, tag string) (time.Duration, error) {
 		}
 		return time.Since(start), nil
 	}
-	// Первый запрос открывает соединение и TLS к серверу, замеряем второй
+	// Первый запрос открывает соединение с сервером и TLS до PingURL, замеряем второй
 	if _, err := get(); err != nil {
 		return 0, err
 	}

@@ -200,7 +200,26 @@ func delayProxy(t *testing.T, port int, ms *atomic.Int64) int {
 					in.Close()
 					return
 				}
-				go func() { io.Copy(out, in); out.Close() }()
+				// Задержка и на каждую порцию запроса, как у настоящей сети: пинг меряет
+				// запрос по уже открытому соединению
+				go func() {
+					buf := make([]byte, 32<<10)
+					for {
+						n, err := in.Read(buf)
+						if n > 0 {
+							if d := ms.Load(); d > 0 {
+								time.Sleep(time.Duration(d) * time.Millisecond)
+							}
+							if _, werr := out.Write(buf[:n]); werr != nil {
+								break
+							}
+						}
+						if err != nil {
+							break
+						}
+					}
+					out.Close()
+				}()
 				io.Copy(in, out)
 				in.Close()
 			}()

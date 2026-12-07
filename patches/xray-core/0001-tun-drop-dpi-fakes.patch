@@ -1,0 +1,82 @@
+diff --git a/proxy/tun/fake.go b/proxy/tun/fake.go
+new file mode 100644
+index 0000000..b7736b7
+--- /dev/null
++++ b/proxy/tun/fake.go
+@@ -0,0 +1,45 @@
++package tun
++
++// This file and the call of fake in stack.go come from the patch of xray-client-windows
++// (patches/xray-core), they are not in Xray-core.
++
++// FakeFilter is there to tell that the patch is applied: the client does not build without it
++const FakeFilter = true
++
++const (
++	// fakeTTL is the least TTL or hop limit that a TCP packet of this system is taken with. The system sends
++	// with 64 or 128, one that passes on what others send takes one off that. Fakes have a few, so that they die
++	// past the DPI and do not reach the server
++	fakeTTL = 32
++	// tcpOptionMD5 is the TCP MD5 signature of RFC 2385. Nothing sends it to the tun, fakes carry it so that
++	// the server drops them
++	tcpOptionMD5 = 19
++)
++
++// fake reports whether a TCP packet is a fake that a DPI bypass such as zapret (winws) puts in front of the
++// real one, the TLS ClientHello or the HTTP request, to fool the DPI. The server drops it, and so must the stack:
++// taken as data, the fake takes the place of the real segment, which is then dropped as sent again.
++// sums is set if the checksum of the packet is to be looked at, which it is not yet: a fake can have a wrong one
++func fake(b []byte, p packet, sums bool) bool {
++	ttl := b[8]
++	if b[0]>>4 == 6 {
++		ttl = b[7]
++	}
++	if ttl < fakeTTL {
++		return true
++	}
++	t := p.payload
++	if len(t) < tcpHeaderSize {
++		return false
++	}
++	size := int(t[12]>>4) * 4
++	if size < tcpHeaderSize || size > len(t) {
++		return false
++	}
++	for kind, _, o := nextOption(t[tcpHeaderSize:size]); kind != 0; kind, _, o = nextOption(o) {
++		if kind == tcpOptionMD5 {
++			return true
++		}
++	}
++	return sums && p.rest == 0 && !p.verified()
++}
+diff --git a/proxy/tun/stack.go b/proxy/tun/stack.go
+index 5048ae9..861ae60 100644
+--- a/proxy/tun/stack.go
++++ b/proxy/tun/stack.go
+@@ -66,6 +66,8 @@ type stack struct {
+ 	verify bool
+ 	// stamps is set if connections carry the times of RFC 7323 when the other side does
+ 	stamps bool
++	// fakes is set if TCP segments that a DPI bypass sends ahead of the real ones are dropped, see fake
++	fakes bool
+ 	// handle is given every new connection that the other side opens. Without it those are refused
+ 	handle func(conn net.Conn, destination net.Destination)
+ 	udp    *udpConnectionHandler
+@@ -101,6 +103,7 @@ func NewStack(ctx context.Context, options StackOptions, handler ConnectionHandl
+ 		addresses: options.Addresses,
+ 		verify:    options.Remote,
+ 		stamps:    options.Remote,
++		fakes:     !options.Remote,
+ 		conns:     make(map[flow]*tcpConn),
+ 		sockets:   make(map[netip.AddrPort]*udpSocket),
+ 	}
+@@ -234,6 +237,9 @@ func (s *stack) input(b []byte, rest int) {
+ 	if !ok || verify && !p.verified() {
+ 		return
+ 	}
++	if s.fakes && p.proto == protoTCP && fake(b, p, !verify && s.segmenter == nil) {
++		return
++	}
+ 	switch p.proto {
+ 	case protoTCP:
+ 		s.handleTCP(p)

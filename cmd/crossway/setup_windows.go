@@ -248,6 +248,10 @@ func doSetup(p *progress, desktop bool) error {
 	// Версия до 0.7 (служба XrayClient): останавливаем её, удаляем после успеха
 	legacy := serviceExists(legacyService)
 	if legacy {
+		// окно прежней версии (xray-client.exe в трее) закрываем: его заменит окно CrossWay
+		if p := servicePath(legacyService); p != "" {
+			killInDir(filepath.Dir(p))
+		}
 		stopService(legacyService)
 	}
 	moveLegacyData()
@@ -373,6 +377,31 @@ func killOthers(keep uint32) {
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
 		if e.ProcessID == me || e.ProcessID == keep || !strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), exeName) {
+			continue
+		}
+		if h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, e.ProcessID); err == nil {
+			windows.TerminateProcess(h, 0)
+			windows.WaitForSingleObject(h, 3000)
+			windows.CloseHandle(h)
+		}
+	}
+}
+
+// killInDir закрывает процессы, чей exe лежит в папке dir (кроме этого).
+func killInDir(dir string) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(snap)
+	me := windows.GetCurrentProcessId()
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if e.ProcessID == me {
+			continue
+		}
+		if p := processPath(e.ProcessID); p == "" || !samePath(filepath.Dir(p), dir) || strings.HasSuffix(strings.ToLower(p), "xray-svc.exe") {
 			continue
 		}
 		if h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, e.ProcessID); err == nil {

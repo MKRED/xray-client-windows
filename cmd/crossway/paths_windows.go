@@ -11,8 +11,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// Имена программы. Канал службы (\\.\pipe\xray-client) прежний: по нему окно 0.6.x
-// узнаёт, что служба уже новой версии, когда обновляется на CrossWay.
+// Имена программы. Канал службы (\\.\pipe\xray-client) остался прежним.
 const (
 	appName       = "CrossWay"
 	exeName       = "CrossWay.exe"

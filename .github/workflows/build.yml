@@ -73,16 +73,11 @@ jobs:
           IFS=. read -r VA VB VC <<< "${VERSION%%-*}"
           printf '#define VER_A %s\n#define VER_B %s\n#define VER_C %s\n#define VER_S "%s"\n' "$VA" "$VB" "$VC" "$VERSION" > cmd/crossway/res/version.h
           windres -O coff --include-dir cmd/crossway/res -i cmd/crossway/res/app.rc -o cmd/crossway/rsrc_windows_amd64.syso
-          mkdir -p dist/xray-client dist/xray-proto
+          mkdir -p dist/xray-proto
           EXE="CrossWay-$VERSION-windows-amd64.exe"
           echo "EXE=$EXE" >> "$GITHUB_ENV"
           go build -trimpath -ldflags "$LD -H windowsgui" -o "dist/$EXE" ./cmd/crossway
           go build -trimpath -ldflags "$LD" -o dist/xray-proto/xray-proto.exe ./cmd/xray-proto
-          # Архив для обновления версий до 0.7: они ждут xray-svc.exe и xray-client.exe —
-          # это тот же CrossWay.exe, он сам переезжает в Program Files
-          cp "dist/$EXE" dist/xray-client/xray-svc.exe
-          cp "dist/$EXE" dist/xray-client/xray-client.exe
-          cp cmd/crossway/res/wintun.dll dist/xray-client/
           cp cmd/crossway/res/wintun.dll dist/xray-proto/
       - name: Package
         shell: bash
@@ -90,7 +85,6 @@ jobs:
           cp docs/proto.example.json dist/xray-proto/proto.json
           cp docs/PROTOTYPE.md dist/xray-proto/README.md
           cd dist
-          7z a -tzip "xray-client-$VERSION-windows-amd64.zip" xray-client > /dev/null
           7z a -tzip "xray-proto-$VERSION-windows-amd64.zip" xray-proto > /dev/null
           sha256sum "$EXE" *.zip > checksums.txt
           cat checksums.txt

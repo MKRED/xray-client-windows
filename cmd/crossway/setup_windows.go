@@ -23,9 +23,10 @@ import (
 	"github.com/mkred/xray-client-windows/internal/update"
 )
 
-// Установка, обновление из файла, удаление и переезд с версий до 0.7. Всё это делает
-// отдельный процесс с правами администратора («CrossWay.exe --setup …», «--remove …»
-// или «restart» от службы), а окно показывает его ход по файлу прогресса.
+// Установка, обновление из файла и удаление. Всё это делает отдельный процесс с правами
+// администратора («CrossWay.exe --setup …» или «--remove …»), а окно показывает его ход
+// по файлу прогресса. Установка поверх версии до 0.7 (служба XrayClient) заменяет её службу
+// и переносит настройки; автообновлением 0.6.x на CrossWay не переходит.
 
 // progress — ход работы для окна: номер шага, готово или ошибка.
 type progress struct {
@@ -429,58 +430,4 @@ func deleteLater(dir string) error {
 		return err
 	}
 	return cmd.Process.Release()
-}
-
-// migrateFromLegacy — переезд версии до 0.7 на CrossWay. Запускается службой
-// XrayClient после того, как она подменила свои файлы этим exe («xray-svc.exe restart»).
-// Служба XrayClient → CrossWay, файлы → Program Files\CrossWay, настройки →
-// %ProgramData%\CrossWay. Если новая служба не ответила за 30 секунд, всё возвращается.
-func migrateFromLegacy() error {
-	oldDir := filepath.Dir(selfExe())
-	time.Sleep(time.Second) // дать старой службе ответить окну
-	pend := update.ReadPending(legacyDataDir())
-	update.ClearPending(legacyDataDir())
-	stopService(legacyService)
-	moveLegacyData()
-	to := version
-	from := ""
-	if pend != nil {
-		from = pend.From
-	}
-
-	err := installFiles()
-	if err == nil {
-		err = registerService(installedExe())
-	}
-	if err == nil {
-		err = writeUninstallEntry()
-	}
-	if err == nil {
-		makeShortcut(startMenuLink())
-		err = startService(serviceName)
-	}
-	if err == nil {
-		err = update.WaitVersion(30*time.Second, to, serviceVersion)
-	}
-	if err == nil {
-		deleteService(legacyService)
-		return nil
-	}
-
-	// откат: всё как было до обновления
-	deleteService(serviceName)
-	deleteUninstallEntry()
-	os.Remove(startMenuLink())
-	os.RemoveAll(installDir())
-	if _, e := os.Stat(legacyDataDir()); e != nil {
-		os.Rename(filepath.Join(programData(), appName), legacyDataDir())
-	}
-	rbErr := update.Rollback(oldDir)
-	startErr := startService(legacyService)
-	f := update.Failed{From: from, To: to, Reason: "переезд на CrossWay: " + err.Error(), At: time.Now()}
-	if e := errors.Join(rbErr, startErr); e != nil {
-		f.Reason += "; откат: " + e.Error()
-	}
-	update.WriteFailed(legacyDataDir(), f)
-	return err
 }

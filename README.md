@@ -83,7 +83,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o CrossWay.exe ./cm
 
 CI (`.github/workflows/build.yml`) собирает `CrossWay-<версия>-windows-amd64.exe` (wintun.dll внутри)
 и выкладывает его как артефакт сборки. Релиз: Actions → build → Run workflow с тегом вида `v0.7.0`
-(или пуш такого тега). Кроме exe в релиз идёт `xray-client-<версия>-windows-amd64.zip`: по нему
-обновляются версии до 0.7 (в нём тот же exe под именами `xray-svc.exe` и `xray-client.exe`).
+(или пуш такого тега). Версии до 0.7 на CrossWay автообновлением не переходят:
+новый exe ставится поверх вручную.
 
 Как тестировать прототип — [docs/PROTOTYPE.md](docs/PROTOTYPE.md).

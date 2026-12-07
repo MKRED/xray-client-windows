@@ -24,7 +24,7 @@ type Mode struct {
 	DataDir    string `json:"dataDir"`             // настройки и логи
 	LegacyDir  string `json:"legacyDir,omitempty"` // папка версии до 0.7, если она есть
 	FromCopy   string `json:"fromCopy,omitempty"`  // обычное окно сразу после установки: скачанный файл
-	OldDir     string `json:"oldDir,omitempty"`    // обычное окно после переезда с версии до 0.7
+	OldDir     string `json:"oldDir,omitempty"`    // обычное окно после установки поверх версии до 0.7: её папка
 	Elevated   bool   `json:"elevated,omitempty"`
 }
 
@@ -59,10 +59,6 @@ func windowMode(args []string) (Mode, bool) {
 	pass := []string{}
 	if slices.Contains(args, "--hidden") {
 		pass = append(pass, "--hidden")
-	}
-	// старая папка версии до 0.7 (окно 0.6.x перезапустило свой xray-client.exe)
-	if _, err := os.Stat(filepath.Join(filepath.Dir(m.Exe), "xray-svc.exe")); err == nil {
-		pass = append(pass, "--old-dir", filepath.Dir(m.Exe))
 	}
 	if err := exec.Command(installedExe(), pass...).Start(); err != nil {
 		return m, true // не вышло — пусть хотя бы покажется это окно

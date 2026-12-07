@@ -52,8 +52,7 @@ func (handler) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc.S
 	}
 }
 
-// runService — запуск диспетчером служб. Имя для отдельного процесса не важно:
-// так же работает и служба XrayClient, пока 0.6.x переходит на CrossWay.
+// runService — запуск диспетчером служб.
 func runService() error { return svc.Run(serviceName, handler{}) }
 
 // spawnRestart запускает отдельный процесс «CrossWay.exe restart» из папки программы
@@ -72,12 +71,7 @@ func spawnRestart() error {
 
 // restartAndVerify — перезапуск после обновления. Этот процесс уже новая версия: если
 // новая служба не ответила своей версией за 30 секунд, возвращаем прежние файлы.
-// Если обновляется версия до 0.7 (служба XrayClient, файлы в своей папке), вместо
-// перезапуска программа переезжает в Program Files под именем CrossWay.
 func restartAndVerify() error {
-	if serviceExists(legacyService) && !isInstalledCopy() {
-		return migrateFromLegacy()
-	}
 	time.Sleep(time.Second) // дать службе ответить окну
 	err := stopService(serviceName)
 	if err == nil {

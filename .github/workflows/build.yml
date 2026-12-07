@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Правка Xray-core (TUN отбрасывает обманки zapret): vendor/ + patches/xray-core
+      - run: ./scripts/patch-xray.sh
       - run: go vet ./...
       - run: go test -count=1 ./...
 
@@ -39,6 +41,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Patch Xray-core
+        shell: bash
+        run: ./scripts/patch-xray.sh
       - name: Test on Windows
         run: go test -count=1 ./...
       - name: Build

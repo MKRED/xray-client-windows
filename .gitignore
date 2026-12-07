@@ -4,3 +4,4 @@
 proto.json
 !docs/proto.example.json
 *.syso
+/vendor/

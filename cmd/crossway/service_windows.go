@@ -204,16 +204,28 @@ func registerService(exe string) error {
 	defer m.Disconnect()
 	bin := `"` + exe + `"`
 	if s, err := m.OpenService(serviceName); err == nil {
-		defer s.Close()
 		cfg, err := s.Config()
-		if err != nil {
-			return err
+		if err == nil {
+			defer s.Close()
+			if cfg.BinaryPathName != bin {
+				cfg.BinaryPathName = bin
+				return s.UpdateConfig(cfg)
+			}
+			return nil
 		}
-		if cfg.BinaryPathName != bin {
-			cfg.BinaryPathName = bin
-			return s.UpdateConfig(cfg)
+		// Служба есть, а её настроек нет: так бывает, когда антивирус откатил запись
+		// в реестре. Удаляем и создаём заново.
+		derr := s.Delete()
+		s.Close()
+		if derr != nil {
+			return fmt.Errorf("служба %s повреждена (%v), удалить не вышло: %w. Перезагрузите компьютер и повторите", serviceName, err, derr)
 		}
-		return nil
+		for i := 0; i < 20 && serviceExists(serviceName); i++ {
+			time.Sleep(250 * time.Millisecond)
+		}
+		if serviceExists(serviceName) {
+			return fmt.Errorf("служба %s повреждена (%v) и удалится после перезагрузки. Перезагрузите компьютер и повторите", serviceName, err)
+		}
 	}
 	s, err := m.CreateService(serviceName, exe, mgr.Config{
 		DisplayName: appName,

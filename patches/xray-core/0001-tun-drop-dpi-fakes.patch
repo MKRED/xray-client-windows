@@ -1,12 +1,12 @@
 diff --git a/proxy/tun/fake.go b/proxy/tun/fake.go
 new file mode 100644
-index 0000000..b7736b7
+index 0000000..243b098
 --- /dev/null
 +++ b/proxy/tun/fake.go
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,53 @@
 +package tun
 +
-+// This file and the call of fake in stack.go come from the patch of xray-client-windows
++// This file, the call of fake in stack.go and of ackable in tcp_lightweight.go come from the patch of xray-client-windows
 +// (patches/xray-core), they are not in Xray-core.
 +
 +// FakeFilter is there to tell that the patch is applied: the client does not build without it
@@ -49,6 +49,14 @@ index 0000000..b7736b7
 +	}
 +	return sums && p.rest == 0 && !p.verified()
 +}
++
++// ackable reports whether a segment that acknowledges ack is taken, as in RFC 5961 5.2: ack is not past
++// what was sent, nor before sndUna by more than the largest window that the system has advertised.
++// Stacks of systems drop the whole segment otherwise, its data as well, and fakes (tcp_ack of zapret)
++// count on that. c.mu is held
++func (c *tcpConn) ackable(ack uint32) bool {
++	return int32(ack-c.sndNxt) <= 0 && int32(c.sndUna-ack) <= int32(c.sndWndMax)
++}
 diff --git a/proxy/tun/stack.go b/proxy/tun/stack.go
 index 5048ae9..861ae60 100644
 --- a/proxy/tun/stack.go
@@ -80,3 +88,49 @@ index 5048ae9..861ae60 100644
  	switch p.proto {
  	case protoTCP:
  		s.handleTCP(p)
+diff --git a/proxy/tun/tcp_lightweight.go b/proxy/tun/tcp_lightweight.go
+index efef58b..bc6d8d2 100644
+--- a/proxy/tun/tcp_lightweight.go
++++ b/proxy/tun/tcp_lightweight.go
+@@ -172,6 +172,8 @@ type tcpConn struct {
+ 
+ 	sndUna, sndNxt uint32
+ 	sndWnd         uint32
++	// sndWndMax is the largest window that the system has advertised, see ackable
++	sndWndMax uint32
+ 	// sndQueue is what was sent and is not acknowledged
+ 	sndQueue buf.MultiBuffer
+ 	// sndBase is the sequence number of the first byte of sndQueue
+@@ -238,6 +240,7 @@ func newTCPConn(s *stack, f flow) *tcpConn {
+ func (c *tcpConn) synchronize(syn segment) {
+ 	c.rcvNxt = syn.seq + 1
+ 	c.sndWnd = uint32(syn.window)
++	c.sndWndMax = c.sndWnd
+ 	c.sack, c.stamps, c.sndShift, c.rcvShift = false, false, 0, 0
+ 	for kind, value, o := nextOption(syn.options); kind != 0; kind, value, o = nextOption(o) {
+ 		switch {
+@@ -513,12 +516,16 @@ func (c *tcpConn) input(s segment) bool {
+ 		c.sndUna = s.ack
+ 		c.sndBase = s.ack
+ 		c.sndWnd = uint32(s.window) << c.sndShift
++		c.sndWndMax = max(c.sndWndMax, c.sndWnd)
+ 		c.stalled, c.retransmits = 0, 0
+ 		if !c.timedAt.IsZero() {
+ 			c.clocked()
+ 		}
+ 		c.stack.opening.Add(-1)
+ 		go c.stack.handle(c, c.dst)
++	} else if c.stack.fakes && !c.ackable(s.ack) {
++		// a fake, see fake.go
++		return true
+ 	} else {
+ 		c.acknowledge(s)
+ 	}
+@@ -612,6 +619,7 @@ func (c *tcpConn) acknowledge(s segment) {
+ 		c.resend()
+ 	}
+ 	c.sndWnd = window
++	c.sndWndMax = max(c.sndWndMax, window)
+ 	// the writer goes on when it can write a good part of the window, not for every segment that is acknowledged.
+ 	// Unless the way to the system is what holds it back: that takes what the acknowledgments say has left it,
+ 	// and what is sent as they come does not come to it all at once

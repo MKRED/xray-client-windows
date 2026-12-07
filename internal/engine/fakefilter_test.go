@@ -55,6 +55,8 @@ type seg struct {
 	options  []byte
 	payload  []byte
 	badsum   bool
+	// ackDelta сдвигает подтверждение обманки
+	ackDelta int32
 }
 
 func sum16(b []byte, s uint32) uint32 {
@@ -120,6 +122,9 @@ func TestTunDropsZapretFakes(t *testing.T) {
 		{"badsum", seg{ttl: 128, badsum: true}},
 		{"ttl", seg{ttl: 4}},
 		{"md5sig", seg{ttl: 128, options: md5}},
+		// tcp_ack: верный seq, подтверждение сдвинуто (по умолчанию в zapret на -66000) или дальше отправленного
+		{"tcp_ack_back", seg{ttl: 128, ackDelta: -66000}},
+		{"tcp_ack_ahead", seg{ttl: 128, ackDelta: 100000}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -153,7 +158,7 @@ func TestTunDropsZapretFakes(t *testing.T) {
 			}
 
 			f := tc.fake
-			f.seq, f.ack, f.flags, f.payload = 1001, iss+1, tcpACK|tcpPSH, fakeData
+			f.seq, f.ack, f.flags, f.payload = 1001, iss+1+uint32(f.ackDelta), tcpACK|tcpPSH, fakeData
 			st.Input(f.packet())
 			st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK | tcpPSH, ttl: 128, payload: real}.packet())
 

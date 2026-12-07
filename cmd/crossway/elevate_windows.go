@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
@@ -42,6 +43,11 @@ var procShellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellE
 // runElevated запускает этот exe с правами администратора — обычный запрос UAC от имени
 // CrossWay — и ждёт, пока он закончит.
 func runElevated(args ...string) error {
+	// ShellExecuteEx просит COM в своём потоке
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE)
+	defer windows.CoUninitialize()
 	q := make([]string, len(args))
 	for i, a := range args {
 		q[i] = windows.EscapeArg(a)
@@ -61,7 +67,7 @@ func runElevated(args ...string) error {
 		if errors.Is(err, windows.Errno(errorCancelled)) {
 			return errors.New("отменено: Windows не дала прав администратора")
 		}
-		return err
+		return fmt.Errorf("запрос прав администратора: %w", err)
 	}
 	if info.hProcess == 0 {
 		return errors.New("не удалось запустить")

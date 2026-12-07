@@ -230,12 +230,33 @@ func makeShortcut(link string) error {
 }
 
 // setup — установка или обновление установленной программы этим exe (с правами
-// администратора). Шаги: файлы, служба, «Приложения», ярлыки.
+// администратора). Шаги: файлы, служба, «Приложения», ярлыки. Ход и ошибки пишутся
+// ещё и в %ProgramData%\CrossWay\logs\setup.log.
 func setup(progPath string, desktop bool) error {
 	p := newProgress(progPath, 4)
 	err := doSetup(p, desktop)
+	setupLog("установка %s: %v", version, errOr(err, "готово"))
 	p.finish(err)
 	return err
+}
+
+func errOr(err error, ok string) any {
+	if err != nil {
+		return err
+	}
+	return ok
+}
+
+// setupLog дописывает строку в setup.log (папка логов службы).
+func setupLog(format string, a ...any) {
+	dir := filepath.Join(dataDir(), "logs")
+	os.MkdirAll(dir, 0o755)
+	f, err := os.OpenFile(filepath.Join(dir, "setup.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
 }
 
 func doSetup(p *progress, desktop bool) error {
@@ -243,13 +264,18 @@ func doSetup(p *progress, desktop bool) error {
 		return errors.New("нужны права администратора")
 	}
 	p.step(1)
+	setupLog("установка %s из %s в %s", version, selfExe(), installDir())
 	prev, wasInstalled := installed()
 	// Версия до 0.7 (служба XrayClient): останавливаем её, удаляем после успеха
 	legacy := serviceExists(legacyService)
 	if legacy {
+		setupLog("прежняя служба %s: %s, останавливаю", legacyService, servicePath(legacyService))
 		stopService(legacyService)
 	}
+	newData := filepath.Join(programData(), appName)
+	_, hadNew := os.Stat(newData)
 	moveLegacyData()
+	movedData := hadNew != nil && legacy && func() bool { _, e := os.Stat(newData); return e == nil }()
 	os.MkdirAll(dataDir(), 0o755)
 	upgrade := wasInstalled && serviceExists(serviceName)
 	if upgrade {
@@ -259,9 +285,19 @@ func doSetup(p *progress, desktop bool) error {
 		}
 		stopService(serviceName)
 	}
-	fail := func(err error) error {
+	// Не вышло — прежняя версия до 0.7 работает как раньше: её папка с настройками и служба
+	fail := func(step string, err error) error {
+		err = fmt.Errorf("%s: %w", step, err)
+		setupLog("ошибка: %v", err)
 		if legacy {
-			startService(legacyService)
+			if movedData {
+				if e := os.Rename(newData, legacyDataDir()); e != nil {
+					setupLog("вернуть %s: %v", legacyDataDir(), e)
+				}
+			}
+			if e := startService(legacyService); e != nil {
+				setupLog("запуск прежней службы: %v", e)
+			}
 		}
 		return err
 	}
@@ -270,19 +306,26 @@ func doSetup(p *progress, desktop bool) error {
 		if upgrade {
 			startService(serviceName)
 		}
-		return fail(err)
+		return fail("файлы", err)
+	}
+	if _, err := os.Stat(installedExe()); err != nil {
+		return fail("файлы", fmt.Errorf("%s пропал сразу после копирования (антивирус?): %w", installedExe(), err))
 	}
 
 	p.step(2)
-	err := registerService(installedExe())
-	if err == nil {
-		err = startService(serviceName)
+	if err := registerService(installedExe()); err != nil {
+		return fail("регистрация службы", err)
+	}
+	err := startService(serviceName)
+	if err != nil {
+		err = fmt.Errorf("запуск службы (%s): %w", servicePath(serviceName), err)
 	}
 	if upgrade {
 		// новая служба должна ответить своей версией, иначе вернётся прежний файл
 		stop := func() error { return stopService(serviceName) }
 		start := func() error { return startService(serviceName) }
 		if err := update.Finish(dataDir(), installDir(), 30*time.Second, err, serviceVersion, stop, start); err != nil {
+			setupLog("обновление откачено: %v", err)
 			return err
 		}
 	} else {
@@ -290,7 +333,8 @@ func doSetup(p *progress, desktop bool) error {
 			err = waitServiceUp(30 * time.Second)
 		}
 		if err != nil {
-			return fail(err)
+			deleteService(serviceName)
+			return fail("служба", err)
 		}
 	}
 

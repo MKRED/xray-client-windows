@@ -28,7 +28,7 @@ func TestRoutes(t *testing.T) {
 	slowA, slowB := new(atomic.Int64), new(atomic.Int64)
 	proxyA, proxyB := delayProxy(t, portA, slowA), delayProxy(t, portB, slowB)
 
-	dir := t.TempDir()
+	dir := looseTempDir(t)
 	s := Defaults()
 	s.Tun, s.ProxyPort = false, freePort(t)
 	saveSettings(dir+"/settings.json", s)
@@ -215,7 +215,7 @@ func TestRoutesPresetBeforeCheck(t *testing.T) {
 	slowB.Store(2000) // проверка B идёт долго: смотрим, куда маршрут встал до её конца
 	proxyA, proxyB := delayProxy(t, portA, slowA), delayProxy(t, portB, slowB)
 
-	dir := t.TempDir()
+	dir := looseTempDir(t)
 	s := Defaults()
 	s.Tun, s.ProxyPort = false, freePort(t)
 	saveSettings(dir+"/settings.json", s)
@@ -239,4 +239,19 @@ func TestRoutesPresetBeforeCheck(t *testing.T) {
 	if got != "B-de" {
 		t.Fatalf("до проверки маршрут на %q, ждали B-de", got)
 	}
+}
+
+// looseTempDir — как t.TempDir, но без ошибки, если удалить папку сразу не вышло:
+// в Windows фоновые проверки контроллера иногда ещё держат файл в момент очистки.
+func looseTempDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "crossway-test-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 20 && os.RemoveAll(dir) != nil; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	return dir
 }

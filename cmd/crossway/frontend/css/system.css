@@ -6,8 +6,7 @@
   .app.sysmode main{padding:0}
   .sys{min-height:100%;display:flex;justify-content:center;padding:36px 24px 24px;background:radial-gradient(120% 60% at 50% 0,#16241c 0,var(--bg) 65%)}
   .sysin{width:min(460px,100%);display:flex;flex-direction:column;gap:14px}
-  .sys .lg{width:56px;height:56px;border-radius:16px;background:var(--a);display:grid;place-items:center;margin:0 auto;color:var(--bg);box-shadow:0 10px 30px rgba(61,220,132,.25)}
-  .sys .lg svg{width:30px;height:30px}
+  .sys .lg{width:64px;height:64px;margin:0 auto;display:block;filter:drop-shadow(0 10px 24px rgba(61,220,132,.25))}
   .sys h1{text-align:center;margin:4px 0 0;font-size:21px;font-weight:700}
   .sys .sub{text-align:center;color:var(--m);font-size:13.5px;margin-top:-8px}
   .sys .c{text-align:center}

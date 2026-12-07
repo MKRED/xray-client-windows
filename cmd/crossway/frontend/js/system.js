@@ -13,6 +13,11 @@ const STEPS = {
 // Самообновление обычного окна: этапы как у службы (cards.js STAGES)
 const SELF = ['Скачано и проверено', 'Заменяю файл программы', 'Перезапускаю службу', 'Проверяю, что новая версия работает'];
 
+// Иконка CrossWay «Два пути» (res/appicon.svg)
+const LOGO = `<svg class="lg" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="lgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4be496"/><stop offset="1" stop-color="#22b768"/></linearGradient></defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#lgg)"/><path d="M66 66C120 66 136 190 190 190" fill="none" stroke="#0F1115" stroke-width="24" stroke-linecap="round"/>
+  <path d="M66 190C120 190 136 66 190 66" fill="none" stroke="#0F1115" stroke-width="24" stroke-linecap="round" opacity=".55"/><circle cx="66" cy="66" r="16" fill="#0F1115"/><circle cx="190" cy="190" r="16" fill="#0F1115"/></svg>`;
+
 export const sys = {desktop:false, purge:false, job:null, p:null, notes:null};
 
 // Показывать ли служебный экран вместо обычного окна
@@ -29,7 +34,7 @@ function progressCard(names, p, title){
     <div class="bar${p?.error?' err':''}"><i style="width:${pct}%"></i></div>${steps(names, step, p?.done, p?.error)}</div>`;
 }
 const frame = (title, sub, body, foot='') => `<div class="sys"><div class="sysin">
-  <div class="lg">${ic('power')}</div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}
+  ${LOGO}<h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}
   ${body}<div class="ft">${foot}</div></div></div>`;
 
 export function systemScreen(){

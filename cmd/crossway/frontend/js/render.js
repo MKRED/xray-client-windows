@@ -7,14 +7,10 @@ import {sources} from './screens/sources.js';
 import {fillStats, stats} from './screens/stats.js';
 import {S} from './state.js';
 import {$, ic, tabs} from './ui.js';
-import {systemActive, systemScreen} from './system.js';
 
 export const screens = {home, servers, sources, stats, logs, settings};
 export function render(force){
   // Идёт обновление программы — служебный экран на всё окно
-  const sysOn = systemActive();
-  document.querySelector('.app').classList.toggle('sysmode', sysOn);
-  if (sysOn){ $('main').className = 'tab-sys'; $('main').innerHTML = systemScreen(); return; }
   // Скачанное обновление — точка на «Настройках»
   const u = S.st?.update, dot = u?.state==='ready' && !u.dismissed;
   $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}${k==='settings'&&dot?'<b class="bd" title="Скачано обновление"></b>':''}</i>${t}</button>`).join('');

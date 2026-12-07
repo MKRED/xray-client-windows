@@ -238,23 +238,6 @@ export function makeMock(){
     async autostart(){ return true; },
     async setAutostart(){},
     async version(){ return '0.5.0'; },
-    async restartWindow(){ toast('Здесь окно перезапустится из новой версии'); },
-    // Служебный экран в превью: #install, #update или #uninstall в адресе
-    async mode(){
-      const k = window.XRAY_MODE ?? location.hash.slice(1);
-      const base = {version:'0.7.0', exe:'C:\\Users\\Mikhail\\Downloads\\CrossWay-0.7.0-windows-amd64.exe', installDir:'C:\\Program Files\\CrossWay', dataDir:'C:\\ProgramData\\CrossWay'};
-      if (k==='install') return {...base, mode:'install', legacyDir:'D:\\Programs\\XrayVPN'};
-      if (k==='update') return {...base, mode:'update', version:'0.7.1', installed:'0.7.0'};
-      if (k==='uninstall') return {...base, mode:'uninstall'};
-      return {...base, mode:''};
-    },
-    async setup(){ m.job = {step:1, total:4, at:Date.now()}; },
-    async remove(){ m.job = {step:1, total:4, at:Date.now()}; },
-    async progress(){ const j = m.job, n = Math.min(5, 1 + Math.floor((Date.now()-j.at)/700)); return n > 4 ? {step:4, total:4, done:true} : {step:n, total:4}; },
-    async legacyRunning(){ return false; },
-    async openInstalled(){ toast('Здесь откроется установленная программа, а это окно закроется'); },
-    async quit(){ toast('Здесь окно закроется'); },
-    async showFile(){ toast('Здесь откроется проводник'); },
     async releaseNotes(){ await new Promise(r=>setTimeout(r,500)); return ['Один exe вместо трёх файлов', 'Программа в «Параметры → Приложения»', 'Новое имя: CrossWay']; },
   };
 }

@@ -7,7 +7,7 @@ export function serviceCard(){
    <div class="mt">VPN работает в фоновой службе Windows: она держит TUN, даже когда окно закрыто. Если она не появится сама, восстановите её — Windows попросит права администратора.</div></div></div>
    <button class="btn" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Восстанавливаю…':'Восстановить службу'}</button></div>`;
 }
-export const STAGES = {download:'Скачиваю', verify:'Проверяю контрольную сумму', install:'Заменяю файлы', restart:'Перезапускаю службу'};
+export const STAGES = {download:'Скачиваю', verify:'Проверяю контрольную сумму', install:'Устанавливаю', restart:'Устанавливаю'};
 export function progressCard(v, stage, pct){
   const det = stage==='download', dl = stage==='download' || stage==='verify';
   const hint = dl ? 'Скачивается в фоне, VPN работает как обычно. Установка начнётся только по вашей кнопке.'
@@ -19,7 +19,7 @@ export function progressCard(v, stage, pct){
 }
 export function updateCard(st){
   const u = st?.update;
-  if (S.updating) return progressCard(S.updating, 'restart', 100);
+  if (S.updating) return progressCard(S.updating, 'install', 100);
   if (u?.state==='installing' || u?.state==='downloading') return progressCard(u.version, u.stage, u.progress||0);
   if (u?.state!=='ready' || u.dismissed) return '';
   return `<div class="card col"><div class="grow"><div class="n2">Обновление v${esc(u.version)} скачано</div>

@@ -6,67 +6,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
-
-// installService — служба пропала или не отвечает: переустановить программу на месте
-// (с запросом прав администратора) и дождаться конца.
-func installService() error {
-	f, err := os.CreateTemp("", "crossway-setup-*.json")
-	if err != nil {
-		return err
-	}
-	f.Close()
-	defer os.Remove(f.Name())
-	if err := runElevated("--setup", f.Name()); err != nil {
-		return err
-	}
-	if p := readProgress(f.Name()); p != nil && p.Error != "" {
-		return errors.New(p.Error)
-	}
-	return nil
-}
-
-// afterUpdate — окно перезапущено после обновления, но файл на диске той же
-// версии, что и старое окно: повторный перезапуск ничего не даст и зациклится.
-// Если версия сменилась, следующее обновление снова перезапустит окно.
-var afterUpdate bool
-
-// waitParent: при запуске с --wait-pid N ждёт выхода процесса N (старого окна),
-// иначе новый экземпляр отдал бы управление старому и закрылся.
-func waitParent(args []string) {
-	for i, a := range args {
-		if a == "--from-version" && i+1 < len(args) {
-			afterUpdate = args[i+1] == version
-		}
-		if a == "--wait-pid" && i+1 < len(args) {
-			pid, err := strconv.Atoi(args[i+1])
-			if err != nil {
-				continue
-			}
-			if h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid)); err == nil {
-				windows.WaitForSingleObject(h, 15_000)
-				windows.CloseHandle(h)
-			}
-		}
-	}
-}
-
-// relaunch запускает CrossWay.exe из папки программы (уже новую версию).
-// Текущий файл после обновления переименован в .old, поэтому путь собирается заново.
-func relaunch(hidden bool) error {
-	exe := filepath.Join(filepath.Dir(selfExe()), exeName)
-	args := []string{"--wait-pid", strconv.Itoa(os.Getpid()), "--from-version", version}
-	if hidden {
-		args = append(args, "--hidden")
-	}
-	return exec.Command(exe, args...).Start()
-}
 
 // saveAndShow кладёт файл в папку «Загрузки» пользователя и выделяет его в проводнике.
 func saveAndShow(name string, data []byte) (string, error) {

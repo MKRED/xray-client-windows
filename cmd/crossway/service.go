@@ -25,17 +25,16 @@ func serve(stop <-chan struct{}, console bool) error {
 		return err
 	}
 	defer rot.Close()
-	exe := selfExe()
-	slog.Info("служба запущена", "version", version, "data", dir, "exe", exe)
-	// драйвер TUN внутри exe: выложить рядом, если его там нет или он другой
-	if err := ensureWintun(filepath.Dir(exe)); err != nil {
-		slog.Error("wintun.dll", "err", err)
+	slog.Info("служба запущена", "version", version, "data", dir, "exe", selfExe())
+	if !console {
+		setRecovery()
+		announce(dir) // до control.New: он читает, не сорвалось ли обновление
 	}
-	refreshUninstallEntry()
 
 	c := control.New(dir, version, isElevated())
-	c.InstallDir = filepath.Dir(exe)
-	c.Restart = spawnRestart
+	if !console {
+		c.Installer = runInstaller
+	}
 	l, err := ipc.Listen(ipc.DefaultAddr)
 	if err != nil {
 		slog.Error("канал управления", "err", err)

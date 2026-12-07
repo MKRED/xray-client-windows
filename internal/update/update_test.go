@@ -1,21 +1,19 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 )
 
-func server(t *testing.T, exeData []byte, sum string) *httptest.Server {
+func server(t *testing.T, fileData []byte, sum string) *httptest.Server {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -24,17 +22,17 @@ func server(t *testing.T, exeData []byte, sum string) *httptest.Server {
 			 {"tag_name":"v0.3.0","draft":true,"assets":[]},
 			 {"tag_name":"v0.2.0","body":"новое","html_url":"https://example/v0.2.0","assets":[
 			   {"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/old"},
-			   {"name":"CrossWay-0.2.0-windows-amd64.exe","browser_download_url":"%[1]s/exe"},
+			   {"name":"CrossWay-0.2.0-windows-amd64.msi","browser_download_url":"%[1]s/msi"},
 			   {"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]},
 			 {"tag_name":"v0.1.5","assets":[
-			   {"name":"CrossWay-0.1.5-windows-amd64.exe","browser_download_url":"%[1]s/exe"},
+			   {"name":"CrossWay-0.1.5-windows-amd64.msi","browser_download_url":"%[1]s/msi"},
 			   {"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]},
 			 {"tag_name":"v0.10.0","assets":[]}
 			]`, srv.URL)
-		case "/exe":
-			w.Write(exeData)
+		case "/msi":
+			w.Write(fileData)
 		case "/sums":
-			fmt.Fprintf(w, "abc  xray-client-0.2.0-windows-amd64.zip\n%s  CrossWay-0.2.0-windows-amd64.exe\n", sum)
+			fmt.Fprintf(w, "abc  xray-client-0.2.0-windows-amd64.zip\n%s  CrossWay-0.2.0-windows-amd64.msi\n", sum)
 		default:
 			http.NotFound(w, r)
 		}
@@ -54,8 +52,8 @@ func TestNewer(t *testing.T) {
 	}
 }
 
-func TestDownloadAndInstall(t *testing.T) {
-	data := []byte("MZ-new")
+func TestDownload(t *testing.T) {
+	data := append(append([]byte{}, msiMagic...), "new"...)
 	h := sha256.Sum256(data)
 	srv := server(t, data, hex.EncodeToString(h[:]))
 	ctx := context.Background()
@@ -75,85 +73,29 @@ func TestDownloadAndInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := t.TempDir()
-	os.WriteFile(filepath.Join(target, "CrossWay.exe"), []byte("MZ-old"), 0o644)
-	os.WriteFile(filepath.Join(target, "wintun.dll"), []byte("dll"), 0o644)
-	if err := Install(staged, target); err != nil {
-		t.Fatal(err)
+	b, err := os.ReadFile(staged)
+	if err != nil || !bytes.Equal(b, data) || filepath.Base(staged) != "CrossWay.msi" {
+		t.Fatalf("staged %s: %v", staged, err)
 	}
-	for name, want := range map[string]string{"CrossWay.exe": "MZ-new", "CrossWay.exe.old": "MZ-old", "wintun.dll": "dll"} {
-		b, err := os.ReadFile(filepath.Join(target, name))
-		if err != nil || string(b) != want {
-			t.Fatalf("%s: %q %v", name, b, err)
-		}
-	}
-	Cleanup(target)
-	if _, err := os.Stat(filepath.Join(target, "CrossWay.exe.old")); !os.IsNotExist(err) {
-		t.Fatal("old file not cleaned")
+}
+
+func TestNotMSIRejected(t *testing.T) {
+	data := []byte("MZ-exe")
+	h := sha256.Sum256(data)
+	srv := server(t, data, hex.EncodeToString(h[:]))
+	r, _ := Latest(context.Background(), srv.URL+"/releases", "0.1.1")
+	if _, err := Download(context.Background(), r, t.TempDir(), nil); err == nil {
+		t.Fatal("exe accepted as msi")
 	}
 }
 
 func TestBadChecksumRejected(t *testing.T) {
-	srv := server(t, []byte("MZ"), "0000")
+	srv := server(t, msiMagic, "0000")
 	r, err := Latest(context.Background(), srv.URL+"/releases", "0.1.1")
 	if err != nil || r == nil {
 		t.Fatal(err)
 	}
 	if _, err := Download(context.Background(), r, t.TempDir(), nil); err == nil {
 		t.Fatal("bad checksum accepted")
-	}
-}
-
-func TestFinishRollsBack(t *testing.T) {
-	data, inst := t.TempDir(), t.TempDir()
-	os.WriteFile(filepath.Join(inst, "xray-svc.exe"), []byte("new"), 0o644)
-	os.WriteFile(filepath.Join(inst, "xray-svc.exe.old"), []byte("old"), 0o644)
-	os.WriteFile(filepath.Join(inst, "wintun.dll"), []byte("dll"), 0o644) // не менялся
-	WritePending(data, Pending{From: "0.3.0", To: "0.4.0"})
-	var stopped, started int
-	err := Finish(data, inst, 1500*time.Millisecond, nil,
-		func(context.Context) (string, error) { return "", errors.New("pipe not found") },
-		func() error { stopped++; return nil }, func() error { started++; return nil })
-	if err == nil || stopped != 1 || started != 1 {
-		t.Fatal(err, stopped, started)
-	}
-	if b, _ := os.ReadFile(filepath.Join(inst, "xray-svc.exe")); string(b) != "old" {
-		t.Fatalf("not rolled back: %s", b)
-	}
-	if b, _ := os.ReadFile(filepath.Join(inst, "wintun.dll")); string(b) != "dll" {
-		t.Fatal("untouched file changed")
-	}
-	f := ReadFailed(data)
-	if f == nil || f.To != "0.4.0" || !strings.Contains(f.Reason, "pipe not found") || ReadPending(data) != nil {
-		t.Fatalf("%+v", f)
-	}
-	Cleanup(inst)
-	if _, err := os.Stat(filepath.Join(inst, "xray-svc.exe.failed")); !os.IsNotExist(err) {
-		t.Fatal("failed file not cleaned")
-	}
-}
-
-func TestFinishOK(t *testing.T) {
-	data, inst := t.TempDir(), t.TempDir()
-	os.WriteFile(filepath.Join(inst, "xray-svc.exe"), []byte("new"), 0o644)
-	os.WriteFile(filepath.Join(inst, "xray-svc.exe.old"), []byte("old"), 0o644)
-	WritePending(data, Pending{From: "0.3.0", To: "0.4.0"})
-	calls := 0
-	err := Finish(data, inst, 5*time.Second, nil, func(context.Context) (string, error) {
-		calls++
-		if calls < 2 {
-			return "0.3.0", nil // старая ещё отвечает
-		}
-		return "0.4.0", nil
-	}, nil, nil)
-	if err != nil || ReadPending(data) != nil || ReadFailed(data) != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(filepath.Join(inst, "xray-svc.exe")); string(b) != "new" {
-		t.Fatal("rolled back without reason")
-	}
-	// Без pending (обычный перезапуск) ничего не проверяем
-	if Finish(data, inst, time.Second, nil, nil, nil, nil) != nil {
-		t.Fatal()
 	}
 }

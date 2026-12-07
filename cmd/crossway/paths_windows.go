@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 // Имена программы. Канал службы (\\.\pipe\xray-client) остался прежним.
@@ -16,10 +15,7 @@ const (
 	appName       = "CrossWay"
 	exeName       = "CrossWay.exe"
 	serviceName   = "CrossWay"
-	publisher     = "MKRED"
-	uninstallKey  = `Software\Microsoft\Windows\CurrentVersion\Uninstall\CrossWay`
-	legacyService = "XrayClient" // служба версий до 0.7 (xray-svc.exe)
-	legacyData    = "XrayClient" // их папка в ProgramData
+	legacyData    = "XrayClient" // папка версий до 0.7 в ProgramData
 	legacyRunName = "XrayVPN"    // их автозапуск окна
 	runName       = "CrossWay"
 )
@@ -48,7 +44,7 @@ func dataDir() string {
 
 func legacyDataDir() string { return filepath.Join(programData(), legacyData) }
 
-// installDir — куда ставится программа: C:\Program Files\CrossWay.
+// installDir — куда её ставит установщик: C:\Program Files\CrossWay.
 func installDir() string {
 	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil || base == "" {
@@ -59,8 +55,6 @@ func installDir() string {
 	}
 	return filepath.Join(base, appName)
 }
-
-func installedExe() string { return filepath.Join(installDir(), exeName) }
 
 // selfExe — полный путь этого exe.
 func selfExe() string {
@@ -80,20 +74,5 @@ func samePath(a, b string) bool {
 
 // isInstalledCopy — этот процесс запущен из папки установки.
 func isInstalledCopy() bool { return samePath(filepath.Dir(selfExe()), installDir()) }
-
-// installed — установленная версия по записи в «Приложениях». ok=false, если
-// программы нет (или запись есть, а файла уже нет).
-func installed() (ver string, ok bool) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, uninstallKey, registry.QUERY_VALUE|registry.WOW64_64KEY)
-	if err != nil {
-		return "", false
-	}
-	defer k.Close()
-	ver, _, _ = k.GetStringValue("DisplayVersion")
-	if _, err := os.Stat(installedExe()); err != nil {
-		return "", false
-	}
-	return ver, true
-}
 
 func isElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }

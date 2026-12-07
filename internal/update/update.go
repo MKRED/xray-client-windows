@@ -1,9 +1,11 @@
 // Package update — обновление программы из релизов GitHub: поиск новой версии,
-// скачивание exe, проверка sha256 по checksums.txt и подмена файла.
+// скачивание установщика .msi и проверка sha256 по checksums.txt. Ставит его
+// установщик Windows (msiexec), этого пакет не делает.
 package update
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,21 +27,20 @@ const DefaultAPI = "https://api.github.com/repos/MKRED/xray-client-windows/relea
 
 // Release — найденная новая версия.
 type Release struct {
-	Version string // без «v»
-	Notes   string
-	Page    string
-	ExeURL  string
-	ExeName string
-	SumsURL string
+	Version  string // без «v»
+	Notes    string
+	Page     string
+	FileURL  string
+	FileName string
+	SumsURL  string
 }
 
-// ExeFile — имя программы в папке установки.
-const ExeFile = "CrossWay.exe"
+// MSIFile — имя скачанного установщика в папке версии.
+const MSIFile = "CrossWay.msi"
 
-// AssetName — имя файла программы в релизе для версии. Релизы с 0.7 — один exe;
-// архив xray-client-…zip в них только для обновления версий до 0.7.
+// AssetName — установщик в релизе для версии.
 func AssetName(version string) string {
-	return "CrossWay-" + version + "-windows-amd64.exe"
+	return "CrossWay-" + version + "-windows-amd64.msi"
 }
 
 // Dial — как служба выходит в сеть за обновлениями: напрямую или через VPN (задаёт
@@ -99,16 +100,16 @@ func Latest(ctx context.Context, api, current string) (*Release, error) {
 		if r.Draft || !Newer(v, current) || (best != nil && !Newer(v, best.Version)) {
 			continue
 		}
-		rel := &Release{Version: v, Notes: r.Body, Page: r.Page, ExeName: AssetName(v)}
+		rel := &Release{Version: v, Notes: r.Body, Page: r.Page, FileName: AssetName(v)}
 		for _, a := range r.Assets {
 			switch a.Name {
-			case rel.ExeName:
-				rel.ExeURL = a.URL
+			case rel.FileName:
+				rel.FileURL = a.URL
 			case "checksums.txt":
 				rel.SumsURL = a.URL
 			}
 		}
-		if rel.ExeURL != "" && rel.SumsURL != "" {
+		if rel.FileURL != "" && rel.SumsURL != "" {
 			best = rel
 		}
 	}
@@ -149,8 +150,11 @@ func parse(v string) ([3]int, bool) {
 // Progress получает этапы и долю скачанного файла (0–100).
 type Progress func(stage string, percent int)
 
-// Download скачивает exe, сверяет sha256 с checksums.txt и кладёт его в
-// dir/<версия>/CrossWay.exe. Возвращает эту папку.
+// msiMagic — начало файла .msi (составной документ OLE).
+var msiMagic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
+
+// Download скачивает установщик, сверяет sha256 с checksums.txt и кладёт его в
+// dir/<версия>/CrossWay.msi. Возвращает путь к нему.
 func Download(ctx context.Context, r *Release, dir string, progress Progress) (string, error) {
 	if progress == nil {
 		progress = func(string, int) {}
@@ -164,35 +168,36 @@ func Download(ctx context.Context, r *Release, dir string, progress Progress) (s
 	sc := bufio.NewScanner(strings.NewReader(string(sums)))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == r.ExeName {
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == r.FileName {
 			want = strings.ToLower(f[0])
 		}
 	}
 	if want == "" {
-		return "", fmt.Errorf("в checksums.txt нет %s", r.ExeName)
+		return "", fmt.Errorf("в checksums.txt нет %s", r.FileName)
 	}
-	data, err := fetch(ctx, r.ExeURL, 200<<20, func(p int) { progress("download", p) })
+	data, err := fetch(ctx, r.FileURL, 200<<20, func(p int) { progress("download", p) })
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", r.ExeName, err)
+		return "", fmt.Errorf("%s: %w", r.FileName, err)
 	}
 	progress("verify", 100)
 	got := sha256.Sum256(data)
 	if hex.EncodeToString(got[:]) != want {
 		return "", errors.New("контрольная сумма не совпала, обновление отменено")
 	}
-	if len(data) < 2 || data[0] != 'M' || data[1] != 'Z' {
-		return "", errors.New("скачанный файл не программа Windows")
+	if !bytes.HasPrefix(data, msiMagic) {
+		return "", errors.New("скачанный файл не установщик Windows")
 	}
 	out := filepath.Join(dir, r.Version)
 	os.RemoveAll(out)
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(out, ExeFile), data, 0o644); err != nil {
+	path := filepath.Join(out, MSIFile)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		os.RemoveAll(out)
 		return "", err
 	}
-	return out, nil
+	return path, nil
 }
 
 func fetch(ctx context.Context, url string, limit int64, onPercent func(int)) ([]byte, error) {
@@ -221,79 +226,6 @@ func fetch(ctx context.Context, url string, limit int64, onPercent func(int)) ([
 		return nil, errors.New("файл слишком большой")
 	}
 	return b, nil
-}
-
-// Install переносит файлы из staged в target. Работающие exe и dll Windows
-// не даёт перезаписать, но даёт переименовать: старые файлы становятся *.old
-// и удаляются при следующем запуске (Cleanup). При ошибке всё возвращается.
-func Install(staged, target string) error {
-	entries, err := os.ReadDir(staged)
-	if err != nil {
-		return err
-	}
-	type moved struct {
-		name   string
-		hadOld bool
-	}
-	var done []moved
-	rollback := func() {
-		for i := len(done) - 1; i >= 0; i-- {
-			p := filepath.Join(target, done[i].name)
-			os.Remove(p)
-			if done[i].hadOld {
-				os.Rename(p+".old", p)
-			}
-		}
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		dst := filepath.Join(target, name)
-		m := moved{name: name}
-		if _, err := os.Stat(dst); err == nil {
-			os.Remove(dst + ".old")
-			if err := os.Rename(dst, dst+".old"); err != nil {
-				rollback()
-				return fmt.Errorf("%s: %w", name, err)
-			}
-			m.hadOld = true
-		}
-		done = append(done, m)
-		if err := copyFile(filepath.Join(staged, name), dst); err != nil {
-			rollback()
-			return fmt.Errorf("%s: %w", name, err)
-		}
-	}
-	return nil
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
-}
-
-// Cleanup удаляет *.old и *.failed после обновления; занятые файлы останутся до следующего раза.
-func Cleanup(target string) {
-	for _, pat := range []string{"*.old", "*.failed"} {
-		old, _ := filepath.Glob(filepath.Join(target, pat))
-		for _, p := range old {
-			os.Remove(p)
-		}
-	}
 }
 
 // counter сообщает процент прочитанного, только когда он меняется.

@@ -1,7 +1,7 @@
 # CrossWay для Windows
 
 Личный VPN-клиент для Windows на Go с ядром [Xray-core](https://github.com/XTLS/Xray-core),
-встроенным как библиотека. Один файл `CrossWay.exe`: служба, окно, установка и удаление. Родственник Android-клиента
+встроенным как библиотека. Один файл `CrossWay.exe` (служба и окно), ставится установщиком `.msi`. Родственник Android-клиента
 [MKRED/xray-client](https://github.com/MKRED/xray-client): та же логика, свой интерфейс на Wails.
 
 Главное требование: смена сервера, обновление подписки и смена списка программ
@@ -25,7 +25,8 @@
   ядра привязаны к основному интерфейсу (`autoOutboundsInterface`).
 
 ```
-cmd/crossway/       CrossWay.exe: служба, окно (Wails), установка, обновление, удаление
+cmd/crossway/       CrossWay.exe: служба и окно (Wails)
+installer/          CrossWay.wxs: установщик .msi (WiX 5)
 cmd/xray-proto/     консольный прототип 0.0
 internal/links/     разбор vless/vmess/trojan/ss и подписок (перенос LinkParser.kt)
 internal/xconf/     сборка JSON-конфига Xray (перенос XrayConfig.kt)
@@ -71,7 +72,6 @@ internal/logx/      лог с ротацией и маскировкой сек�
 ```
 ./scripts/patch-xray.sh
 go test ./...
-# wintun.dll (wintun.net, amd64) зашивается в exe: положите его в cmd/crossway/res/wintun.dll
 GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o CrossWay.exe ./cmd/crossway
 ```
 
@@ -81,9 +81,9 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o CrossWay.exe ./cm
 клиент не соберётся. После обновления Xray в `go.mod` скрипт запускают заново; если правка
 не легла, он падает с ошибкой, и её надо перенести на новую версию.
 
-CI (`.github/workflows/build.yml`) собирает `CrossWay-<версия>-windows-amd64.exe` (wintun.dll внутри)
-и выкладывает его как артефакт сборки. Релиз: Actions → build → Run workflow с тегом вида `v0.7.0`
-(или пуш такого тега). Версии до 0.7 на CrossWay автообновлением не переходят:
-новый exe ставится поверх вручную.
+CI (`.github/workflows/build.yml`) собирает установщик `CrossWay-<версия>-windows-amd64.msi`
+(WiX 5: `CrossWay.exe`, `wintun.dll` с wintun.net, служба, ярлык) и выкладывает его как артефакт
+сборки. Релиз: Actions → build → Run workflow с тегом вида `v0.7.0` (или пуш такого тега).
+Версии до 0.7 на CrossWay автообновлением не переходят: .msi ставится вручную.
 
 Как тестировать прототип — [docs/PROTOTYPE.md](docs/PROTOTYPE.md).

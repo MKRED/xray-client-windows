@@ -1,23 +1,20 @@
 //go:build windows
 
-// CrossWay — VPN-клиент на ядре Xray. Один exe в нескольких ролях:
+// CrossWay — VPN-клиент на ядре Xray. Один exe в двух ролях:
 //
-//	CrossWay.exe                окно и значок в трее (или служебный экран установки)
+//	CrossWay.exe                окно и значок в трее
 //	CrossWay.exe --hidden       то же, свёрнутым в трей (автозапуск при входе)
-//	CrossWay.exe --uninstall    служебный экран удаления (из «Параметры → Приложения»)
 //	(запуск диспетчером служб)  служба: ядро Xray, TUN и локальный прокси
-//	CrossWay.exe install        установить в Program Files (из консоли администратора)
-//	CrossWay.exe uninstall      удалить программу, настройки остаются
 //	CrossWay.exe debug          служба в консоли, без регистрации
 //
-// Служебные: --setup и --remove (их запускает окно с правами администратора) и
-// restart (его запускает служба после обновления).
+// Ставит программу установщик Windows (CrossWay-<версия>-windows-amd64.msi): папку
+// в Program Files, службу, ярлык в «Пуске» и запись в «Приложениях». Сам exe ничего
+// не копирует и не регистрирует.
 package main
 
 import (
 	"fmt"
 	"os"
-	"slices"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -34,44 +31,11 @@ func main() {
 	if len(args) > 0 {
 		cmd = args[0]
 	}
-	switch cmd {
-	case "restart":
-		// запускается самой службой после обновления: остановить, запустить заново
-		// и откатить файлы, если новая версия не поднялась
-		exit(restartAndVerify())
-	case "--setup":
-		exit(setup(argAfter(args, "--setup"), slices.Contains(args, "--desktop")))
-	case "--remove":
-		exit(remove(argAfter(args, "--remove"), slices.Contains(args, "--purge")))
-	case "install":
-		attachConsole()
-		err := setup("", false)
-		if err == nil {
-			fmt.Println("CrossWay установлен в", installDir())
-		}
-		exit(err)
-	case "uninstall":
-		attachConsole()
-		askTrayQuit()
-		err := remove("", false)
-		if err == nil {
-			fmt.Println("CrossWay удалён, настройки остались в", dataDir())
-		}
-		exit(err)
-	case "debug":
+	if cmd == "debug" {
 		attachConsole()
 		exit(serve(nil, true))
 	}
 	runWindow(args)
-}
-
-func argAfter(args []string, name string) string {
-	for i, a := range args {
-		if a == name && i+1 < len(args) {
-			return args[i+1]
-		}
-	}
-	return ""
 }
 
 func exit(err error) {

@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # wintun.dll зашит в CrossWay.exe (go:embed), поэтому нужен до тестов и сборки
+      # wintun.dll ставит установщик рядом с CrossWay.exe (и он же лежит в архиве прототипа)
       - name: Wintun
         shell: bash
         run: |
@@ -50,7 +50,6 @@ jobs:
           echo "wintun sha256: $got"
           [ "$got" = "$WINTUN_SHA256" ] || { echo "::error::wintun.zip sha256 mismatch"; exit 1; }
           unzip -q wintun.zip
-          cp wintun/bin/amd64/wintun.dll cmd/crossway/res/wintun.dll
       - name: Patch Xray-core
         shell: bash
         run: ./scripts/patch-xray.sh
@@ -74,11 +73,23 @@ jobs:
           printf '#define VER_A %s\n#define VER_B %s\n#define VER_C %s\n#define VER_S "%s"\n' "$VA" "$VB" "$VC" "$VERSION" > cmd/crossway/res/version.h
           windres -O coff --include-dir cmd/crossway/res -i cmd/crossway/res/app.rc -o cmd/crossway/rsrc_windows_amd64.syso
           mkdir -p dist/xray-proto
-          EXE="CrossWay-$VERSION-windows-amd64.exe"
-          echo "EXE=$EXE" >> "$GITHUB_ENV"
-          go build -trimpath -ldflags "$LD -H windowsgui" -o "dist/$EXE" ./cmd/crossway
+          go build -trimpath -ldflags "$LD -H windowsgui" -o build/CrossWay.exe ./cmd/crossway
           go build -trimpath -ldflags "$LD" -o dist/xray-proto/xray-proto.exe ./cmd/xray-proto
-          cp cmd/crossway/res/wintun.dll dist/xray-proto/
+          cp wintun/bin/amd64/wintun.dll dist/xray-proto/
+      # Установщик Windows (.msi): его и скачивают люди, и ставит программа при обновлении
+      - name: MSI
+        shell: bash
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          MSI="CrossWay-$VERSION-windows-amd64.msi"
+          echo "MSI=$MSI" >> "$GITHUB_ENV"
+          wix build installer/CrossWay.wxs -arch x64 -culture ru-RU -ext WixToolset.UI.wixext \
+            -d Version="${VERSION%%-*}" -d Exe=build/CrossWay.exe -d Wintun=wintun/bin/amd64/wintun.dll \
+            -d Icon=cmd/crossway/res/appicon.ico -o "dist/$MSI"
+          ls -la dist
       - name: Package
         shell: bash
         run: |
@@ -86,12 +97,12 @@ jobs:
           cp docs/PROTOTYPE.md dist/xray-proto/README.md
           cd dist
           7z a -tzip "xray-proto-$VERSION-windows-amd64.zip" xray-proto > /dev/null
-          sha256sum "$EXE" *.zip > checksums.txt
+          sha256sum "$MSI" *.zip > checksums.txt
           cat checksums.txt
       - uses: actions/upload-artifact@v4
         with:
           name: CrossWay-windows-amd64
-          path: dist/${{ env.EXE }}
+          path: dist/${{ env.MSI }}
       # Релиз (обычный, не пре-релиз): по пушу тега v* или вручную (Run workflow с тегом) — тогда тег создаётся на этом коммите
       - name: Release
         if: env.TAG != ''
@@ -101,7 +112,7 @@ jobs:
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             # Релиз уже создан вручную на сайте — просто прикладываем файлы
-            gh release upload "$TAG" "dist/$EXE" dist/*.zip dist/checksums.txt --clobber
+            gh release upload "$TAG" "dist/$MSI" dist/*.zip dist/checksums.txt --clobber
           else
-            gh release create "$TAG" "dist/$EXE" dist/*.zip dist/checksums.txt --target "$GITHUB_SHA" --title "CrossWay $TAG" --latest --generate-notes
+            gh release create "$TAG" "dist/$MSI" dist/*.zip dist/checksums.txt --target "$GITHUB_SHA" --title "CrossWay $TAG" --latest --generate-notes
           fi

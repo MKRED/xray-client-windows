@@ -73,13 +73,14 @@ type Controller struct {
 	acTag string          // чей это трафик
 
 	// Обновление программы
-	InstallDir string       // папка с exe; пусто — обновление выключено
-	UpdateAPI  string       // список релизов (для тестов)
-	Restart    func() error // перезапуск службы после подмены файлов
+	// Installer ставит скачанный .msi (установщик Windows). Он останавливает эту службу
+	// и запускает новую, так что при успехе не возвращается. nil — обновление выключено.
+	Installer  func(msi string) error
+	UpdateAPI  string // список релизов (для тестов)
 	upd        api.Update
 	rel        *update.Release
 	dlCancel   context.CancelFunc // останавливает идущее скачивание обновления
-	staged     string             // распакованная новая версия, ждёт «Обновить»
+	staged     string             // скачанный установщик, ждёт «Обновить»
 	badVersion string             // версия, которая не запустилась и была откачена
 }
 
@@ -101,7 +102,7 @@ func New(dir, version string, elevated bool) *Controller {
 	c.loadStats()
 	if f := update.ReadFailed(dir); f != nil {
 		c.badVersion = f.To
-		c.upd.Failed = fmt.Sprintf("v%s не запустилась, возвращена v%s: %s", f.To, f.From, f.Reason)
+		c.upd.Failed = fmt.Sprintf("v%s не установилась, осталась v%s: %s", f.To, f.From, f.Reason)
 		slog.Error("обновление откачено", "to", f.To, "from", f.From, "reason", f.Reason)
 	}
 	if s.LegacyMigrated {
@@ -126,11 +127,7 @@ func (c *Controller) Run() {
 	} else {
 		go c.refreshMissing(context.Background())
 	}
-	if c.InstallDir != "" {
-		// Пока новая версия проверяется (update-pending.json), старые файлы нужны для отката
-		if update.ReadPending(c.dir) == nil {
-			update.Cleanup(c.InstallDir)
-		}
+	if c.Installer != nil {
 		os.RemoveAll(filepath.Join(c.dir, "update")) // скачанное до перезапуска службы
 		go c.CheckUpdate(context.Background())
 	}
@@ -143,13 +140,10 @@ func (c *Controller) Run() {
 		case <-t.C:
 			c.mu.Lock()
 			// Отменённое скачивание само не возобновляется: только по кнопке «Проверить»
-			due := c.InstallDir != "" && !c.busyUpdate() && c.upd.State != "cancelled" && time.Since(c.upd.CheckedAt) >= 6*time.Hour
+			due := c.Installer != nil && !c.busyUpdate() && c.upd.State != "cancelled" && time.Since(c.upd.CheckedAt) >= 6*time.Hour
 			c.mu.Unlock()
 			if due {
 				go c.CheckUpdate(context.Background())
-			}
-			if c.InstallDir != "" && update.ReadPending(c.dir) == nil {
-				update.Cleanup(c.InstallDir)
 			}
 			c.refreshDue()
 			c.mu.Lock()
@@ -808,7 +802,7 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 // её в фоне. Ставится она только по кнопке «Обновить» (ApplyUpdate).
 func (c *Controller) CheckUpdate(ctx context.Context) {
 	c.mu.Lock()
-	if c.InstallDir == "" || c.busyUpdate() {
+	if c.Installer == nil || c.busyUpdate() {
 		c.mu.Unlock()
 		return
 	}
@@ -974,29 +968,20 @@ func (c *Controller) ApplyUpdate(ctx context.Context) error {
 	return nil
 }
 
-func (c *Controller) install(version, staged string) {
-	fail := func(err error) {
-		c.mu.Lock()
-		c.upd.State, c.upd.Stage, c.upd.Error = "ready", "", err.Error()
-		c.mu.Unlock()
-		update.ClearPending(c.dir)
-		slog.Error("обновление", "version", version, "err", err)
-	}
-	if err := update.Install(staged, c.InstallDir); err != nil {
-		fail(err)
-		return
-	}
-	slog.Info("обновление: файлы заменены, перезапускаю службу", "version", version)
-	// Новая версия проверит, что служба поднялась, иначе вернёт эти файлы
+func (c *Controller) install(version, msi string) {
+	// Окно увидит «Устанавливаю», а служба при остановке попросит его закрыться
 	if err := update.WritePending(c.dir, update.Pending{From: c.Version, To: version}); err != nil {
-		slog.Warn("обновление: без отката", "err", err)
+		slog.Warn("обновление: pending", "err", err)
 	}
-	c.setStage("restart", 100)
-	if c.Restart == nil {
-		fail(errors.New("перезапуск службы недоступен"))
-		return
+	slog.Info("обновление: запускаю установщик Windows", "version", version)
+	err := c.Installer(msi)
+	// Вернулись — значит, служба не остановлена и новая версия не встала
+	update.ClearPending(c.dir)
+	if err == nil {
+		err = errors.New("установщик завершился, но служба не перезапустилась")
 	}
-	if err := c.Restart(); err != nil {
-		fail(fmt.Errorf("перезапуск службы: %w", err))
-	}
+	c.mu.Lock()
+	c.upd.State, c.upd.Stage, c.upd.Error = "ready", "", err.Error()
+	c.mu.Unlock()
+	slog.Error("обновление", "version", version, "err", err)
 }

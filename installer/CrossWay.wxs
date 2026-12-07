@@ -5,7 +5,7 @@
   не копирует и не регистрирует.
 
   Собирается в CI:
-    wix build installer/CrossWay.wxs -arch x64 -culture ru-RU -ext WixToolset.UI.wixext
+    wix build installer/CrossWay.wxs -arch x64 -culture ru-RU -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext
       -d Version=0.7.0 -d Exe=dist/CrossWay.exe -d Wintun=wintun/bin/amd64/wintun.dll
       -d Icon=cmd/crossway/res/appicon.ico -o dist/CrossWay-0.7.0-windows-amd64.msi
 
@@ -64,6 +64,13 @@
       <ComponentRef Id="StartMenu" />
     </Feature>
 
+    <!-- Галочка «Запустить CrossWay» на последнем окне: окно открывает установщик
+         от имени человека (после тихого обновления его открывает служба) -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить CrossWay" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#CrossWayExe]" />
+    <CustomAction Id="LaunchCrossWay" DllEntry="WixShellExec" Impersonate="yes" BinaryRef="Wix4UtilCA_X64" />
+
     <!-- Окна: приветствие → «Установить» → ход установки → готово. Без лицензии и выбора папки.
          Окно программы после установки открывает сама служба. -->
     <UI Id="CrossWayUI">
@@ -85,6 +92,8 @@
       <DialogRef Id="MaintenanceWelcomeDlg" />
       <DialogRef Id="MaintenanceTypeDlg" />
 
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchCrossWay" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND NOT REMOVE" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="NOT Installed" />
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />

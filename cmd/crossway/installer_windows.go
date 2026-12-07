@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -115,36 +114,31 @@ func system32() string {
 	return `C:\Windows\System32`
 }
 
-// announce — служба только что запустилась. Если это первый запуск этой версии
-// (после установки или обновления), открыть окно человеку. Если обновление
-// не встало (запустилась прежняя версия), записать причину: окно её покажет.
+// announce — служба только что запустилась. Если перед этим она сама запускала
+// установщик обновления, окно было закрыто: открыть его снова. Если запустилась
+// прежняя версия (установщик откатился), записать причину: окно её покажет.
+// После обычной установки окно открывает сам мастер (галочка «Запустить CrossWay»).
 func announce(dir string) {
-	marker := filepath.Join(dir, "version")
-	prev, _ := os.ReadFile(marker)
-	os.WriteFile(marker, []byte(version), 0o644)
-	open := strings.TrimSpace(string(prev)) != version
-	if p := update.ReadPending(dir); p != nil {
-		update.ClearPending(dir)
-		open = true
-		if p.To != version {
-			update.WriteFailed(dir, update.Failed{From: p.From, To: p.To, At: time.Now(),
-				Reason: `установщик не поставил новую версию, подробности в logs\msi-update.log`})
-		}
-	}
-	if !open {
+	p := update.ReadPending(dir)
+	if p == nil {
 		return
+	}
+	update.ClearPending(dir)
+	if p.To != version {
+		update.WriteFailed(dir, update.Failed{From: p.From, To: p.To, At: time.Now(),
+			Reason: `установщик не поставил новую версию, подробности в logs\msi-update.log`})
 	}
 	go func() {
 		// после загрузки Windows человек может ещё не войти: ждём сеанс до минуты
 		var err error
 		for i := 0; i < 30; i++ {
 			if err = launchWindow(); err == nil {
-				slog.Info("окно открыто после установки", "version", version)
+				slog.Info("окно открыто после обновления", "version", version)
 				return
 			}
 			time.Sleep(2 * time.Second)
 		}
-		slog.Warn("окно после установки не открыто", "err", err)
+		slog.Warn("окно после обновления не открыто", "err", err)
 	}()
 }
 

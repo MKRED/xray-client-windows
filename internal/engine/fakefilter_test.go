@@ -57,6 +57,35 @@ type seg struct {
 	badsum   bool
 	// ackDelta сдвигает подтверждение обманки
 	ackDelta int32
+	// stamps: соединение с метками времени TCP (Windows с timestamps=enabled), tsDelta сдвигает метку обманки
+	stamps  bool
+	tsDelta int32
+}
+
+// hasStamp: есть ли среди опций TCP метка времени
+func hasStamp(o []byte) bool {
+	for len(o) > 0 {
+		switch {
+		case o[0] == 0:
+			return false
+		case o[0] == 1:
+			o = o[1:]
+		case len(o) < 2 || int(o[1]) < 2 || int(o[1]) > len(o):
+			return false
+		case o[0] == 8:
+			return true
+		default:
+			o = o[o[1]:]
+		}
+	}
+	return false
+}
+
+// stamp — опция метки времени TCP (с выравниванием)
+func stamp(v uint32) []byte {
+	o := []byte{1, 1, 8, 10, 0, 0, 0, 0, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(o[4:], v)
+	return o
 }
 
 func sum16(b []byte, s uint32) uint32 {
@@ -125,6 +154,8 @@ func TestTunDropsZapretFakes(t *testing.T) {
 		// tcp_ack: верный seq, подтверждение сдвинуто (по умолчанию в zapret на -66000) или дальше отправленного
 		{"tcp_ack_back", seg{ttl: 128, ackDelta: -66000}},
 		{"tcp_ack_ahead", seg{ttl: 128, ackDelta: 100000}},
+		// tcp_ts: метка времени на 10 минут старше (PAWS), так у Flowseal в большинстве стратегий
+		{"tcp_ts", seg{ttl: 128, stamps: true, tsDelta: -600000}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,7 +169,12 @@ func TestTunDropsZapretFakes(t *testing.T) {
 			}
 			defer st.Close()
 
-			st.Input(seg{seq: 1000, flags: tcpSYN, ttl: 128}.packet())
+			const ts = 1000000
+			var synOpts, ackOpts, realOpts []byte
+			if tc.fake.stamps {
+				synOpts, ackOpts, realOpts = stamp(ts), stamp(ts+1), stamp(ts+2)
+			}
+			st.Input(seg{seq: 1000, flags: tcpSYN, ttl: 128, options: synOpts}.packet())
 			var synAck []byte
 			select {
 			case synAck = <-tn.out:
@@ -148,8 +184,11 @@ func TestTunDropsZapretFakes(t *testing.T) {
 			if synAck[20+13]&(tcpSYN|tcpACK) != tcpSYN|tcpACK {
 				t.Fatalf("ждали SYN-ACK, флаги %#x", synAck[33])
 			}
+			if tc.fake.stamps && !hasStamp(synAck[40:20+int(synAck[32]>>4)*4]) {
+				t.Fatal("SYN-ACK без меток времени: TUN их не принял")
+			}
 			iss := binary.BigEndian.Uint32(synAck[20+4:])
-			st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK, ttl: 128}.packet())
+			st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK, ttl: 128, options: ackOpts}.packet())
 			var c io.Reader
 			select {
 			case c = <-conns:
@@ -159,8 +198,11 @@ func TestTunDropsZapretFakes(t *testing.T) {
 
 			f := tc.fake
 			f.seq, f.ack, f.flags, f.payload = 1001, iss+1+uint32(f.ackDelta), tcpACK|tcpPSH, fakeData
+			if f.stamps {
+				f.options = stamp(uint32(ts + 2 + f.tsDelta))
+			}
 			st.Input(f.packet())
-			st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK | tcpPSH, ttl: 128, payload: real}.packet())
+			st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK | tcpPSH, ttl: 128, options: realOpts, payload: real}.packet())
 
 			got := make([]byte, len(real))
 			done := make(chan error, 1)

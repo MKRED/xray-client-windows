@@ -1,13 +1,15 @@
 diff --git a/proxy/tun/fake.go b/proxy/tun/fake.go
 new file mode 100644
-index 0000000..243b098
+index 0000000..5ed5532
 --- /dev/null
 +++ b/proxy/tun/fake.go
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,67 @@
 +package tun
 +
-+// This file, the call of fake in stack.go and of ackable in tcp_lightweight.go come from the patch of xray-client-windows
-+// (patches/xray-core), they are not in Xray-core.
++import "encoding/binary"
++
++// This file, the call of fake in stack.go, the stamps of the local tun in stack.go and the calls of ackable and paws
++// in tcp_lightweight.go come from the patch of xray-client-windows (patches/xray-core), they are not in Xray-core.
 +
 +// FakeFilter is there to tell that the patch is applied: the client does not build without it
 +const FakeFilter = true
@@ -57,8 +59,20 @@ index 0000000..243b098
 +func (c *tcpConn) ackable(ack uint32) bool {
 +	return int32(ack-c.sndNxt) <= 0 && int32(c.sndUna-ack) <= int32(c.sndWndMax)
 +}
++
++// paws reports whether a segment passes PAWS of RFC 7323: its time, if it carries one, is not older than the one
++// kept of the system. Stacks of systems drop it otherwise, and fakes (tcp_ts of zapret, which takes ten minutes
++// off it) count on that. For it the local tun takes the times as well, when the system has them. c.mu is held
++func (c *tcpConn) paws(s segment) bool {
++	for kind, value, o := nextOption(s.options); kind != 0; kind, value, o = nextOption(o) {
++		if kind == 8 && len(value) == 8 {
++			return int32(binary.BigEndian.Uint32(value)-c.stamp) >= 0
++		}
++	}
++	return true
++}
 diff --git a/proxy/tun/stack.go b/proxy/tun/stack.go
-index 5048ae9..861ae60 100644
+index 5048ae9..e1fb1ab 100644
 --- a/proxy/tun/stack.go
 +++ b/proxy/tun/stack.go
 @@ -66,6 +66,8 @@ type stack struct {
@@ -78,7 +92,18 @@ index 5048ae9..861ae60 100644
  		conns:     make(map[flow]*tcpConn),
  		sockets:   make(map[netip.AddrPort]*udpSocket),
  	}
-@@ -234,6 +237,9 @@ func (s *stack) input(b []byte, rest int) {
+@@ -111,6 +114,10 @@ func NewStack(ctx context.Context, options StackOptions, handler ConnectionHandl
+ 	if options.Remote {
+ 		s.window = tcpLargeWindow
+ 	}
++	if s.fakes {
++		// fakes with an old time (tcp_ts of zapret) are told apart by it, see paws
++		s.stamps = true
++	}
+ 	for i := range s.identification {
+ 		s.identification[i].Store(rand.Uint32())
+ 	}
+@@ -234,6 +241,9 @@ func (s *stack) input(b []byte, rest int) {
  	if !ok || verify && !p.verified() {
  		return
  	}
@@ -89,7 +114,7 @@ index 5048ae9..861ae60 100644
  	case protoTCP:
  		s.handleTCP(p)
 diff --git a/proxy/tun/tcp_lightweight.go b/proxy/tun/tcp_lightweight.go
-index efef58b..bc6d8d2 100644
+index efef58b..036c8de 100644
 --- a/proxy/tun/tcp_lightweight.go
 +++ b/proxy/tun/tcp_lightweight.go
 @@ -172,6 +172,8 @@ type tcpConn struct {
@@ -109,7 +134,18 @@ index efef58b..bc6d8d2 100644
  	c.sack, c.stamps, c.sndShift, c.rcvShift = false, false, 0, 0
  	for kind, value, o := nextOption(syn.options); kind != 0; kind, value, o = nextOption(o) {
  		switch {
-@@ -513,12 +516,16 @@ func (c *tcpConn) input(s segment) bool {
+@@ -502,6 +505,10 @@ func (c *tcpConn) input(s segment) bool {
+ 	if s.flags&tcpAck == 0 {
+ 		return true
+ 	}
++	if c.stamps && c.stack.fakes && !c.paws(s) {
++		// a fake, see fake.go
++		return true
++	}
+ 	if c.stamps {
+ 		c.stamped(s)
+ 	}
+@@ -513,12 +520,16 @@ func (c *tcpConn) input(s segment) bool {
  		c.sndUna = s.ack
  		c.sndBase = s.ack
  		c.sndWnd = uint32(s.window) << c.sndShift
@@ -126,7 +162,7 @@ index efef58b..bc6d8d2 100644
  	} else {
  		c.acknowledge(s)
  	}
-@@ -612,6 +619,7 @@ func (c *tcpConn) acknowledge(s segment) {
+@@ -612,6 +623,7 @@ func (c *tcpConn) acknowledge(s segment) {
  		c.resend()
  	}
  	c.sndWnd = window

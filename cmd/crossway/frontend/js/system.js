@@ -53,7 +53,7 @@ function install(m){
   return frame('Установка CrossWay', 'Версия ' + esc(m.version), `
     <div class="mt c">Скопирую программу в Program Files, запущу службу VPN, добавлю ярлык в «Пуск» и строку в «Приложения». Windows попросит права администратора.</div>
     <div class="path">${esc(m.installDir)}</div>
-    ${m.legacyDir ? `<div class="card warn mt">Найдена прежняя версия в ${esc(m.legacyDir)}. Её служба заменится этой, настройки и подписки перенесутся сами.</div>` : ''}
+    ${m.legacyDir ? `<div class="card warn mt">Найдена прежняя версия в ${esc(m.legacyDir)}. Её служба заменится этой, настройки и подписки перенесутся сами. Перед установкой закройте её окно: значок в трее → «Выход».</div>` : ''}
     <div class="card list"><div class="it"><div class="grow n2">Ярлык на рабочем столе</div>${sw('desktop', sys.desktop, 'Ярлык на рабочем столе')}</div></div>
     ${sys.p?.error ? `<div class="card err mt">${esc(sys.p.error)}</div>` : ''}`,
     `<button class="btn o" data-sys="close">Закрыть</button><button class="btn" data-sys="setup">${sys.p?.error ? 'Попробовать снова' : 'Установить'}</button>`);
@@ -128,6 +128,8 @@ export async function systemClick(t){
   if (k==='skip') { backend.openInstalled(false); return true; }
   if (k==='open') { backend.openInstalled(true); return true; }
   if (k==='setup' || k==='remove'){
+    if (k==='setup' && S.mode.legacyDir && await backend.legacyRunning().catch(()=>false)){
+      sys.p = {done:true, error:'Окно прежней версии ещё открыто. Закройте его: значок Xray VPN в трее → «Выход», и нажмите «Установить» снова.'}; draw(); return true; }
     sys.p = {step:1, total:4}; sys.job = 'starting'; draw();
     try { await (k==='setup' ? backend.setup(sys.desktop) : backend.remove(sys.purge)); }
     catch(e){ sys.p = {done:true, error:String(e?.message ?? e)}; sys.job = null; draw(); return true; }

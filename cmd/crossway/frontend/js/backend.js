@@ -21,6 +21,7 @@ export async function initBackend(){
       setup: desktop => fn('Setup', desktop),
       remove: purge => fn('Remove', purge),
       progress: () => fn('Progress'),
+      legacyRunning: () => fn('LegacyRunning'),
       openInstalled: toast => fn('OpenInstalled', toast),
       quit: () => fn('Quit'),
       showFile: p => fn('ShowFile', p),

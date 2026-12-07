@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"strconv"
 	"sync"
 	"time"
 
@@ -110,6 +109,9 @@ func (a *App) RestartWindow() error {
 // Mode — что показывать: обычное окно или служебный экран (установка, обновление, удаление).
 func (a *App) Mode() Mode { return a.mode }
 
+// LegacyRunning — открыто ли окно прежней версии (до 0.7): перед установкой его надо закрыть.
+func (a *App) LegacyRunning() bool { return a.mode.LegacyDir != "" && runningIn(a.mode.LegacyDir) }
+
 // Setup ставит программу (или обновляет установленную) этим exe: запрос прав
 // администратора, дальше ход виден в Progress.
 func (a *App) Setup(desktop bool) error {
@@ -122,7 +124,11 @@ func (a *App) Setup(desktop bool) error {
 
 // Remove удаляет программу; purge — вместе с настройками и логами.
 func (a *App) Remove(purge bool) error {
-	args := []string{"--keep-pid", strconv.Itoa(os.Getpid())}
+	// окно в трее закрывается само по просьбе, а не силой
+	if askTrayQuit() {
+		time.Sleep(1500 * time.Millisecond)
+	}
+	args := []string{}
 	if purge {
 		args = append(args, "--purge")
 	}

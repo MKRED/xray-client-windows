@@ -10,10 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
@@ -249,10 +247,6 @@ func doSetup(p *progress, desktop bool) error {
 	// Версия до 0.7 (служба XrayClient): останавливаем её, удаляем после успеха
 	legacy := serviceExists(legacyService)
 	if legacy {
-		// окно прежней версии (xray-client.exe в трее) закрываем: его заменит окно CrossWay
-		if p := servicePath(legacyService); p != "" {
-			killInDir(filepath.Dir(p))
-		}
 		stopService(legacyService)
 	}
 	moveLegacyData()
@@ -319,16 +313,16 @@ func doSetup(p *progress, desktop bool) error {
 	return nil
 }
 
-// remove — удаление программы (с правами администратора). keep — процесс окна
-// удаления, его не закрываем. purge — удалить и настройки с логами.
-func remove(progPath string, purge bool, keep uint32) error {
+// remove — удаление программы (с правами администратора). purge — удалить и
+// настройки с логами. Окно в трее перед этим уже закрыло окно удаления.
+func remove(progPath string, purge bool) error {
 	p := newProgress(progPath, 4)
-	err := doRemove(p, purge, keep)
+	err := doRemove(p, purge)
 	p.finish(err)
 	return err
 }
 
-func doRemove(p *progress, purge bool, keep uint32) error {
+func doRemove(p *progress, purge bool) error {
 	if !isElevated() {
 		return errors.New("нужны права администратора")
 	}
@@ -338,7 +332,6 @@ func doRemove(p *progress, purge bool, keep uint32) error {
 		errs = append(errs, err)
 	}
 	deleteService(legacyService)
-	killOthers(keep)
 
 	p.step(2)
 	os.Remove(startMenuLink())
@@ -364,53 +357,6 @@ func doRemove(p *progress, purge bool, keep uint32) error {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
-}
-
-// killOthers закрывает остальные окна CrossWay (значок в трее), кроме этого процесса и keep.
-func killOthers(keep uint32) {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return
-	}
-	defer windows.CloseHandle(snap)
-	me := windows.GetCurrentProcessId()
-	var e windows.ProcessEntry32
-	e.Size = uint32(unsafe.Sizeof(e))
-	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if e.ProcessID == me || e.ProcessID == keep || !strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), exeName) {
-			continue
-		}
-		if h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, e.ProcessID); err == nil {
-			windows.TerminateProcess(h, 0)
-			windows.WaitForSingleObject(h, 3000)
-			windows.CloseHandle(h)
-		}
-	}
-}
-
-// killInDir закрывает процессы, чей exe лежит в папке dir (кроме этого).
-func killInDir(dir string) {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return
-	}
-	defer windows.CloseHandle(snap)
-	me := windows.GetCurrentProcessId()
-	var e windows.ProcessEntry32
-	e.Size = uint32(unsafe.Sizeof(e))
-	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if e.ProcessID == me {
-			continue
-		}
-		if p := processPath(e.ProcessID); p == "" || !samePath(filepath.Dir(p), dir) || strings.HasSuffix(strings.ToLower(p), "xray-svc.exe") {
-			continue
-		}
-		if h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, e.ProcessID); err == nil {
-			windows.TerminateProcess(h, 0)
-			windows.WaitForSingleObject(h, 3000)
-			windows.CloseHandle(h)
-		}
-	}
 }
 
 // deleteLater удаляет папку отдельным процессом cmd: пробует раз в 2 секунды, пока

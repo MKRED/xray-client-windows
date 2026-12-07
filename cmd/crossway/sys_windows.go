@@ -2,14 +2,12 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -30,31 +28,6 @@ func installService() error {
 	}
 	if p := readProgress(f.Name()); p != nil && p.Error != "" {
 		return errors.New(p.Error)
-	}
-	return nil
-}
-
-// runElevated запускает этот exe с правами администратора (запрос UAC) и ждёт конца.
-func runElevated(args ...string) error {
-	exe := selfExe()
-	q := make([]string, len(args))
-	for i, a := range args {
-		q[i] = windows.EscapeArg(a)
-	}
-	ps := fmt.Sprintf("$p = Start-Process -FilePath '%s' -ArgumentList '%s' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
-		strings.ReplaceAll(exe, "'", "''"), strings.ReplaceAll(strings.Join(q, " "), "'", "''"))
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		if strings.Contains(string(out), "canceled") || strings.Contains(string(out), "отменена") {
-			return errors.New("отменено: Windows не дала прав администратора")
-		}
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return fmt.Errorf("не получилось (код %d)", ee.ExitCode())
-		}
-		return err
 	}
 	return nil
 }

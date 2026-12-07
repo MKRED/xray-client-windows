@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -43,8 +42,7 @@ func main() {
 	case "--setup":
 		exit(setup(argAfter(args, "--setup"), slices.Contains(args, "--desktop")))
 	case "--remove":
-		keep, _ := strconv.Atoi(argAfter(args, "--keep-pid"))
-		exit(remove(argAfter(args, "--remove"), slices.Contains(args, "--purge"), uint32(keep)))
+		exit(remove(argAfter(args, "--remove"), slices.Contains(args, "--purge")))
 	case "install":
 		attachConsole()
 		err := setup("", false)
@@ -54,7 +52,8 @@ func main() {
 		exit(err)
 	case "uninstall":
 		attachConsole()
-		err := remove("", false, 0)
+		askTrayQuit()
+		err := remove("", false)
 		if err == nil {
 			fmt.Println("CrossWay удалён, настройки остались в", dataDir())
 		}

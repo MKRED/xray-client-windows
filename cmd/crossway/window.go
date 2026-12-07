@@ -97,6 +97,8 @@ func runWindow(args []string) {
 		}
 		return
 	}
+	// Удаление программы просит окно в трее закрыться
+	watchQuit(func() { app.Quit() })
 	// Крестик прячет окно в трей: VPN продолжает работать в службе
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()

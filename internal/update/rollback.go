@@ -136,3 +136,11 @@ func waitVersion(wait time.Duration, want string, version func(context.Context) 
 		time.Sleep(time.Second)
 	}
 }
+
+// WaitVersion ждёт, пока служба ответит версией want (переезд на CrossWay).
+func WaitVersion(wait time.Duration, want string, version func(context.Context) (string, error)) error {
+	return waitVersion(wait, want, version)
+}
+
+// WriteFailed запоминает неудачное обновление, его покажет прежняя версия.
+func WriteFailed(dir string, f Failed) error { return writeJSON(failedPath(dir), f) }

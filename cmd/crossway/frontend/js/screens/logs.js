@@ -6,7 +6,7 @@ import {esc} from '../ui.js';
 export function logs(){
   return `<div class="scr"><div class="hd" id="loghd">${logsHead()}</div>
   <div class="log" id="log" role="log" aria-live="off"></div>
-  <div class="mt cap">%ProgramData%\\XrayClient\\logs · по 5 МБ, 5 файлов · ссылки, UUID и пути подписок скрыты</div></div>`;
+  <div class="mt cap">%ProgramData%\\CrossWay\\logs · по 5 МБ, 5 файлов · ссылки, UUID и пути подписок скрыты</div></div>`;
 }
 
 // Верх экрана: кнопки и фильтр. Меняется без пересоздания самого лога.

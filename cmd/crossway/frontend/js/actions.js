@@ -38,7 +38,7 @@ export const actions = {
   renameSrv(){ const p = curSrv(); dialog({title:'Название сервера', fields:[{ph:'Название', v:p.name}]}, ([n]) => { if (!n.trim()) return; p.name = n.trim(); render(true); return call('updateServer', {id:p.id, name:n}); }); },
   async copySrv(){ try { copy(await call('serverLink', {id:S.src.srv}), 'Ссылка на сервер скопирована'); } catch {} },
   delSrv(){ const p = curSrv(); dialog({title:`Удалить сервер «${p.name}»?`, text:'Его можно будет добавить снова по ссылке.', ok:'Удалить', danger:true}, async () => { S.src = null; S.st.servers = S.st.servers.filter(x=>x.id!==p.id); render(true); await call('removeServer', {id:p.id}); toast('Сервер удалён'); }); },
-  async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба установлена'); } catch(e){ toast(String(e?.message??e)); } }); },
+  async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба восстановлена'); } catch(e){ toast(String(e?.message??e)); } }); },
   async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
   async checkUpdate(){ await busy('checkUpdate', async ()=>{ const u = await call('checkUpdate'); toast(u?.state==='ready' ? 'Версия ' + u.version + ' скачана' : u?.state==='downloading' ? 'Найдена версия ' + u.version + ', скачиваю' : 'Установлена последняя версия'); }); },
@@ -55,7 +55,7 @@ export const actions = {
     try { await call('cancelUpdate'); toast('Скачивание отменено'); } catch {}
   },
   async dismissUpdate(){
-    try { await call('dismissUpdate'); S.st.update = {...S.st.update, dismissed:true}; toast('Установить можно позже в Настройках → Обновления'); } catch {}
+    try { await call('dismissUpdate'); S.st.update = {...S.st.update, dismissed:true}; toast('Установить можно позже: Настройки → «О программе и обновления»'); } catch {}
     render();
   },
   async openLogs(){ try { await backend.openLogs(); } catch(e){ toast(String(e?.message??e)); } },

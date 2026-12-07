@@ -1,7 +1,7 @@
-# Xray Client для Windows
+# CrossWay для Windows
 
 Личный VPN-клиент для Windows на Go с ядром [Xray-core](https://github.com/XTLS/Xray-core),
-встроенным как библиотека. Родственник Android-клиента
+встроенным как библиотека. Один файл `CrossWay.exe`: служба, окно, установка и удаление. Родственник Android-клиента
 [MKRED/xray-client](https://github.com/MKRED/xray-client): та же логика, свой интерфейс на Wails.
 
 Главное требование: смена сервера, обновление подписки и смена списка программ
@@ -25,6 +25,7 @@
   ядра привязаны к основному интерфейсу (`autoOutboundsInterface`).
 
 ```
+cmd/crossway/       CrossWay.exe: служба, окно (Wails), установка, обновление, удаление
 cmd/xray-proto/     консольный прототип 0.0
 internal/links/     разбор vless/vmess/trojan/ss и подписок (перенос LinkParser.kt)
 internal/xconf/     сборка JSON-конфига Xray (перенос XrayConfig.kt)
@@ -37,8 +38,8 @@ internal/logx/      лог с ротацией и маскировкой сек�
 Если на компьютере работает [zapret](https://github.com/bol-van/zapret) (winws.exe), то
 при включённом TUN он ломает соединения, которые идут «напрямую» (например, YouTube не
 открывается). Причина: winws по умолчанию обрабатывает пакеты на всех адаптерах, в том
-числе на XrayVPN. Его поддельные пакеты (с маленьким TTL, неверным номером) рассчитаны на
-то, что до сервера они не дойдут, а на XrayVPN их сразу принимает сетевой стек ядра как
+числе на CrossWay (XrayVPN в версиях до 0.7). Его поддельные пакеты (с маленьким TTL, неверным номером) рассчитаны на
+то, что до сервера они не дойдут, а на адаптере VPN их сразу принимает сетевой стек ядра как
 настоящие данные — соединение портится.
 
 Решение — ограничить zapret основным сетевым адаптером. Тогда он обрабатывает только
@@ -70,7 +71,8 @@ internal/logx/      лог с ротацией и маскировкой сек�
 ```
 ./scripts/patch-xray.sh
 go test ./...
-GOOS=windows GOARCH=amd64 go build -o xray-proto.exe ./cmd/xray-proto
+# wintun.dll (wintun.net, amd64) зашивается в exe: положите его в cmd/crossway/res/wintun.dll
+GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o CrossWay.exe ./cmd/crossway
 ```
 
 `scripts/patch-xray.sh` кладёт зависимости в `vendor/` и накладывает на Xray-core правки из
@@ -79,7 +81,9 @@ GOOS=windows GOARCH=amd64 go build -o xray-proto.exe ./cmd/xray-proto
 клиент не соберётся. После обновления Xray в `go.mod` скрипт запускают заново; если правка
 не легла, он падает с ошибкой, и её надо перенести на новую версию.
 
-CI (`.github/workflows/build.yml`) собирает `xray-proto.exe` под Windows, кладёт рядом
-`wintun.dll` и выкладывает zip как артефакт сборки. Пре-релиз: Actions → build → Run workflow с тегом вида `v0.0.1` (или пуш такого тега).
+CI (`.github/workflows/build.yml`) собирает `CrossWay-<версия>-windows-amd64.exe` (wintun.dll внутри)
+и выкладывает его как артефакт сборки. Релиз: Actions → build → Run workflow с тегом вида `v0.7.0`
+(или пуш такого тега). Кроме exe в релиз идёт `xray-client-<версия>-windows-amd64.zip`: по нему
+обновляются версии до 0.7 (в нём тот же exe под именами `xray-svc.exe` и `xray-client.exe`).
 
 Как тестировать прототип — [docs/PROTOTYPE.md](docs/PROTOTYPE.md).

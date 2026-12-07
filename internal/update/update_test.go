@@ -1,8 +1,6 @@
 package update
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,21 +15,7 @@ import (
 	"time"
 )
 
-func makeZip(t *testing.T, files map[string]string) []byte {
-	var b bytes.Buffer
-	zw := zip.NewWriter(&b)
-	for name, body := range files {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		w.Write([]byte(body))
-	}
-	zw.Close()
-	return b.Bytes()
-}
-
-func server(t *testing.T, zipData []byte, sum string) *httptest.Server {
+func server(t *testing.T, exeData []byte, sum string) *httptest.Server {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -39,17 +23,18 @@ func server(t *testing.T, zipData []byte, sum string) *httptest.Server {
 			fmt.Fprintf(w, `[
 			 {"tag_name":"v0.3.0","draft":true,"assets":[]},
 			 {"tag_name":"v0.2.0","body":"новое","html_url":"https://example/v0.2.0","assets":[
-			   {"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/zip"},
+			   {"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/old"},
+			   {"name":"CrossWay-0.2.0-windows-amd64.exe","browser_download_url":"%[1]s/exe"},
 			   {"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]},
 			 {"tag_name":"v0.1.5","assets":[
-			   {"name":"xray-client-0.1.5-windows-amd64.zip","browser_download_url":"%[1]s/zip"},
+			   {"name":"CrossWay-0.1.5-windows-amd64.exe","browser_download_url":"%[1]s/exe"},
 			   {"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]},
 			 {"tag_name":"v0.10.0","assets":[]}
 			]`, srv.URL)
-		case "/zip":
-			w.Write(zipData)
+		case "/exe":
+			w.Write(exeData)
 		case "/sums":
-			fmt.Fprintf(w, "%s  xray-client-0.2.0-windows-amd64.zip\nabc  xray-proto-0.2.0-windows-amd64.zip\n", sum)
+			fmt.Fprintf(w, "abc  xray-client-0.2.0-windows-amd64.zip\n%s  CrossWay-0.2.0-windows-amd64.exe\n", sum)
 		default:
 			http.NotFound(w, r)
 		}
@@ -70,12 +55,7 @@ func TestNewer(t *testing.T) {
 }
 
 func TestDownloadAndInstall(t *testing.T) {
-	data := makeZip(t, map[string]string{
-		"xray-client/xray-svc.exe":    "svc-new",
-		"xray-client/xray-client.exe": "ui-new",
-		"xray-client/wintun.dll":      "dll",
-		"xray-client/README.md":       "readme",
-	})
+	data := []byte("MZ-new")
 	h := sha256.Sum256(data)
 	srv := server(t, data, hex.EncodeToString(h[:]))
 	ctx := context.Background()
@@ -96,26 +76,25 @@ func TestDownloadAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := t.TempDir()
-	os.WriteFile(filepath.Join(target, "xray-svc.exe"), []byte("svc-old"), 0o644)
-	os.WriteFile(filepath.Join(target, "xray-client.exe"), []byte("ui-old"), 0o644)
+	os.WriteFile(filepath.Join(target, "CrossWay.exe"), []byte("MZ-old"), 0o644)
+	os.WriteFile(filepath.Join(target, "wintun.dll"), []byte("dll"), 0o644)
 	if err := Install(staged, target); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"xray-svc.exe": "svc-new", "xray-svc.exe.old": "svc-old", "wintun.dll": "dll"} {
+	for name, want := range map[string]string{"CrossWay.exe": "MZ-new", "CrossWay.exe.old": "MZ-old", "wintun.dll": "dll"} {
 		b, err := os.ReadFile(filepath.Join(target, name))
 		if err != nil || string(b) != want {
 			t.Fatalf("%s: %q %v", name, b, err)
 		}
 	}
 	Cleanup(target)
-	if _, err := os.Stat(filepath.Join(target, "xray-svc.exe.old")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(target, "CrossWay.exe.old")); !os.IsNotExist(err) {
 		t.Fatal("old file not cleaned")
 	}
 }
 
 func TestBadChecksumRejected(t *testing.T) {
-	data := makeZip(t, map[string]string{"xray-client/xray-svc.exe": "x", "xray-client/xray-client.exe": "y"})
-	srv := server(t, data, "0000")
+	srv := server(t, []byte("MZ"), "0000")
 	r, err := Latest(context.Background(), srv.URL+"/releases", "0.1.1")
 	if err != nil || r == nil {
 		t.Fatal(err)

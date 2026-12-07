@@ -1,7 +1,8 @@
 //go:build windows
 
-// xray-client — окно и значок в трее. Ядро живёт в службе xray-svc,
-// окно только показывает состояние и передаёт команды через канал.
+// Окно и значок в трее. Ядро живёт в службе, окно только показывает состояние и
+// передаёт команды через канал. Если exe не установлен (или новее установленного),
+// окно показывает служебный экран установки или обновления.
 package main
 
 import (
@@ -20,8 +21,6 @@ import (
 	"github.com/mkred/xray-client-windows/internal/ipc"
 )
 
-var version = "0.0.0-dev"
-
 //go:embed frontend
 var assets embed.FS
 
@@ -33,30 +32,46 @@ var appIcon []byte
 // Цвет верхней панели окна — фон интерфейса, чтобы окно было тёмным целиком
 var titleBar = application.NewRGBPtr(0x0F, 0x11, 0x15)
 
-func main() {
+func runWindow(args []string) {
 	front, _ := fs.Sub(assets, "frontend")
-	hidden := slices.Contains(os.Args[1:], "--hidden")
-	waitParent() // после обновления дождаться выхода старого окна
-	a := &App{client: ipc.NewClient(ipc.DefaultAddr), fast: ipc.NewClient(ipc.DefaultAddr)}
+	hidden := slices.Contains(args, "--hidden")
+	waitParent(args) // после обновления дождаться выхода старого окна
+	mode, ok := windowMode(args)
+	if !ok {
+		return // открыто окно установленной программы
+	}
+	a := &App{client: ipc.NewClient(ipc.DefaultAddr), fast: ipc.NewClient(ipc.DefaultAddr), mode: mode}
+	system := mode.Mode != ""
+	if !system {
+		migrateAutostart()
+	}
 
-	app := application.New(application.Options{
-		Name:        "Xray VPN",
+	opts := application.Options{
+		Name:        appName,
 		Description: "VPN-клиент на ядре Xray",
 		Icon:        appIcon,
 		Services:    []application.Service{application.NewService(a)},
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(front)},
-		Windows:     application.WindowsOptions{DisableQuitOnLastWindowClosed: true},
-		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               "com.mkred.xray-client",
+		Windows:     application.WindowsOptions{DisableQuitOnLastWindowClosed: !system},
+	}
+	// Служебный экран (установка, удаление) — отдельное окно, обычное — одно на всех
+	if !system {
+		opts.SingleInstance = &application.SingleInstanceOptions{
+			UniqueID:               "com.mkred.crossway",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { a.show() },
-		},
-	})
+		}
+	}
+	app := application.New(opts)
 
 	a.app = app
+	width, height := 980, 680
+	if system {
+		width, height = 640, 640 // служебный экран: одна колонка, как у установщика
+	}
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "Xray VPN",
-		Width:            980,
-		Height:           680,
+		Title:            windowTitle(mode),
+		Width:            width,
+		Height:           height,
 		MinWidth:         420,
 		MinHeight:        520,
 		BackgroundColour: application.NewRGB(0x0F, 0x11, 0x15),
@@ -70,23 +85,38 @@ func main() {
 				DarkModeInactive: &application.WindowTheme{TitleBarColour: titleBar, TitleTextColour: application.NewRGBPtr(0x9A, 0xA1, 0xAD)},
 			},
 		},
-		Hidden: hidden,
+		Hidden: hidden && !system,
 		URL:    "/",
 	})
+	a.win = w
+	if system {
+		// служебный экран закрывается как обычное окно, без трея
+		if err := app.Run(); err != nil {
+			slog.Error("окно", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	// Крестик прячет окно в трей: VPN продолжает работать в службе
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
 		w.Hide()
 	})
-	a.win = w
 
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon(false))
-	tray.SetTooltip("Xray VPN")
+	tray.SetTooltip(appName)
 	menu := app.NewMenu()
 	menu.Add("Открыть").OnClick(func(*application.Context) { a.show() })
 	toggle := menu.Add("Подключить")
 	toggle.OnClick(func(*application.Context) { a.toggle() })
+	// Скачанное обновление: пункт открывает Настройки → «О программе и обновления»
+	upd := menu.Add("")
+	upd.SetHidden(true)
+	upd.OnClick(func(*application.Context) {
+		a.show()
+		w.ExecJS("window.openAbout && window.openAbout()")
+	})
 	menu.AddSeparator()
 	menu.Add("Выход").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
@@ -97,23 +127,27 @@ func main() {
 		last := ""
 		for {
 			st, err := a.status(context.Background())
-			key, tip, label := "none", "Xray VPN: служба не запущена", "Подключить"
+			key, tip, label, ready := "none", appName+": служба не запущена", "Подключить", ""
 			if err == nil {
 				key = st.State
 				switch st.State {
 				case "on":
-					tip, label = "Xray VPN: подключено", "Отключить"
+					tip, label = appName+": подключено", "Отключить"
 					for _, s := range st.Servers {
 						if s.ID == st.Current {
 							tip += "\n" + s.Name
 						}
 					}
 				case "connecting":
-					tip = "Xray VPN: подключение…"
+					tip = appName + ": подключение…"
 				case "error":
-					tip = "Xray VPN: ошибка"
+					tip = appName + ": ошибка"
 				default:
-					tip = "Xray VPN: отключено"
+					tip = appName + ": отключено"
+				}
+				if u := st.Update; u.State == "ready" && !u.Dismissed {
+					ready = u.Version
+					tip += "\nСкачано обновление " + ready
 				}
 				key += tip
 			}
@@ -121,6 +155,8 @@ func main() {
 				tray.SetIcon(trayIcon(err == nil && st.State == "on"))
 				tray.SetTooltip(tip)
 				toggle.SetLabel(label)
+				upd.SetLabel("● Обновление " + ready + " скачано")
+				upd.SetHidden(ready == "")
 				menu.Update()
 				last = key
 			}

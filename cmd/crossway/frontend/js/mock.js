@@ -152,7 +152,7 @@ export function makeMock(){
     r.current = r.ids[r.index]; r.live = f < 0.15 ? 0 : v*(0.7+0.3*f); r.bytes = Math.round(size*f);
   };
   const logs = [
-    '2026-11-30 09:12:03.118 INFO  svc  служба запущена version=0.1.0 data=C:\\ProgramData\\XrayClient',
+    '2026-11-30 09:12:03.118 INFO  svc  служба запущена version=0.1.0 data=C:\\ProgramData\\CrossWay',
     '2026-11-30 09:12:03.580 INFO  svc  подписка загружена url=https://sub.example.com/*** servers=7 took=462ms',
     '2026-11-30 09:12:04.811 INFO  svc  ядро запущено servers=7 tun=true proxy=10808 split=only apps=putty.exe,chrome.exe,telegram.exe took=1.231s',
     '2026-11-30 09:12:04.811 INFO  svc  текущий сервер server=🇳🇱 Нидерланды',
@@ -239,5 +239,21 @@ export function makeMock(){
     async setAutostart(){},
     async version(){ return '0.5.0'; },
     async restartWindow(){ toast('Здесь окно перезапустится из новой версии'); },
+    // Служебный экран в превью: #install, #update или #uninstall в адресе
+    async mode(){
+      const k = window.XRAY_MODE ?? location.hash.slice(1);
+      const base = {version:'0.7.0', exe:'C:\\Users\\Mikhail\\Downloads\\CrossWay-0.7.0-windows-amd64.exe', installDir:'C:\\Program Files\\CrossWay', dataDir:'C:\\ProgramData\\CrossWay'};
+      if (k==='install') return {...base, mode:'install', legacyDir:'D:\\Programs\\XrayVPN'};
+      if (k==='update') return {...base, mode:'update', version:'0.7.1', installed:'0.7.0'};
+      if (k==='uninstall') return {...base, mode:'uninstall'};
+      return {...base, mode:''};
+    },
+    async setup(){ m.job = {step:1, total:4, at:Date.now()}; },
+    async remove(){ m.job = {step:1, total:4, at:Date.now()}; },
+    async progress(){ const j = m.job, n = Math.min(5, 1 + Math.floor((Date.now()-j.at)/700)); return n > 4 ? {step:4, total:4, done:true} : {step:n, total:4}; },
+    async openInstalled(){ toast('Здесь откроется установленная программа, а это окно закроется'); },
+    async quit(){ toast('Здесь окно закроется'); },
+    async showFile(){ toast('Здесь откроется проводник'); },
+    async releaseNotes(){ await new Promise(r=>setTimeout(r,500)); return ['Один exe вместо трёх файлов', 'Программа в «Параметры → Приложения»', 'Новое имя: CrossWay']; },
   };
 }

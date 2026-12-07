@@ -159,29 +159,23 @@ func TestEmptyListsAreArrays(t *testing.T) {
 
 // Проверка и установка обновления: файлы подменяются, служба перезапускается.
 func TestUpdateFlow(t *testing.T) {
-	var zb bytes.Buffer
-	zw := zip.NewWriter(&zb)
-	for name, body := range map[string]string{"xray-client/xray-svc.exe": "new-svc", "xray-client/xray-client.exe": "new-ui"} {
-		w, _ := zw.Create(name)
-		w.Write([]byte(body))
-	}
-	zw.Close()
-	sum := sha256.Sum256(zb.Bytes())
+	exe := []byte("MZ-new")
+	sum := sha256.Sum256(exe)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/releases":
-			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/zip"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
-		case "/zip":
-			w.Write(zb.Bytes())
+			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"CrossWay-0.2.0-windows-amd64.exe","browser_download_url":"%[1]s/exe"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
+		case "/exe":
+			w.Write(exe)
 		case "/sums":
-			fmt.Fprintf(w, "%s  xray-client-0.2.0-windows-amd64.zip\n", hex.EncodeToString(sum[:]))
+			fmt.Fprintf(w, "%s  CrossWay-0.2.0-windows-amd64.exe\n", hex.EncodeToString(sum[:]))
 		}
 	}))
 	defer srv.Close()
 
 	install, data := t.TempDir(), t.TempDir()
-	os.WriteFile(filepath.Join(install, "xray-svc.exe"), []byte("old"), 0o644)
+	os.WriteFile(filepath.Join(install, "CrossWay.exe"), []byte("old"), 0o644)
 	c := New(data, "0.1.1", false)
 	c.InstallDir, c.UpdateAPI = install, srv.URL+"/releases"
 	var restarted atomic.Bool
@@ -201,7 +195,7 @@ func TestUpdateFlow(t *testing.T) {
 	if u := c.Status().Update; u.State != "ready" || u.Progress != 100 {
 		t.Fatalf("download: %+v", u)
 	}
-	if b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe")); string(b) != "old" {
+	if b, _ := os.ReadFile(filepath.Join(install, "CrossWay.exe")); string(b) != "old" {
 		t.Fatalf("installed before confirmation: %q", b)
 	}
 	// повторная проверка не скачивает заново и помнит «Отменить»
@@ -220,8 +214,8 @@ func TestUpdateFlow(t *testing.T) {
 	if u := c.Status().Update; u.State != "installing" || u.Stage != "restart" {
 		t.Fatalf("stage: %+v", u)
 	}
-	b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe"))
-	if string(b) != "new-svc" || !restarted.Load() {
+	b, _ := os.ReadFile(filepath.Join(install, "CrossWay.exe"))
+	if string(b) != "MZ-new" || !restarted.Load() {
 		t.Fatalf("installed %q restarted=%v", b, restarted.Load())
 	}
 	// Новая версия проверит запуск по pending и при неудаче откатит файлы
@@ -233,7 +227,7 @@ func TestUpdateFlow(t *testing.T) {
 	if err == nil {
 		t.Fatal("no rollback")
 	}
-	if b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe")); string(b) != "old" {
+	if b, _ := os.ReadFile(filepath.Join(install, "CrossWay.exe")); string(b) != "old" {
 		t.Fatalf("rollback: %q", b)
 	}
 	// Служба после отката говорит, что случилось, и эту версию больше не предлагает
@@ -405,10 +399,10 @@ func TestCancelUpdate(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/releases":
-			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/zip"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
+			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"CrossWay-0.2.0-windows-amd64.exe","browser_download_url":"%[1]s/exe"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
 		case "/sums":
-			fmt.Fprintf(w, "%064x  xray-client-0.2.0-windows-amd64.zip\n", 0)
-		case "/zip":
+			fmt.Fprintf(w, "%064x  CrossWay-0.2.0-windows-amd64.exe\n", 0)
+		case "/exe":
 			w.Header().Set("Content-Length", "1000000")
 			w.Write(make([]byte, 1000))
 			w.(http.Flusher).Flush()

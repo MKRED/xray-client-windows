@@ -1,9 +1,8 @@
 // Package update — обновление программы из релизов GitHub: поиск новой версии,
-// скачивание архива, проверка sha256 по checksums.txt и подмена файлов.
+// скачивание exe, проверка sha256 по checksums.txt и подмена файла.
 package update
 
 import (
-	"archive/zip"
 	"bufio"
 	"context"
 	"crypto/sha256"
@@ -29,14 +28,18 @@ type Release struct {
 	Version string // без «v»
 	Notes   string
 	Page    string
-	ZipURL  string
-	ZipName string
+	ExeURL  string
+	ExeName string
 	SumsURL string
 }
 
-// AssetName — имя архива программы для версии.
+// ExeFile — имя программы в папке установки.
+const ExeFile = "CrossWay.exe"
+
+// AssetName — имя файла программы в релизе для версии. Релизы с 0.7 — один exe;
+// архив xray-client-…zip в них только для обновления версий до 0.7.
 func AssetName(version string) string {
-	return "xray-client-" + version + "-windows-amd64.zip"
+	return "CrossWay-" + version + "-windows-amd64.exe"
 }
 
 // Dial — как служба выходит в сеть за обновлениями: напрямую или через VPN (задаёт
@@ -68,7 +71,7 @@ func Latest(ctx context.Context, api, current string) (*Release, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "xray-client-windows")
+	req.Header.Set("User-Agent", "crossway-windows")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("проверка обновлений: %w", err)
@@ -96,16 +99,16 @@ func Latest(ctx context.Context, api, current string) (*Release, error) {
 		if r.Draft || !Newer(v, current) || (best != nil && !Newer(v, best.Version)) {
 			continue
 		}
-		rel := &Release{Version: v, Notes: r.Body, Page: r.Page, ZipName: AssetName(v)}
+		rel := &Release{Version: v, Notes: r.Body, Page: r.Page, ExeName: AssetName(v)}
 		for _, a := range r.Assets {
 			switch a.Name {
-			case rel.ZipName:
-				rel.ZipURL = a.URL
+			case rel.ExeName:
+				rel.ExeURL = a.URL
 			case "checksums.txt":
 				rel.SumsURL = a.URL
 			}
 		}
-		if rel.ZipURL != "" && rel.SumsURL != "" {
+		if rel.ExeURL != "" && rel.SumsURL != "" {
 			best = rel
 		}
 	}
@@ -143,11 +146,11 @@ func parse(v string) ([3]int, bool) {
 	return out, true
 }
 
-// Progress получает этапы и долю скачанного архива (0–100).
+// Progress получает этапы и долю скачанного файла (0–100).
 type Progress func(stage string, percent int)
 
-// Download скачивает архив, сверяет sha256 с checksums.txt и распаковывает
-// в dir/<версия>. Возвращает папку с файлами программы.
+// Download скачивает exe, сверяет sha256 с checksums.txt и кладёт его в
+// dir/<версия>/CrossWay.exe. Возвращает эту папку.
 func Download(ctx context.Context, r *Release, dir string, progress Progress) (string, error) {
 	if progress == nil {
 		progress = func(string, int) {}
@@ -161,25 +164,31 @@ func Download(ctx context.Context, r *Release, dir string, progress Progress) (s
 	sc := bufio.NewScanner(strings.NewReader(string(sums)))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == r.ZipName {
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == r.ExeName {
 			want = strings.ToLower(f[0])
 		}
 	}
 	if want == "" {
-		return "", fmt.Errorf("в checksums.txt нет %s", r.ZipName)
+		return "", fmt.Errorf("в checksums.txt нет %s", r.ExeName)
 	}
-	data, err := fetch(ctx, r.ZipURL, 200<<20, func(p int) { progress("download", p) })
+	data, err := fetch(ctx, r.ExeURL, 200<<20, func(p int) { progress("download", p) })
 	if err != nil {
-		return "", fmt.Errorf("архив: %w", err)
+		return "", fmt.Errorf("%s: %w", r.ExeName, err)
 	}
 	progress("verify", 100)
 	got := sha256.Sum256(data)
 	if hex.EncodeToString(got[:]) != want {
-		return "", errors.New("контрольная сумма архива не совпала, обновление отменено")
+		return "", errors.New("контрольная сумма не совпала, обновление отменено")
+	}
+	if len(data) < 2 || data[0] != 'M' || data[1] != 'Z' {
+		return "", errors.New("скачанный файл не программа Windows")
 	}
 	out := filepath.Join(dir, r.Version)
 	os.RemoveAll(out)
-	if err := unzip(data, out); err != nil {
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(out, ExeFile), data, 0o644); err != nil {
 		os.RemoveAll(out)
 		return "", err
 	}
@@ -191,7 +200,7 @@ func fetch(ctx context.Context, url string, limit int64, onPercent func(int)) ([
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "xray-client-windows")
+	req.Header.Set("User-Agent", "crossway-windows")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -212,53 +221,6 @@ func fetch(ctx context.Context, url string, limit int64, onPercent func(int)) ([
 		return nil, errors.New("файл слишком большой")
 	}
 	return b, nil
-}
-
-// unzip раскладывает архив в dst, убирая верхнюю папку (xray-client/).
-func unzip(data []byte, dst string) error {
-	zr, err := zip.NewReader(strings.NewReader(string(data)), int64(len(data)))
-	if err != nil {
-		return fmt.Errorf("архив повреждён: %w", err)
-	}
-	n := 0
-	for _, f := range zr.File {
-		name := filepath.ToSlash(f.Name)
-		if i := strings.Index(name, "/"); i >= 0 {
-			name = name[i+1:]
-		}
-		if name == "" || strings.HasSuffix(name, "/") {
-			continue
-		}
-		// только плоские файлы, без выхода за папку
-		if strings.Contains(name, "/") || strings.Contains(name, "..") {
-			continue
-		}
-		if err := os.MkdirAll(dst, 0o755); err != nil {
-			return err
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return err
-		}
-		w, err := os.Create(filepath.Join(dst, name))
-		if err == nil {
-			_, err = io.Copy(w, io.LimitReader(rc, 200<<20))
-			if cerr := w.Close(); err == nil {
-				err = cerr
-			}
-		}
-		rc.Close()
-		if err != nil {
-			return err
-		}
-		n++
-	}
-	for _, need := range []string{"xray-svc.exe", "xray-client.exe"} {
-		if _, err := os.Stat(filepath.Join(dst, need)); err != nil {
-			return fmt.Errorf("в архиве нет %s", need)
-		}
-	}
-	return nil
 }
 
 // Install переносит файлы из staged в target. Работающие exe и dll Windows

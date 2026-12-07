@@ -17,6 +17,14 @@ export async function initBackend(){
       setAutostart: v => fn('SetAutostart', v),
       version: () => fn('Version'),
       restartWindow: () => fn('RestartWindow'),
+      mode: () => fn('Mode'),
+      setup: desktop => fn('Setup', desktop),
+      remove: purge => fn('Remove', purge),
+      progress: () => fn('Progress'),
+      openInstalled: toast => fn('OpenInstalled', toast),
+      quit: () => fn('Quit'),
+      showFile: p => fn('ShowFile', p),
+      releaseNotes: v => fn('ReleaseNotes', v),
     });
   } catch {
     Object.assign(backend, window.XRAY_MOCK || (await import('./mock.js')).makeMock());

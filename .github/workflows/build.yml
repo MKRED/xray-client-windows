@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Тег пре-релиза, например v0.0.1 (пусто — только сборка)"
+        description: "Тег релиза, например v0.7.0 (пусто — только сборка)"
         required: false
         default: ""
 
@@ -41,6 +41,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # wintun.dll зашит в CrossWay.exe (go:embed), поэтому нужен до тестов и сборки
+      - name: Wintun
+        shell: bash
+        run: |
+          curl -fsSL -o wintun.zip "$WINTUN_URL"
+          got=$(sha256sum wintun.zip | cut -d' ' -f1)
+          echo "wintun sha256: $got"
+          [ "$got" = "$WINTUN_SHA256" ] || { echo "::error::wintun.zip sha256 mismatch"; exit 1; }
+          unzip -q wintun.zip
+          cp wintun/bin/amd64/wintun.dll cmd/crossway/res/wintun.dll
       - name: Patch Xray-core
         shell: bash
         run: ./scripts/patch-xray.sh
@@ -59,40 +69,36 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           LD="-s -w -X main.version=$VERSION"
+          # иконка и сведения о файле (их показывает диспетчер задач): ресурс Windows, Go подхватывает *.syso сам
+          IFS=. read -r VA VB VC <<< "${VERSION%%-*}"
+          printf '#define VER_A %s\n#define VER_B %s\n#define VER_C %s\n#define VER_S "%s"\n' "$VA" "$VB" "$VC" "$VERSION" > cmd/crossway/res/version.h
+          windres -O coff --include-dir cmd/crossway/res -i cmd/crossway/res/app.rc -o cmd/crossway/rsrc_windows_amd64.syso
           mkdir -p dist/xray-client dist/xray-proto
-          # иконка в .exe: ресурс Windows рядом с пакетом, Go подхватывает *.syso сам
-          for pkg in cmd/xray-client cmd/xray-svc; do
-            windres -O coff --include-dir cmd/xray-client/res -i cmd/xray-client/res/app.rc -o "$pkg/rsrc_windows_amd64.syso"
-          done
-          go build -trimpath -ldflags "$LD" -o dist/xray-client/xray-svc.exe ./cmd/xray-svc
-          go build -trimpath -ldflags "$LD -H windowsgui" -o dist/xray-client/xray-client.exe ./cmd/xray-client
+          EXE="CrossWay-$VERSION-windows-amd64.exe"
+          echo "EXE=$EXE" >> "$GITHUB_ENV"
+          go build -trimpath -ldflags "$LD -H windowsgui" -o "dist/$EXE" ./cmd/crossway
           go build -trimpath -ldflags "$LD" -o dist/xray-proto/xray-proto.exe ./cmd/xray-proto
-      - name: Wintun
-        shell: bash
-        run: |
-          curl -fsSL -o wintun.zip "$WINTUN_URL"
-          got=$(sha256sum wintun.zip | cut -d' ' -f1)
-          echo "wintun sha256: $got"
-          [ "$got" = "$WINTUN_SHA256" ] || { echo "::error::wintun.zip sha256 mismatch"; exit 1; }
-          unzip -q wintun.zip
-          cp wintun/bin/amd64/wintun.dll dist/xray-client/
-          cp wintun/bin/amd64/wintun.dll dist/xray-proto/
+          # Архив для обновления версий до 0.7: они ждут xray-svc.exe и xray-client.exe —
+          # это тот же CrossWay.exe, он сам переезжает в Program Files
+          cp "dist/$EXE" dist/xray-client/xray-svc.exe
+          cp "dist/$EXE" dist/xray-client/xray-client.exe
+          cp cmd/crossway/res/wintun.dll dist/xray-client/
+          cp cmd/crossway/res/wintun.dll dist/xray-proto/
       - name: Package
         shell: bash
         run: |
           cp docs/proto.example.json dist/xray-proto/proto.json
           cp docs/PROTOTYPE.md dist/xray-proto/README.md
-          cp docs/INSTALL.md dist/xray-client/README.md
           cd dist
           7z a -tzip "xray-client-$VERSION-windows-amd64.zip" xray-client > /dev/null
           7z a -tzip "xray-proto-$VERSION-windows-amd64.zip" xray-proto > /dev/null
-          sha256sum *.zip > checksums.txt
+          sha256sum "$EXE" *.zip > checksums.txt
           cat checksums.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xray-client-windows-amd64
-          path: dist/xray-client/
-      # Пре-релиз: по пушу тега v* или вручную (Run workflow с тегом) — тогда тег создаётся на этом коммите
+          name: CrossWay-windows-amd64
+          path: dist/${{ env.EXE }}
+      # Релиз (обычный, не пре-релиз): по пушу тега v* или вручную (Run workflow с тегом) — тогда тег создаётся на этом коммите
       - name: Release
         if: env.TAG != ''
         env:
@@ -101,7 +107,7 @@ jobs:
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             # Релиз уже создан вручную на сайте — просто прикладываем файлы
-            gh release upload "$TAG" dist/*.zip dist/checksums.txt --clobber
+            gh release upload "$TAG" "dist/$EXE" dist/*.zip dist/checksums.txt --clobber
           else
-            gh release create "$TAG" dist/*.zip dist/checksums.txt --target "$GITHUB_SHA" --title "$TAG" --prerelease --generate-notes
+            gh release create "$TAG" "dist/$EXE" dist/*.zip dist/checksums.txt --target "$GITHUB_SHA" --title "CrossWay $TAG" --latest --generate-notes
           fi

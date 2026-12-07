@@ -3,9 +3,9 @@ import {S} from './state.js';
 import {esc, ic} from './ui.js';
 
 export function serviceCard(){
-  return `<div class="card warn col"><div class="row">${ic('alert')}<div class="grow"><div class="n2">Служба не запущена</div>
-   <div class="mt">VPN работает в фоновой службе Windows: она держит TUN, даже когда окно закрыто. Установка попросит права администратора.</div></div></div>
-   <button class="btn" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Устанавливаю…':'Установить службу'}</button></div>`;
+  return `<div class="card warn col"><div class="row">${ic('alert')}<div class="grow"><div class="n2">Служба не отвечает</div>
+   <div class="mt">VPN работает в фоновой службе Windows: она держит TUN, даже когда окно закрыто. Если она не появится сама, восстановите её — Windows попросит права администратора.</div></div></div>
+   <button class="btn" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Восстанавливаю…':'Восстановить службу'}</button></div>`;
 }
 export const STAGES = {download:'Скачиваю', verify:'Проверяю контрольную сумму', install:'Заменяю файлы', restart:'Перезапускаю службу'};
 export function progressCard(v, stage, pct){

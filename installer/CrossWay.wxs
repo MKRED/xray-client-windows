@@ -28,6 +28,9 @@
     <Property Id="ARPPRODUCTICON" Value="CrossWay.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/MKRED/xray-client-windows" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- картинки мастера: полоса сверху (493×58) и слева на первом и последнем окне (493×312) -->
+    <WixVariable Id="WixUIBannerBmp" Value="installer/banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="installer/dialog.bmp" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="CrossWay">

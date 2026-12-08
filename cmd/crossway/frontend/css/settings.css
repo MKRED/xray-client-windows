@@ -25,6 +25,15 @@
     .addr input{all:unset;flex:none;box-sizing:content-box;width:5ch;padding:2px 4px;margin-left:-3px;border-radius:7px;border:1px dashed transparent;color:var(--at)}
     .addr:hover input{border-color:var(--b)}
     .addr input:focus{border:1px solid var(--a);background:var(--s2)}
+    .pauth{display:grid!important;grid-template-columns:1fr 1fr;gap:10px!important}
+    .pauth label{display:flex;flex-direction:column;gap:4px;min-width:0}
+    .pauth input{width:100%;box-sizing:border-box}
+    .pw{position:relative;display:block}
+    .pw input{padding-right:38px}
+    .pw button{all:unset;cursor:pointer;position:absolute;right:6px;top:50%;transform:translateY(-50%);display:grid;padding:4px;color:var(--m);border-radius:6px}
+    .pw button:hover{color:var(--t)}
+    .pw .ic{width:17px;height:17px}
+    @media (max-width:520px){.pauth{grid-template-columns:1fr}}
     .cpy{all:unset;flex:none;cursor:pointer;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid var(--b);color:var(--t)}
     .cpy:hover{background:var(--s2)}
     .cpy .ic{width:18px;height:18px}

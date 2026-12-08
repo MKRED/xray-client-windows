@@ -98,7 +98,7 @@ export function makeMock(){
       {id:'a1', name:'Мой провайдер', url:'https://sub.example.com/api/sub/****', enabled:true, exclude:['осталось'], updatedAt:new Date(now-7200000).toISOString(), info:{upload:3.1e9, download:38.4e9, total:100e9, expire:Math.floor(now/1000)+12*86400}},
       {id:'b2', name:'Своя панель', url:'https://panel.example.org/sub/****', enabled:true, exclude:[], updatedAt:new Date(now-1500000).toISOString()},
       {id:'c3', name:'Запасная', url:'https://reserve.example.net/s/****', enabled:false, exclude:[], updatedAt:new Date(now-86400000*2).toISOString()},
-    ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, lanDirect:false, verbose:false, autoConnect:true, updateViaVpn:false,
+    ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, proxyUser:'mikhail', proxyPass:'k7Vq2pLx', split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, lanDirect:false, verbose:false, autoConnect:true, updateViaVpn:false,
     mode:window.XRAY_MODE || 'fastest', checkSec:30, bypassRu:true,
     metric:'quality', qSpeedMax:50, qPingFull:50, qPingZero:500, speedTestMb:5, autoCheck:true, slowMbps:5, sweep:true, sweepHours:6, sweepLastAt:new Date(now-2.3*3600000).toISOString(),
     blocks:[{id:'k1', type:'allKeywords', keywords:['Нидерланды','Финляндия'], topN:0, maxPingMs:0},

@@ -65,6 +65,7 @@ document.addEventListener('change', e => {
   if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(true); }
   if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(','); render(); }
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
+  if (e.target.id==='pxUser' || e.target.id==='pxPass'){ const k = e.target.id==='pxUser' ? 'proxyUser' : 'proxyPass', v = e.target.value.trim(); if (v !== (S.st.settings[k]||'')) saveSettings({[k]:v}); }
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
 });
 document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && S.route){ S.route = null; render(true); return; } if (e.key==='Escape' && (S.src || S.set && S.tab==='settings')) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });

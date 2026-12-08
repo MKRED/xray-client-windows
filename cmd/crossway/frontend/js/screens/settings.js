@@ -55,9 +55,11 @@ export function settings(){
 
 // Локальный прокси: socks5 и http на одном порту (inbound mixed)
 const proxyOn = s => !s.proxyOff;
+const credOK = v => [...(v||'')].length >= 3;
+const authOK = s => s.proxyAuth && credOK(s.proxyUser) && credOK(s.proxyPass);
 function proxySub(s){
   if (!proxyOn(s)) return 'Выключен';
-  return 'socks5 и http · 127.0.0.1:' + s.proxyPort + (s.proxyAuth && s.proxyUser && s.proxyPass ? ' · с паролем' : '');
+  return 'socks5 и http · 127.0.0.1:' + s.proxyPort + (authOK(s) ? ' · с паролем' : '');
 }
 export const proxyPorts = [10808, 1080, 7890, 2080];
 function proxyPage(st){
@@ -73,7 +75,7 @@ function proxyPage(st){
     <div class="row pquick"><span class="mt">Порт:</span>${proxyPorts.map(n=>`<button data-pport="${n}" aria-pressed="${s.proxyPort===n}">${n}</button>`).join('')}<span class="mt">или впишите свой в адрес</span></div>
     <div class="mt">В программе выберите socks5 или http, подойдёт любой. Для Telegram лучше socks5. Порт меняется без переподключения.</div>
    </div>
-   ${row({icon:['shield','b'], t:'Логин и пароль', sub:!s.proxyAuth ? 'Выключено' : s.proxyUser && s.proxyPass ? 'Укажите их в программе, без них прокси не пустит' : '<span class="y">Впишите и логин, и пароль: пока одного нет, прокси пускает без них</span>', swKey:'proxyAuth', swOn:!!s.proxyAuth})}
+   ${row({icon:['shield','b'], t:'Логин и пароль', sub:!s.proxyAuth ? 'Выключено' : authOK(s) ? 'Укажите их в программе, без них прокси не пустит' : '<span class="y">Впишите логин и пароль, каждый от 3 символов: до этого прокси пускает без них</span>', swKey:'proxyAuth', swOn:!!s.proxyAuth})}
    ${auth}` : ''}
   </div>
   ${on ? `<h2>Доступ из сети</h2>

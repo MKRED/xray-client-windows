@@ -75,6 +75,19 @@ func TestProxyAuthLive(t *testing.T) {
 	if !socksNoAuthOK(t, n.ProxyPort) {
 		t.Fatal("без логина прокси должен пускать без пароля")
 	}
+	n.ProxyUser, n.ProxyPass = "ab", "s3cret"
+	save(n)
+	if !socksNoAuthOK(t, n.ProxyPort) {
+		t.Fatal("логин короче 3 символов не должен включать пароль")
+	}
+	n.ProxyUser, n.ProxyPass = "абв", "123"
+	save(n)
+	if code := httpConnect(t, n.ProxyPort, echo, "абв:123"); code != http.StatusOK {
+		t.Fatalf("3 символа: %d", code)
+	}
+	if socksNoAuthOK(t, n.ProxyPort) {
+		t.Fatal("с логином и паролем по 3 символа пускает без них")
+	}
 
 	n.ProxyOff = true
 	save(n)

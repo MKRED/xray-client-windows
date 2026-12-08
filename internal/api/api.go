@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
@@ -547,14 +548,20 @@ type StatPing struct {
 }
 
 // LocalProxy — порт, логин и пароль локального прокси, как их открывает ядро: порт 0 —
-// прокси выключен. Пока не вписаны и логин, и пароль, прокси без них: многие программы
-// не умеют пустой пароль, а логин без пароля ничего не защищает.
+// прокси выключен. Пока логин и пароль не вписаны оба, хотя бы по ProxyCredMin символов,
+// прокси без них: многие программы не умеют пустой пароль, а логин без пароля ничего не защищает.
 func (s Settings) LocalProxy() (port int, user, pass string) {
 	if s.ProxyOff {
 		return 0, "", ""
 	}
-	if s.ProxyAuth && s.ProxyUser != "" && s.ProxyPass != "" {
+	if s.ProxyAuth && ProxyCredOK(s.ProxyUser) && ProxyCredOK(s.ProxyPass) {
 		return s.ProxyPort, s.ProxyUser, s.ProxyPass
 	}
 	return s.ProxyPort, "", ""
 }
+
+// ProxyCredMin — минимальная длина логина и пароля локального прокси.
+const ProxyCredMin = 3
+
+// ProxyCredOK — логин или пароль достаточной длины.
+func ProxyCredOK(v string) bool { return utf8.RuneCountInString(v) >= ProxyCredMin }

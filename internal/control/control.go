@@ -38,6 +38,7 @@ type Controller struct {
 	Version  string
 	Elevated bool
 	dir      string
+	started  time.Time // запуск службы
 	logPath  string
 
 	mu    sync.Mutex
@@ -86,7 +87,7 @@ type Controller struct {
 
 // New читает настройки из dir/settings.json. Лог ожидается в dir/logs/app.log.
 func New(dir, version string, elevated bool) *Controller {
-	c := &Controller{Version: version, Elevated: elevated, dir: dir,
+	c := &Controller{Version: version, Elevated: elevated, dir: dir, started: time.Now(),
 		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
 		pends: map[string]pend{}, lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
@@ -455,7 +456,8 @@ func (c *Controller) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := Status{Version: c.Version, State: c.state, Error: c.err, Settings: c.s, Elevated: c.Elevated, Update: c.upd,
-		Servers: []Server{}, Checking: c.checking > 0, Switch: c.sw, Geo: c.geo, Auto: c.auto}
+		Servers: []Server{}, Checking: c.checking > 0, Switch: c.sw, Geo: c.geo, Auto: c.auto,
+		Service: api.Service{StartedAt: c.started, DataDir: c.dir}}
 	if r := c.run; r != nil {
 		sr := r.SpeedRun
 		st.Speed = &sr

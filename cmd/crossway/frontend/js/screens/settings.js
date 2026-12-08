@@ -60,12 +60,12 @@ function proxySub(s){
   if (!proxyOn(s)) return 'Выключен';
   return 'socks5 и http · ' + esc(proxyHost(s)) + ':' + s.proxyPort + (s.proxyLan ? ' · из локальной сети' + (s.proxyAuth ? ', с паролем' : ', <span class="y">без пароля</span>') : '');
 }
-export const proxyPorts = [[10808,'как v2rayN'],[1080,'стандарт socks'],[7890,'как Clash'],[2080,'как NekoBox']];
+export const proxyPorts = [10808, 1080, 7890, 2080];
 function portPicker(p){
-  const custom = !proxyPorts.some(([n])=>n===p);
+  const custom = S.portOwn || !proxyPorts.includes(p);
   return `<div class="it col" style="align-items:stretch;gap:10px"><div><div class="n2">Порт</div><div class="mt">Меняется без переподключения</div></div>
-   <div class="seg pports">${proxyPorts.map(([n,t])=>`<button data-pport="${n}" aria-pressed="${p===n}"><b>${n}</b><small>${t}</small></button>`).join('')}
-    <label class="own" aria-pressed="${custom}"><small>Свой</small><input class="f port" id="port" value="${custom ? p : ''}" placeholder="${custom ? '' : 'порт'}" inputmode="numeric" aria-label="Свой порт"></label></div></div>`;
+   <div class="row pprow"><div class="seg pports">${proxyPorts.map(n=>`<button data-pport="${n}" aria-pressed="${!custom && p===n}">${n}</button>`).join('')}<button data-pport="own" aria-pressed="${custom}">Свой</button></div>
+   ${custom ? `<input class="f port" id="port" value="${proxyPorts.includes(p) && S.portOwn ? '' : p}" placeholder="Порт" inputmode="numeric" aria-label="Свой порт">` : ''}</div></div>`;
 }
 function proxyPage(st){
   const s = st.settings, on = proxyOn(s), host = proxyHost(s);

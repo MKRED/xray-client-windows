@@ -16,7 +16,7 @@ export async function initBackend(){
       autostart: () => fn('Autostart'),
       setAutostart: v => fn('SetAutostart', v),
       version: () => fn('Version'),
-      restartWindow: () => fn('RestartWindow'),
+      releaseNotes: v => fn('ReleaseNotes', v),
     });
   } catch {
     Object.assign(backend, window.XRAY_MOCK || (await import('./mock.js')).makeMock());

@@ -152,7 +152,7 @@ export function makeMock(){
     r.current = r.ids[r.index]; r.live = f < 0.15 ? 0 : v*(0.7+0.3*f); r.bytes = Math.round(size*f);
   };
   const logs = [
-    '2026-11-30 09:12:03.118 INFO  svc  служба запущена version=0.1.0 data=C:\\ProgramData\\XrayClient',
+    '2026-11-30 09:12:03.118 INFO  svc  служба запущена version=0.1.0 data=C:\\ProgramData\\CrossWay',
     '2026-11-30 09:12:03.580 INFO  svc  подписка загружена url=https://sub.example.com/*** servers=7 took=462ms',
     '2026-11-30 09:12:04.811 INFO  svc  ядро запущено servers=7 tun=true proxy=10808 split=only apps=putty.exe,chrome.exe,telegram.exe took=1.231s',
     '2026-11-30 09:12:04.811 INFO  svc  текущий сервер server=🇳🇱 Нидерланды',
@@ -238,6 +238,6 @@ export function makeMock(){
     async autostart(){ return true; },
     async setAutostart(){},
     async version(){ return '0.5.0'; },
-    async restartWindow(){ toast('Здесь окно перезапустится из новой версии'); },
+    async releaseNotes(){ await new Promise(r=>setTimeout(r,500)); return ['Один exe вместо трёх файлов', 'Программа в «Параметры → Приложения»', 'Новое имя: CrossWay']; },
   };
 }

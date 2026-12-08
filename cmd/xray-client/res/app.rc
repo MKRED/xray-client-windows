@@ -1,5 +1,0 @@
-// Ресурсы Windows для xray-client.exe и xray-svc.exe: иконка файла.
-// Номер 3 — его Wails берёт и для заголовка окна. Собирается в CI:
-//   windres -O coff --include-dir cmd/xray-client/res -i cmd/xray-client/res/app.rc -o <пакет>/rsrc_windows_amd64.syso
-// Иконку рисует appicon.svg; appicon.ico и appicon.png — его растровые копии (16–256 px).
-3 ICON "appicon.ico"

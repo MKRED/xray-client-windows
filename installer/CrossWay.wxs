@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Установщик CrossWay (WiX 5). Его ставит и убирает Windows Installer: папка в Program Files,
+  служба, ярлык в «Пуске», запись в «Параметры → Приложения». Сам CrossWay.exe ничего
+  не копирует и не регистрирует.
+
+  Собирается в CI:
+    wix build installer/CrossWay.wxs -arch x64 -culture ru-RU -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext
+      -d Version=0.7.0 -d Exe=dist/CrossWay.exe -d Wintun=wintun/bin/amd64/wintun.dll
+      -d Icon=cmd/crossway/res/appicon.ico -o dist/CrossWay-0.7.0-windows-amd64.msi
+
+  UpgradeCode не меняется никогда: по нему Windows находит прежнюю версию (и его же
+  знает программа, cmd/crossway/installer_windows.go).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="CrossWay" Manufacturer="MKRED" Version="$(var.Version)"
+           UpgradeCode="7235488A-CFFF-4AD7-A07F-0742CF23E31B"
+           Scope="perMachine" Language="1049" Codepage="1251" Compressed="yes">
+    <SummaryInformation Description="CrossWay — VPN-клиент на ядре Xray" Codepage="1251" />
+
+    <!-- Новая версия ставится поверх: старая удаляется в той же транзакции -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Уже установлена более новая версия CrossWay." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="CrossWay.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="CrossWay.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/MKRED/xray-client-windows" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- картинки мастера: полоса сверху (493×58) и слева на первом и последнем окне (493×312) -->
+    <WixVariable Id="WixUIBannerBmp" Value="installer/banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="installer/dialog.bmp" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="CrossWay">
+        <Component Id="Main" Bitness="always64">
+          <File Id="CrossWayExe" Name="CrossWay.exe" Source="$(var.Exe)" KeyPath="yes" />
+          <ServiceInstall Name="CrossWay" DisplayName="CrossWay"
+                          Description="VPN CrossWay: ядро Xray, TUN и локальный прокси. Управляется из окна CrossWay."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
+            <!-- упала или не поднялась — Windows перезапускает через 5 с, 5 с, 30 с -->
+            <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                                ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+          </ServiceInstall>
+          <ServiceControl Id="CrossWaySvc" Name="CrossWay" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          <!-- служба версий до 0.7 (xray-svc.exe): останавливается и удаляется, её настройки
+               новая служба переносит сама -->
+          <ServiceControl Id="LegacySvc" Name="XrayClient" Stop="install" Remove="install" Wait="yes" />
+        </Component>
+        <Component Id="Wintun" Bitness="always64">
+          <File Id="WintunDll" Name="wintun.dll" Source="$(var.Wintun)" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu">
+        <Shortcut Id="StartMenuShortcut" Name="CrossWay" Description="VPN-клиент CrossWay"
+                  Target="[#CrossWayExe]" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\MKRED\CrossWay" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="CrossWay">
+      <ComponentRef Id="Main" />
+      <ComponentRef Id="Wintun" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+
+    <!-- Галочка «Запустить CrossWay» на последнем окне: окно открывает установщик
+         от имени человека (после тихого обновления его открывает служба) -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить CrossWay" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#CrossWayExe]" />
+    <CustomAction Id="LaunchCrossWay" DllEntry="WixShellExec" Impersonate="yes" BinaryRef="Wix4UtilCA_X64" />
+
+    <!-- Окна: приветствие → «Установить» → ход установки → готово. Без лицензии и выбора папки.
+         Окно программы после установки открывает сама служба. -->
+    <UI Id="CrossWayUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="WelcomeDlg" />
+      <DialogRef Id="VerifyReadyDlg" />
+      <DialogRef Id="MaintenanceWelcomeDlg" />
+      <DialogRef Id="MaintenanceTypeDlg" />
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchCrossWay" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND NOT REMOVE" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="1" Condition="NOT Installed OR PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Package>
+</Wix>

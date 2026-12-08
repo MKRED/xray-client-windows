@@ -1,5 +1,5 @@
 // Главная: кнопка подключения, состояние, текущий сервер
-import {serviceCard, updateCard} from '../cards.js';
+import {serviceCard} from '../cards.js';
 import {S} from '../state.js';
 import {homeRoutes} from './routes.js';
 import {esc, ic, isQ, metric, modeNames, proto, qSub, size, splitNames, uptime} from '../ui.js';
@@ -13,9 +13,8 @@ export function home(){
   const subline = state==='on' ? `В сети ${uptime(st.uptimeSec)} · ↑ ${size(st.up)} ↓ ${size(st.down)}` : state==='connecting' ? 'Загружаю подписку и запускаю ядро' : 'Нажмите, чтобы подключиться';
   const noServers = st && !st.servers?.some(x=>!x.off);
   return `<div class="scr ${cls}">
-  <div class="hd"><h1>Xray VPN</h1><button class="ib" title="Обновить подписки" data-act="refreshAll">${ic('refresh')}</button></div>
+  <div class="hd"><h1>CrossWay</h1><button class="ib" title="Обновить подписки" data-act="refreshAll">${ic('refresh')}</button></div>
   ${S.noService ? serviceCard() : ''}
-  ${updateCard(st)}
   ${state==='error' && st.error ? `<div class="card err row">${ic('alert')}<div class="grow"><div class="n2">Не удалось подключиться</div><div class="mt">${esc(st.error)}</div></div></div>` : ''}
   ${s?.tun && !st.elevated ? `<div class="card warn row">${ic('alert')}<div class="grow mt">Служба запущена без прав администратора, TUN не заработает. Переустановите службу.</div></div>` : ''}
   <div class="center">

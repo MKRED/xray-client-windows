@@ -63,10 +63,10 @@ function appsPage(st){
 
 function aboutPage(st){
   const u = st.update;
-  return `${S.updating || ['installing','downloading'].includes(u.state) ? updateCard(st) : ''}
+  return `${u.state==='downloading' ? updateCard(st) : ''}
   <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Версия ${esc(st.version)} · Xray-core 26.11.9</div>
     <div class="mt">${updLine(u)}</div></div>
-    ${['installing','downloading'].includes(u.state)||S.updating ? '' : u.state==='ready' ? `<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(u.version)}</button>`
+    ${['installing','downloading'].includes(u.state)||S.updating ? '' : u.state==='ready' ? `${u.dismissed ? '' : `<button class="btn o" data-act="dismissUpdate" ${S.busy?'disabled':''}>Отменить</button>`}<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(u.version)}</button>`
       : `<button class="btn o" data-act="checkUpdate" ${S.busy||u.state==='checking'?'disabled':''}>${S.busy==='checkUpdate'||u.state==='checking'?'Проверяю…':'Проверить'}</button>`}
   </div>
   <div class="card list">

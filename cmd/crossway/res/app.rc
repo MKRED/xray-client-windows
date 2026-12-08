@@ -1,0 +1,33 @@
+// Ресурсы Windows для CrossWay.exe: иконка и сведения о файле (их показывают свойства
+// файла и диспетчер задач). Номер 3 — иконку Wails берёт и для заголовка окна. Собирается в CI
+// (версию CI пишет в version.h):
+//   windres -O coff --include-dir cmd/crossway/res -i cmd/crossway/res/app.rc -o cmd/crossway/rsrc_windows_amd64.syso
+// Иконку рисует appicon.svg; appicon.ico и appicon.png — его растровые копии (16–256 px).
+#include "version.h"
+
+3 ICON "appicon.ico"
+
+1 VERSIONINFO
+FILEVERSION VER_A,VER_B,VER_C,0
+PRODUCTVERSION VER_A,VER_B,VER_C,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041904B0"
+    BEGIN
+      VALUE "CompanyName", "MKRED"
+      VALUE "FileDescription", "CrossWay"
+      VALUE "FileVersion", VER_S
+      VALUE "InternalName", "CrossWay"
+      VALUE "OriginalFilename", "CrossWay.exe"
+      VALUE "ProductName", "CrossWay"
+      VALUE "ProductVersion", VER_S
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x419, 1200
+  END
+END

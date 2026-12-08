@@ -175,7 +175,7 @@
       "172.19.0.1/30"
      ],
      "mtu": 1500,
-     "name": "XrayVPN",
+     "name": "CrossWay",
      "userLevel": 8
     },
     "sniffing": {
@@ -553,7 +553,7 @@
       "172.19.0.1/30"
      ],
      "mtu": 1500,
-     "name": "XrayVPN",
+     "name": "CrossWay",
      "userLevel": 8
     },
     "sniffing": {
@@ -942,7 +942,7 @@
       "172.19.0.1/30"
      ],
      "mtu": 1500,
-     "name": "XrayVPN",
+     "name": "CrossWay",
      "userLevel": 8
     },
     "sniffing": {
@@ -1342,7 +1342,7 @@
       "172.19.0.1/30"
      ],
      "mtu": 1500,
-     "name": "XrayVPN",
+     "name": "CrossWay",
      "userLevel": 8
     },
     "sniffing": {
@@ -1734,7 +1734,7 @@
       "172.19.0.1/30"
      ],
      "mtu": 1500,
-     "name": "XrayVPN",
+     "name": "CrossWay",
      "userLevel": 8
     },
     "sniffing": {
@@ -2127,7 +2127,7 @@
       "172.19.0.1/30"
      ],
      "mtu": 1500,
-     "name": "XrayVPN",
+     "name": "CrossWay",
      "userLevel": 8
     },
     "sniffing": {

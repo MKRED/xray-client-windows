@@ -5,11 +5,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mkred/xray-client-windows/internal/ipc"
+	"github.com/mkred/xray-client-windows/internal/update"
 )
 
 // App — методы, которые вызывает страница окна.
@@ -19,7 +21,7 @@ type App struct {
 	win    *application.WebviewWindow
 	app    *application.App
 
-	restarted bool // окно уже перезапускалось ради новой версии
+	repairing atomic.Bool // идёт восстановление: просьба службы закрыть окно — не к нам
 }
 
 // Call передаёт вызов службе и возвращает ответ как JSON.
@@ -63,8 +65,13 @@ func (a *App) SaveLogs() (string, error) {
 // Version — версия окна.
 func (a *App) Version() string { return version }
 
-// InstallService устанавливает и запускает службу (запрос прав администратора).
-func (a *App) InstallService() error { return installService() }
+// InstallService восстанавливает и запускает службу через установщик Windows
+// (запрос прав администратора).
+func (a *App) InstallService() error {
+	a.repairing.Store(true)
+	defer time.AfterFunc(5*time.Second, func() { a.repairing.Store(false) })
+	return repair()
+}
 
 // OpenLogs открывает папку логов в проводнике.
 func (a *App) OpenLogs() error { return openLogs() }
@@ -81,17 +88,7 @@ func (a *App) Autostart() bool { return autostart() }
 // SetAutostart включает или выключает запуск при входе.
 func (a *App) SetAutostart(on bool) error { return setAutostart(on) }
 
-// RestartWindow перезапускает окно из новой версии файла после обновления службы.
-// Срабатывает один раз за жизнь процесса, чтобы не зациклиться.
-func (a *App) RestartWindow() error {
-	if a.restarted || afterUpdate {
-		return nil
-	}
-	a.restarted = true
-	hidden := a.win != nil && !a.win.IsVisible()
-	if err := relaunch(hidden); err != nil {
-		return err
-	}
-	a.app.Quit()
-	return nil
+// ReleaseNotes — что нового в версии (из релиза на GitHub), пустая строка, если не вышло.
+func (a *App) ReleaseNotes(ver string) []string {
+	return update.Notes(context.Background(), update.ReleaseAPI, ver)
 }

@@ -157,35 +157,36 @@ func TestEmptyListsAreArrays(t *testing.T) {
 	}
 }
 
-// Проверка и установка обновления: файлы подменяются, служба перезапускается.
+// Проверка и установка обновления: скачивается .msi, по «Обновить» запускается
+// установщик. Если служба после него запустилась прежней версией — это видно.
 func TestUpdateFlow(t *testing.T) {
-	var zb bytes.Buffer
-	zw := zip.NewWriter(&zb)
-	for name, body := range map[string]string{"xray-client/xray-svc.exe": "new-svc", "xray-client/xray-client.exe": "new-ui"} {
-		w, _ := zw.Create(name)
-		w.Write([]byte(body))
-	}
-	zw.Close()
-	sum := sha256.Sum256(zb.Bytes())
+	msi := []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 'n', 'e', 'w'}
+	sum := sha256.Sum256(msi)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/releases":
-			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/zip"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
-		case "/zip":
-			w.Write(zb.Bytes())
+			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"CrossWay-0.2.0-windows-amd64.msi","browser_download_url":"%[1]s/msi"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
+		case "/msi":
+			w.Write(msi)
 		case "/sums":
-			fmt.Fprintf(w, "%s  xray-client-0.2.0-windows-amd64.zip\n", hex.EncodeToString(sum[:]))
+			fmt.Fprintf(w, "%s  CrossWay-0.2.0-windows-amd64.msi\n", hex.EncodeToString(sum[:]))
 		}
 	}))
 	defer srv.Close()
 
-	install, data := t.TempDir(), t.TempDir()
-	os.WriteFile(filepath.Join(install, "xray-svc.exe"), []byte("old"), 0o644)
+	data := t.TempDir()
 	c := New(data, "0.1.1", false)
-	c.InstallDir, c.UpdateAPI = install, srv.URL+"/releases"
-	var restarted atomic.Bool
-	c.Restart = func() error { restarted.Store(true); return nil }
+	c.UpdateAPI = srv.URL + "/releases"
+	ran := make(chan string, 1)
+	var pendingSeen atomic.Bool
+	c.Installer = func(path string) error {
+		if p := update.ReadPending(data); p != nil && p.From == "0.1.1" && p.To == "0.2.0" {
+			pendingSeen.Store(true)
+		}
+		ran <- path
+		return errors.New("код 1603")
+	}
 
 	if err := c.ApplyUpdate(context.Background()); err == nil {
 		t.Fatal("apply without check accepted")
@@ -201,8 +202,10 @@ func TestUpdateFlow(t *testing.T) {
 	if u := c.Status().Update; u.State != "ready" || u.Progress != 100 {
 		t.Fatalf("download: %+v", u)
 	}
-	if b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe")); string(b) != "old" {
-		t.Fatalf("installed before confirmation: %q", b)
+	select {
+	case <-ran:
+		t.Fatal("installed before confirmation")
+	default:
 	}
 	// повторная проверка не скачивает заново и помнит «Отменить»
 	c.DismissUpdate()
@@ -213,33 +216,29 @@ func TestUpdateFlow(t *testing.T) {
 	if err := c.ApplyUpdate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// установка идёт в фоне; ждём перезапуска
-	for i := 0; i < 200 && !restarted.Load(); i++ {
+	var path string
+	select {
+	case path = <-ran:
+	case <-time.After(5 * time.Second):
+		t.Fatal("installer not started")
+	}
+	if b, _ := os.ReadFile(path); !bytes.Equal(b, msi) || !pendingSeen.Load() {
+		t.Fatalf("installer got %s, pending=%v", path, pendingSeen.Load())
+	}
+	// установщик не сработал: служба жива, кнопка снова доступна, ошибка видна
+	for i := 0; i < 200 && c.Status().Update.State != "ready"; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if u := c.Status().Update; u.State != "installing" || u.Stage != "restart" {
-		t.Fatalf("stage: %+v", u)
+	if u := c.Status().Update; u.State != "ready" || !strings.Contains(u.Error, "1603") || update.ReadPending(data) != nil {
+		t.Fatalf("after failed installer: %+v", u)
 	}
-	b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe"))
-	if string(b) != "new-svc" || !restarted.Load() {
-		t.Fatalf("installed %q restarted=%v", b, restarted.Load())
-	}
-	// Новая версия проверит запуск по pending и при неудаче откатит файлы
-	if p := update.ReadPending(data); p == nil || p.From != "0.1.1" || p.To != "0.2.0" {
-		t.Fatalf("pending %+v", p)
-	}
-	err := update.Finish(data, install, time.Second, nil,
-		func(context.Context) (string, error) { return "", errors.New("служба упала") }, nil, nil)
-	if err == nil {
-		t.Fatal("no rollback")
-	}
-	if b, _ := os.ReadFile(filepath.Join(install, "xray-svc.exe")); string(b) != "old" {
-		t.Fatalf("rollback: %q", b)
-	}
-	// Служба после отката говорит, что случилось, и эту версию больше не предлагает
+
+	// Установщик откатился уже после остановки службы: запустилась прежняя версия.
+	// Она пишет failed (в программе это делает announce) и эту версию не предлагает.
+	update.WriteFailed(data, update.Failed{From: "0.1.1", To: "0.2.0", Reason: "установщик не поставил новую версию"})
 	c2 := New(data, "0.1.1", false)
-	c2.InstallDir, c2.UpdateAPI = install, srv.URL+"/releases"
-	if u := c2.Status().Update; !strings.Contains(u.Failed, "v0.2.0 не запустилась, возвращена v0.1.1: ") {
+	c2.Installer, c2.UpdateAPI = func(string) error { return nil }, srv.URL+"/releases"
+	if u := c2.Status().Update; !strings.Contains(u.Failed, "v0.2.0 не установилась, осталась v0.1.1: ") {
 		t.Fatalf("%+v", u)
 	}
 	c2.CheckUpdate(context.Background())
@@ -405,10 +404,10 @@ func TestCancelUpdate(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/releases":
-			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"xray-client-0.2.0-windows-amd64.zip","browser_download_url":"%[1]s/zip"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
+			fmt.Fprintf(w, `[{"tag_name":"v0.2.0","assets":[{"name":"CrossWay-0.2.0-windows-amd64.msi","browser_download_url":"%[1]s/msi"},{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}]`, srv.URL)
 		case "/sums":
-			fmt.Fprintf(w, "%064x  xray-client-0.2.0-windows-amd64.zip\n", 0)
-		case "/zip":
+			fmt.Fprintf(w, "%064x  CrossWay-0.2.0-windows-amd64.msi\n", 0)
+		case "/msi":
 			w.Header().Set("Content-Length", "1000000")
 			w.Write(make([]byte, 1000))
 			w.(http.Flusher).Flush()
@@ -422,7 +421,7 @@ func TestCancelUpdate(t *testing.T) {
 	defer close(release)
 
 	c := New(t.TempDir(), "0.1.1", false)
-	c.InstallDir, c.UpdateAPI = t.TempDir(), srv.URL+"/releases"
+	c.Installer, c.UpdateAPI = func(string) error { return nil }, srv.URL+"/releases"
 	c.CheckUpdate(context.Background())
 	for i := 0; i < 200 && c.Status().Update.Progress == 0; i++ {
 		time.Sleep(10 * time.Millisecond)

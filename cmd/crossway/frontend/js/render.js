@@ -10,7 +10,10 @@ import {$, ic, tabs} from './ui.js';
 
 export const screens = {home, servers, sources, stats, logs, settings};
 export function render(force){
-  $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}</i>${t}</button>`).join('');
+  // Идёт обновление программы — служебный экран на всё окно
+  // Скачанное обновление — точка на «Настройках»
+  const u = S.st?.update, dot = u?.state==='ready' && !u.dismissed;
+  $('rail').innerHTML = tabs.map(([k,t,i])=>`<button data-tab="${k}" aria-current="${S.tab===k}"><i>${ic(i)}${k==='settings'&&dot?'<b class="bd" title="Скачано обновление"></b>':''}</i>${t}</button>`).join('');
   // не перерисовывать экран, пока человек печатает (force — перерисовка по его же действию)
   const a = document.activeElement;
   if (!force && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('main').contains(a)) return;

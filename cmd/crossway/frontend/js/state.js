@@ -1,7 +1,7 @@
 // Состояние окна и связь со службой: опрос статуса, действия человека по очереди
 import {backend} from './backend.js';
 import {render} from './render.js';
-import {newer, toast} from './ui.js';
+import {toast} from './ui.js';
 
 export const S = {tab:window.XRAY_TAB || 'home', set:window.XRAY_SET || null, src:null, menu:false, st:null, noService:false, busy:'', lvl:'all', logs:[], logsLoaded:false, autostart:false, procs:[], uiVersion:'', updating:0, stats:null, statsPeriod:'24', statsAll:{}, qh:null};
 // Идущие вызовы службы (кроме опроса статуса) — чтобы при зависании записать в лог, какой ждёт
@@ -34,10 +34,8 @@ export async function refresh(){
     S.st = st;
     // тест скорости закончился — история замеров для «Качества» уже новая
     if (wasRun && !st.speed) loadQh();
-    // служба уже новой версии (человек сам нажал «Обновить») — окно перезапускается из нового файла
-    if (newer(st.version, S.uiVersion)) { if (!S.relaunching) { S.relaunching = true; S.updating = 0; backend.restartWindow?.().catch(()=>{}); } }
-    // служба ушла на перезапуск: дальше ждём её новую версию
-    else if (st.update.state==='installing' && st.update.stage==='restart' && !S.updating) { S.updating = st.update.version; S.updatingAt = Date.now(); }
+    // идёт установка обновления: установщик Windows закроет это окно и откроет новое
+    if (st.update.state==='installing' && !S.updating) { S.updating = st.update.version; S.updatingAt = Date.now(); }
   } catch {}
   render();
 }

@@ -35,7 +35,14 @@ export const $ = id => document.getElementById(id);
 export const tabs = [['home','Главная','power'],['servers','Режим','servers'],['sources','Источники','link'],['stats','Статистика','chart'],['logs','Логи','lines'],['settings','Настройки','settings']];
 export const splitNames = {all:'Все программы', only:'Только выбранные', except:'Кроме выбранных'};
 let toastT;
-export function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }
+export function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.remove('act'); t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3500); }
+// Всплывашка с кнопкой (например, «Показать» файл), висит дольше
+export function toastAct(msg, label, fn, ms=12000){
+  const t=$('toast'); t.textContent=msg;
+  const b=document.createElement('button'); b.className='lnk'; b.textContent=label;
+  b.onclick=()=>{ t.classList.remove('show'); fn(); };
+  t.append(b); t.classList.add('show','act'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),ms);
+}
 // 1.2.3 новее 1.2.2; сборки разработчика (0.0.0-…) не сравниваются
 export const semver = v => /^\d+\.\d+\.\d+$/.test(v||'') ? v.split('.').map(Number) : null;
 export const newer = (a,b) => { const x=semver(a), y=semver(b); if(!x||!y) return false; for(let i=0;i<3;i++) if(x[i]!==y[i]) return x[i]>y[i]; return false; };

@@ -547,13 +547,13 @@ type StatPing struct {
 }
 
 // LocalProxy — порт, логин и пароль локального прокси, как их открывает ядро: порт 0 —
-// прокси выключен, пустой логин — без пароля (включённый переключатель без логина не
-// закрывает прокси, иначе к нему не подключится ни одна программа).
+// прокси выключен. Пока не вписаны и логин, и пароль, прокси без них: многие программы
+// не умеют пустой пароль, а логин без пароля ничего не защищает.
 func (s Settings) LocalProxy() (port int, user, pass string) {
 	if s.ProxyOff {
 		return 0, "", ""
 	}
-	if s.ProxyAuth && s.ProxyUser != "" {
+	if s.ProxyAuth && s.ProxyUser != "" && s.ProxyPass != "" {
 		return s.ProxyPort, s.ProxyUser, s.ProxyPass
 	}
 	return s.ProxyPort, "", ""

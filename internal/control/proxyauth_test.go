@@ -64,8 +64,13 @@ func TestProxyAuthLive(t *testing.T) {
 		t.Fatalf("http с паролем: %d", code)
 	}
 
-	// Включённый переключатель без логина прокси не закрывает
-	n.ProxyUser = ""
+	// Включённый переключатель без пароля или без логина прокси не закрывает
+	n.ProxyPass = ""
+	save(n)
+	if !socksNoAuthOK(t, n.ProxyPort) {
+		t.Fatal("без пароля прокси должен пускать без него")
+	}
+	n.ProxyUser, n.ProxyPass = "", "s3cret"
 	save(n)
 	if !socksNoAuthOK(t, n.ProxyPort) {
 		t.Fatal("без логина прокси должен пускать без пароля")

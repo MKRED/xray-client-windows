@@ -15,6 +15,7 @@ const pages = {
   metric:['Оценка серверов', st => metricPage(st)],
   speed:['Тест и автопроверка скорости', st => speedPage(st)],
   apps:['Программы через VPN', st => appsPage(st)],
+  proxy:['Локальный прокси', st => proxyPage(st)],
   ru:['Российские сайты напрямую', st => ruPage(st)],
   service:['Служба CrossWay', st => servicePage(st)],
   about:['О программе и обновления', st => aboutPage(st)],
@@ -39,7 +40,7 @@ export function settings(){
    ${row({icon:['home','b'], t:'Локальная сеть мимо VPN', sub:s.lanDirect ? 'Роутер, принтер, NAS и ТВ — напрямую' : 'Выключено: всё идёт через VPN', swKey:'lanDirect', swOn:s.lanDirect})}
    ${row({icon:['bolt','b'], t:'Блокировать QUIC', sub:s.blockQuic ? 'Браузеры идут по TCP, так ровнее через VPN' : 'QUIC разрешён', swKey:'blockQuic', swOn:s.blockQuic})}
    ${row({icon:['shield','b'], t:'TUN', sub:s.tun ? 'Весь трафик компьютера, нужен для выбора программ' : 'Выключен: работает только локальный прокси', swKey:'tun', swOn:s.tun})}
-   ${row({icon:['plug','b'], t:'Локальный прокси', sub:'socks и http на 127.0.0.1, без пароля', extra:`<input class="f port" id="port" value="${s.proxyPort}" inputmode="numeric" aria-label="Порт">`})}
+   ${row({icon:['plug','b'], t:'Локальный прокси', sub:proxySub(s), page:'proxy'})}
   </div>
   <h2>Система</h2>
   <div class="card list">
@@ -50,6 +51,34 @@ export function settings(){
    ${row({icon:['info','n'], t:'О программе и обновления', sub:'Версия ' + esc(st.version) + ' · ' + (upd ? 'скачана v' + esc(u.version) : u.state==='checking' ? 'проверяю…' : 'последняя версия'), page:'about', dot:upd})}
   </div>
   </div>`;
+}
+
+// Локальный прокси: socks5 и http на одном порту (inbound mixed)
+const proxyOn = s => s.proxyOn ?? s.proxyPort > 0;
+const proxyHost = s => s.proxyLan ? (S.st.lanIp || '192.168.1.23') : '127.0.0.1';
+function proxySub(s){
+  if (!proxyOn(s)) return 'Выключен';
+  return 'socks5 и http · ' + esc(proxyHost(s)) + ':' + s.proxyPort + (s.proxyLan ? ' · из локальной сети' + (s.proxyAuth ? ', с паролем' : ', <span class="y">без пароля</span>') : '');
+}
+function proxyPage(st){
+  const s = st.settings, on = proxyOn(s), host = proxyHost(s);
+  const addr = (k, scheme, note) => `<div class="it"><div class="grow"><div class="n2">${k}</div><div class="mt" style="font-family:ui-monospace,Consolas,monospace">${scheme}://${esc(host)}:${s.proxyPort}</div>${note?`<div class="mt">${note}</div>`:''}</div><button class="btn o" data-act="copy${k==='SOCKS5'?'Socks':'Http'}">Копировать</button></div>`;
+  return `<div class="card list">
+   ${row({icon:['plug','b'], t:'Локальный прокси', sub:on ? 'socks5 и http на одном порту' : 'Выключен: программы, настроенные на прокси, не подключатся', swKey:'proxyOn', swOn:on})}
+   ${on ? row({icon:['settings','n'], t:'Порт', sub:'Меняется без переподключения', extra:`<input class="f port" id="port" value="${s.proxyPort}" inputmode="numeric" aria-label="Порт">`}) : ''}
+  </div>
+  ${on ? `<h2>Адреса для программ</h2>
+  <div class="card list">
+   ${addr('SOCKS5', 'socks5', 'Лучше для Telegram и браузеров')}
+   ${addr('HTTP', 'http', 'Для программ, которые умеют только HTTP-прокси')}
+  </div>
+  <h2>Доступ</h2>
+  <div class="card list">
+   ${row({icon:['home','b'], t:'Доступ из локальной сети', sub:s.proxyLan ? 'Телефон или другой компьютер в этой сети: ' + esc(host) + ':' + s.proxyPort : 'Только этот компьютер (127.0.0.1)', swKey:'proxyLan', swOn:!!s.proxyLan})}
+   ${s.proxyLan ? row({icon:['shield','b'], t:'Логин и пароль', sub:s.proxyAuth ? 'Без них прокси не пустит' : '<span class="y">Выключено: прокси может пользоваться любой в этой сети</span>', swKey:'proxyAuth', swOn:!!s.proxyAuth}) : ''}
+   ${s.proxyLan && s.proxyAuth ? `<div class="it"><div class="row grow" style="gap:8px"><input class="f grow" value="${esc(s.proxyUser||'mikhail')}" placeholder="Логин" spellcheck="false"><input class="f grow" type="password" value="secret" placeholder="Пароль"></div></div>` : ''}
+  </div>
+  <div class="mt">Всё, что идёт через прокси, идёт через VPN${s.mode==='routes' ? ', в режиме «Маршруты» — по маршруту для прокси' : ''}. «Программы через VPN» к прокси не относятся: их выбирает TUN.</div>` : ''}`;
 }
 
 // Российские сайты: переключатель и базы адресов

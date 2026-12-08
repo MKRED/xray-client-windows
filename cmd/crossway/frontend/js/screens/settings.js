@@ -78,11 +78,11 @@ function proxyPage(st){
    ${row({icon:['shield','b'], t:'Логин и пароль', sub:!s.proxyAuth ? 'Выключено' : authOK(s) ? 'Укажите их в программе, без них прокси не пустит' : '<span class="y">Впишите логин и пароль, каждый от 3 символов: до этого прокси пускает без них</span>', swKey:'proxyAuth', swOn:!!s.proxyAuth})}
    ${auth}` : ''}
   </div>
-  ${on ? `<h2>Доступ из сети</h2>
+  <h2>Доступ из сети</h2>
   <div class="card list">
-   ${row({icon:['home','n'], t:'Доступ из локальной сети', sub:'Телефон или другой компьютер в этой сети', extra:'<span class="soon">В разработке</span><button class="sw" role="switch" aria-checked="false" aria-label="Доступ из локальной сети" disabled></button>'})}
+   ${row({icon:['home','n'], t:'Доступ из локальной сети <span class="soon">В разработке</span>', sub:'Телефон или другой компьютер в этой сети', extra:'<button class="sw" role="switch" aria-checked="false" aria-label="Доступ из локальной сети" disabled></button>'})}
   </div>
-  <div class="mt">Всё, что идёт через прокси, идёт через VPN${s.mode==='routes' ? ', в режиме «Маршруты» — по маршруту для прокси' : ''}. «Программы через VPN» к прокси не относятся: их выбирает TUN.</div>` : ''}`;
+  ${on ? `  <div class="mt">Всё, что идёт через прокси, идёт через VPN${s.mode==='routes' ? ', в режиме «Маршруты» — по маршруту для прокси' : ''}. «Программы через VPN» к прокси не относятся: их выбирает TUN.</div>` : ''}`;
 }
 
 // Российские сайты: переключатель и базы адресов

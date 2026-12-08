@@ -1,7 +1,7 @@
 // Настройки
 import {serviceCard, updateCard} from '../cards.js';
 import {S} from '../state.js';
-import {ago, back, esc, ic, isSet, splitNames, sw} from '../ui.js';
+import {ago, agoMs, back, esc, ic, isSet, splitNames, sw} from '../ui.js';
 import {metricPage, metricSub, speedPage, speedSub} from './speedset.js';
 
 // Список разделов, как на телефоне: группы строк, из строки — экран раздела или переключатель
@@ -15,6 +15,8 @@ const pages = {
   metric:['Оценка серверов', st => metricPage(st)],
   speed:['Тест и автопроверка скорости', st => speedPage(st)],
   apps:['Программы через VPN', st => appsPage(st)],
+  ru:['Российские сайты напрямую', st => ruPage(st)],
+  service:['Служба CrossWay', st => servicePage(st)],
   about:['О программе и обновления', st => aboutPage(st)],
 };
 
@@ -33,7 +35,7 @@ export function settings(){
   <h2>Подключение</h2>
   <div class="card list">
    ${row({icon:['apps','b'], t:'Программы через VPN', sub:s.mode==='routes' ? 'В режиме «Маршруты» не действует' : splitNames[s.split] + (s.split==='all' ? '' : ' · ' + s.apps.length), page:'apps'})}
-   ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:geoShort(st), swKey:'bypassRu', swOn:s.bypassRu, extra:st.geo?.busy?'<span class="spin"></span>':undefined})}
+   ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:(s.bypassRu ? 'Включено' : 'Выключено') + ' · ' + geoShort(st), page:'ru'})}
    ${row({icon:['home','b'], t:'Локальная сеть мимо VPN', sub:s.lanDirect ? 'Роутер, принтер, NAS и ТВ — напрямую' : 'Выключено: всё идёт через VPN', swKey:'lanDirect', swOn:s.lanDirect})}
    ${row({icon:['bolt','b'], t:'Блокировать QUIC', sub:s.blockQuic ? 'Браузеры идут по TCP, так ровнее через VPN' : 'QUIC разрешён', swKey:'blockQuic', swOn:s.blockQuic})}
    ${row({icon:['shield','b'], t:'TUN', sub:s.tun ? 'Весь трафик компьютера, нужен для выбора программ' : 'Выключен: работает только локальный прокси', swKey:'tun', swOn:s.tun})}
@@ -41,12 +43,49 @@ export function settings(){
   </div>
   <h2>Система</h2>
   <div class="card list">
+   ${row({icon:['servers','n'], t:'Служба CrossWay', sub:serviceSub(st), page:'service'})}
    ${row({icon:['power','n'], t:'Включать VPN при запуске Windows', sub:s.autoConnect ? 'VPN включается сразу после загрузки, без окна и кнопок' : 'Выключено: VPN включается кнопкой на главной или в трее', swKey:'autoConnect', swOn:s.autoConnect})}
    ${row({icon:['tray','n'], t:'Значок в трее при входе в Windows', sub:'Окно запускается свёрнутым', swKey:'autostart', swOn:S.autostart})}
    ${row({icon:['lines','n'], t:'Подробный лог', sub:s.verbose ? 'Пишутся все соединения, включая адреса сайтов' : 'Только подключения и ошибки', swKey:'verbose', swOn:s.verbose})}
    ${row({icon:['info','n'], t:'О программе и обновления', sub:'Версия ' + esc(st.version) + ' · ' + (upd ? 'скачана v' + esc(u.version) : u.state==='checking' ? 'проверяю…' : 'последняя версия'), page:'about', dot:upd})}
   </div>
   </div>`;
+}
+
+// Российские сайты: переключатель и базы адресов
+function ruPage(st){
+  const s = st.settings, busy = st.geo?.busy;
+  return `<div class="card list">
+   ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:s.bypassRu ? 'Сайты и адреса из России идут мимо VPN' : 'Выключено: всё идёт по обычным правилам', swKey:'bypassRu', swOn:s.bypassRu})}
+  </div>
+  <div class="card col"><div class="n2">Базы сайтов и адресов</div>
+   <div class="mt">${geoLine(st)}</div>
+   <button class="btn o" data-act="updateGeo" style="align-self:flex-start" ${busy||S.busy?'disabled':''}>${busy ? 'Обновляю…' : 'Обновить базы'}</button></div>`;
+}
+
+// Служба: окно её видит — значит, работает. Не отвечает — на экране вместо настроек карточка serviceCard.
+const started = st => { const t = Date.parse(st.service?.startedAt || ''); return t > 0 ? t : 0; };
+function serviceSub(st){
+  const t = started(st);
+  return '<span class="g">Работает</span>' + (t ? ' · запущена ' + agoMs(t) : '') + (st.elevated ? '' : ' · <span class="y">без прав администратора</span>');
+}
+function when(t){
+  const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  const hm = d.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+  return today ? 'сегодня в ' + hm : d.toLocaleDateString('ru-RU', {day:'numeric', month:'long'}) + ' в ' + hm;
+}
+function servicePage(st){
+  const t = started(st), ui = S.uiVersion, diff = ui && st.version && ui !== st.version;
+  const line = (k, v) => `<div class="it"><div class="grow mt">${k}</div><div class="n2" style="text-align:right">${v}</div></div>`;
+  return `<div class="card list">
+   ${line('Состояние', '<span class="g">● Работает</span>')}
+   ${t ? line('Запущена', esc(when(t)) + ' · ' + agoMs(t)) : ''}
+   ${line('Версия службы', esc(st.version) + (diff ? ` <span class="y">· окно ${esc(ui)}</span>` : ''))}
+   ${line('Права', st.elevated ? 'Система (нужны для TUN)' : '<span class="y">Без прав администратора: TUN не включится</span>')}
+   ${st.service?.dataDir ? line('Настройки и логи', esc(st.service.dataDir)) : ''}
+  </div>
+  <div class="card col"><div class="mt">VPN держит фоновая служба Windows «CrossWay»: она запускается вместе с Windows и работает, даже когда окно закрыто. Если служба ведёт себя странно, её можно восстановить: установщик Windows переустановит и перезапустит её, окно останется открытым. Windows попросит права администратора.</div>
+   <button class="btn o" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Восстанавливаю…':'Восстановить службу'}</button></div>`;
 }
 
 function appsPage(st){

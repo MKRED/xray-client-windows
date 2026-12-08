@@ -31,8 +31,8 @@ type Settings struct {
 	AutoConnect    bool            `json:"autoConnect"` // подключаться при старте службы
 	// Проверять и скачивать обновления через VPN (текущий сервер). Выключено — напрямую,
 	// мимо VPN, даже если TUN включён.
-	UpdateViaVPN bool `json:"updateViaVpn"`
-	Selected       string          `json:"selected"`    // id выбранного вручную сервера
+	UpdateViaVPN bool   `json:"updateViaVpn"`
+	Selected     string `json:"selected"` // id выбранного вручную сервера
 
 	// Выбор сервера, как в Android-версии: fastest — самый быстрый из рабочих,
 	// priority — первый блок с рабочим сервером, manual — Selected. Меняется методом setMode.
@@ -418,6 +418,7 @@ type Status struct {
 	State     string       `json:"state"` // off, connecting, on, error
 	Error     string       `json:"error,omitempty"`
 	UptimeSec int64        `json:"uptimeSec"`
+	Service   Service      `json:"service"` // сама служба: для «Настройки → Служба»
 	Current   string       `json:"current"` // id сервера
 	Servers   []Server     `json:"servers"`
 	Up        int64        `json:"up"`
@@ -435,6 +436,12 @@ type Status struct {
 	Stable []string    `json:"stable"`
 	Speed  *SpeedRun   `json:"speed,omitempty"` // идёт тест скорости
 	Auto   *AutoStatus `json:"auto,omitempty"`  // автопроверка текущего сервера
+}
+
+// Service — служба CrossWay: когда запущена и где хранит данные.
+type Service struct {
+	StartedAt time.Time `json:"startedAt"`
+	DataDir   string    `json:"dataDir"`
 }
 
 // Switch — переключение сервера: когда, откуда, куда и почему.

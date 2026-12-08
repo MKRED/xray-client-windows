@@ -62,16 +62,14 @@ function proxySub(s){
 }
 function proxyPage(st){
   const s = st.settings, on = proxyOn(s), host = proxyHost(s);
-  const addr = (k, scheme, note) => `<div class="it"><div class="grow"><div class="n2">${k}</div><div class="mt" style="font-family:ui-monospace,Consolas,monospace">${scheme}://${esc(host)}:${s.proxyPort}</div>${note?`<div class="mt">${note}</div>`:''}</div><button class="btn o" data-act="copy${k==='SOCKS5'?'Socks':'Http'}">Копировать</button></div>`;
   return `<div class="card list">
    ${row({icon:['plug','b'], t:'Локальный прокси', sub:on ? 'socks5 и http на одном порту' : 'Выключен: программы, настроенные на прокси, не подключатся', swKey:'proxyOn', swOn:on})}
    ${on ? row({icon:['settings','n'], t:'Порт', sub:'Меняется без переподключения', extra:`<input class="f port" id="port" value="${s.proxyPort}" inputmode="numeric" aria-label="Порт">`}) : ''}
   </div>
-  ${on ? `<h2>Адреса для программ</h2>
-  <div class="card list">
-   ${addr('SOCKS5', 'socks5', 'Лучше для Telegram и браузеров')}
-   ${addr('HTTP', 'http', 'Для программ, которые умеют только HTTP-прокси')}
-  </div>
+  ${on ? `<h2>Адрес для программ</h2>
+  <div class="card list"><div class="it"><div class="grow"><div class="n2" style="font-family:ui-monospace,Consolas,monospace">${esc(host)}:${s.proxyPort}</div>
+   <div class="mt">Один порт для socks5 и http: в программе выберите любой тип. Для Telegram лучше socks5.</div></div>
+   <button class="btn o" data-act="copyProxy">Копировать</button></div></div>
   <h2>Доступ</h2>
   <div class="card list">
    ${row({icon:['home','b'], t:'Доступ из локальной сети', sub:s.proxyLan ? 'Телефон или другой компьютер в этой сети: ' + esc(host) + ':' + s.proxyPort : 'Только этот компьютер (127.0.0.1)', swKey:'proxyLan', swOn:!!s.proxyLan})}

@@ -41,8 +41,7 @@ export const actions = {
   async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба восстановлена'); } catch(e){ toast(String(e?.message??e)); } }); },
   async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
-  copySocks(){ const s = S.st.settings; copy(`socks5://${s.proxyLan ? (S.st.lanIp||'192.168.1.23') : '127.0.0.1'}:${s.proxyPort}`, 'Адрес SOCKS5 скопирован'); },
-  copyHttp(){ const s = S.st.settings; copy(`http://${s.proxyLan ? (S.st.lanIp||'192.168.1.23') : '127.0.0.1'}:${s.proxyPort}`, 'Адрес HTTP скопирован'); },
+  copyProxy(){ const s = S.st.settings; copy(`${s.proxyLan ? (S.st.lanIp||'192.168.1.23') : '127.0.0.1'}:${s.proxyPort}`, 'Адрес прокси скопирован'); },
   async updateGeo(){
     S.st.geo = {...S.st.geo, busy:true, error:''}; render();
     try { await call('updateGeo'); toast('Базы обновлены'); }

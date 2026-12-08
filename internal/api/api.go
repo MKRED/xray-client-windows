@@ -23,6 +23,10 @@ type Settings struct {
 	SubUpdateHours int             `json:"subUpdateHours"` // 0 — не обновлять автоматически
 	Tun            bool            `json:"tun"`
 	ProxyPort      int             `json:"proxyPort"`
+	ProxyOff       bool            `json:"proxyOff"`  // локальный прокси выключен (порт помнится)
+	ProxyAuth      bool            `json:"proxyAuth"` // спрашивать логин и пароль
+	ProxyUser      string          `json:"proxyUser"`
+	ProxyPass      string          `json:"proxyPass"`
 	Split          xconf.SplitMode `json:"split"`
 	Apps           []string        `json:"apps"`
 	BlockQuic      bool            `json:"blockQuic"`
@@ -253,6 +257,7 @@ func (s *Settings) Normalize() {
 	if s.ProxyPort <= 0 || s.ProxyPort > 65535 {
 		s.ProxyPort = 10808
 	}
+	s.ProxyUser = strings.TrimSpace(s.ProxyUser)
 	if s.SubUpdateHours < 0 {
 		s.SubUpdateHours = 0
 	}
@@ -539,4 +544,17 @@ type StatPing struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Points []int  `json:"points"`
+}
+
+// LocalProxy — порт, логин и пароль локального прокси, как их открывает ядро: порт 0 —
+// прокси выключен, пустой логин — без пароля (включённый переключатель без логина не
+// закрывает прокси, иначе к нему не подключится ни одна программа).
+func (s Settings) LocalProxy() (port int, user, pass string) {
+	if s.ProxyOff {
+		return 0, "", ""
+	}
+	if s.ProxyAuth && s.ProxyUser != "" {
+		return s.ProxyPort, s.ProxyUser, s.ProxyPass
+	}
+	return s.ProxyPort, "", ""
 }

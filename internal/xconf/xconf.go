@@ -41,11 +41,13 @@ const (
 type Options struct {
 	Tun       bool
 	ProxyPort int // 0 — без локального прокси
-	Verbose   bool
-	Split     SplitMode
-	Apps      []string
-	BlockQuic bool
-	BypassRu  bool // российские сайты напрямую; нужны файлы GeoIPFile и GeoSiteFile
+	// ProxyUser и ProxyPass — логин и пароль локального прокси (socks5 и http); пустой логин — без них.
+	ProxyUser, ProxyPass string
+	Verbose              bool
+	Split                SplitMode
+	Apps                 []string
+	BlockQuic            bool
+	BypassRu             bool // российские сайты напрямую; нужны файлы GeoIPFile и GeoSiteFile
 	// Routes — режим «Маршруты»; nil — обычные режимы (Split/Apps).
 	Routes *Routes
 }
@@ -92,13 +94,19 @@ func TunInbound() M {
 }
 
 // LocalInbound — локальный прокси (SOCKS и HTTP) на 127.0.0.1:port.
-func LocalInbound(port int) M {
+func LocalInbound(port int, user, pass string) M {
+	set := M{"auth": "noauth", "udp": true, "userLevel": userLevel}
+	if user != "" {
+		// Те же логин и пароль mixed спрашивает и у http-клиентов (Proxy-Authorization)
+		set["auth"] = "password"
+		set["accounts"] = []M{{"user": user, "pass": pass}}
+	}
 	return M{
 		"tag":      LocalTag,
 		"listen":   "127.0.0.1",
 		"port":     port,
 		"protocol": "mixed",
-		"settings": M{"auth": "noauth", "udp": true, "userLevel": userLevel},
+		"settings": set,
 		"sniffing": sniffing(),
 	}
 }
@@ -184,7 +192,7 @@ func Full(o Options, servers map[string]links.Profile) M {
 		inbounds = append(inbounds, TunInbound())
 	}
 	if o.ProxyPort > 0 {
-		inbounds = append(inbounds, LocalInbound(o.ProxyPort))
+		inbounds = append(inbounds, LocalInbound(o.ProxyPort, o.ProxyUser, o.ProxyPass))
 	}
 
 	// Первый исходящий — исходящий по умолчанию: всё, что не попало под правила, идёт напрямую.

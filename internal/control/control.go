@@ -208,7 +208,8 @@ func (c *Controller) Connect(ctx context.Context) error {
 		return c.failLocked(errors.New(msg))
 	}
 	s = c.s
-	o := xconf.Options{Tun: s.Tun, ProxyPort: s.ProxyPort, Verbose: s.Verbose,
+	port, user, pass := s.LocalProxy()
+	o := xconf.Options{Tun: s.Tun, ProxyPort: port, ProxyUser: user, ProxyPass: pass, Verbose: s.Verbose,
 		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic, BypassRu: s.BypassRu && geo.Have(c.dir), Routes: c.routesLocked()}
 	start := time.Now()
 	e, err := engine.Start(o, profiles)
@@ -228,7 +229,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 		e.Use(tag)
 	}
 	c.presetRoutesLocked(e)
-	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", s.ProxyPort,
+	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", port, "proxyAuth", user != "",
 		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "routes", len(o.Routes.Balancers()), "bypassRu", o.BypassRu,
 		"took", logx.Since(start))
 	slog.Info("текущий сервер", "server", c.nameLocked(e.Current()))
@@ -264,11 +265,13 @@ func (c *Controller) applyInputsLocked(old, n Settings) error {
 		}
 		slog.Info("блокировка QUIC на ходу", "on", n.BlockQuic)
 	}
-	if old.ProxyPort != n.ProxyPort {
-		if err := e.SetProxyPort(n.ProxyPort); err != nil {
-			return fmt.Errorf("порт прокси: %w", err)
+	op, ou, opw := old.LocalProxy()
+	np, nu, npw := n.LocalProxy()
+	if op != np || ou != nu || opw != npw {
+		if err := e.SetLocal(np, nu, npw); err != nil {
+			return fmt.Errorf("локальный прокси: %w", err)
 		}
-		slog.Info("порт локального прокси на ходу", "from", old.ProxyPort, "to", n.ProxyPort)
+		slog.Info("локальный прокси на ходу", "from", op, "to", np, "auth", nu != "")
 	}
 	if old.Tun && !n.Tun {
 		// Выключение TUN — перезапуском: на ходу ядро осталось бы привязанным к последнему

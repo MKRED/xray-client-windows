@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,13 +28,25 @@ import (
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
+// freePort — порт, свободный и для TCP, и для UDP (shadowsocks слушает оба).
+// Windows держит диапазоны портов под Hyper-V и т. п.: TCP там может быть
+// свободен, а UDP занят, поэтому проверяем оба и при отказе берём другой.
 func freePort(t *testing.T) int {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for i := 0; i < 50; i++ {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		u, err := net.ListenPacket("udp", "127.0.0.1:"+strconv.Itoa(port))
+		l.Close()
+		if err == nil {
+			u.Close()
+			return port
+		}
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	t.Fatal("нет свободного порта для TCP и UDP")
+	return 0
 }
 
 // Полный цикл через ipc, как это делает окно.

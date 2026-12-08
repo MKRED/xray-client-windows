@@ -4,6 +4,7 @@ import {backend} from './backend.js';
 import {closeDlg, dlgSubmit} from './dialog.js';
 import {render} from './render.js';
 import {blockPrevHtml, blockValid} from './screens/blocks.js';
+import {credOK} from './screens/settings.js';
 import {S, act, call, loadQh, markOff, saveSettings} from './state.js';
 import {$, isSet, toast} from './ui.js';
 
@@ -59,6 +60,7 @@ document.addEventListener('click', async e => {
 });
 // Слова блока: превью и кнопка «Сохранить» обновляются на каждую букву, поле не перерисовывается
 document.addEventListener('input', e => {
+  if (e.target.id==='pxUser' || e.target.id==='pxPass') e.target.closest('label').classList.toggle('bad', !credOK(e.target.value));
   if (e.target.id==='blkWords' && S.blk){ S.blk.draft.keywords = e.target.value.split(',');
     $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; }
 });

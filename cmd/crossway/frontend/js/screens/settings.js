@@ -55,7 +55,7 @@ export function settings(){
 
 // Локальный прокси: socks5 и http на одном порту (inbound mixed)
 const proxyOn = s => !s.proxyOff;
-const credOK = v => [...(v||'')].length >= 3;
+export const credOK = v => [...(v||'')].length >= 3;
 const authOK = s => s.proxyAuth && credOK(s.proxyUser) && credOK(s.proxyPass);
 function proxySub(s){
   if (!proxyOn(s)) return 'Выключен';
@@ -64,8 +64,8 @@ function proxySub(s){
 export const proxyPorts = [10808, 1080, 7890, 2080];
 function proxyPage(st){
   const s = st.settings, on = proxyOn(s);
-  const auth = s.proxyAuth ? `<div class="it pauth"><label><span class="mt">Логин</span><input class="f" id="pxUser" value="${esc(s.proxyUser||'')}" placeholder="Логин" spellcheck="false" autocomplete="off"></label>
-    <label><span class="mt">Пароль</span><span class="pw"><input class="f" id="pxPass" type="${S.pwShow ? 'text' : 'password'}" value="${esc(s.proxyPass||'')}" placeholder="Пароль" autocomplete="new-password"><button data-act="pwShow" title="${S.pwShow ? 'Скрыть' : 'Показать'}">${ic(S.pwShow ? 'eyeOff' : 'eye')}</button></span></label></div>` : '';
+  const auth = s.proxyAuth ? `<div class="it pauth"><label class="${credOK(s.proxyUser) ? '' : 'bad'}"><span class="mt">Логин</span><input class="f" id="pxUser" value="${esc(s.proxyUser||'')}" placeholder="Логин" spellcheck="false" autocomplete="off"><small>Минимум 3 символа</small></label>
+    <label class="${credOK(s.proxyPass) ? '' : 'bad'}"><span class="mt">Пароль</span><span class="pw"><input class="f" id="pxPass" type="${S.pwShow ? 'text' : 'password'}" value="${esc(s.proxyPass||'')}" placeholder="Пароль" autocomplete="new-password"><button data-act="pwShow" title="${S.pwShow ? 'Скрыть' : 'Показать'}">${ic(S.pwShow ? 'eyeOff' : 'eye')}</button></span><small>Минимум 3 символа</small></label></div>` : '';
   return `<h2>Этот компьютер</h2>
   <div class="card list">
    ${row({icon:['plug','b'], t:'Локальный прокси', sub:on ? 'socks5 и http на одном порту' : 'Выключен: программы, настроенные на прокси, не подключатся', swKey:'proxyOn', swOn:on})}

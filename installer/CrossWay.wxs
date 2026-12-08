@@ -69,10 +69,8 @@
       <ComponentRef Id="StartMenu" />
     </Feature>
 
-    <!-- Галочка «Запустить CrossWay» на последнем окне: окно открывает установщик
-         от имени человека (после тихого обновления его открывает служба) -->
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить CrossWay" />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <!-- По «Готово» окно CrossWay открывает установщик от имени человека (после тихого
+         обновления его открывает служба). Галочки нет: MSI рисует её на сером фоне. -->
     <Property Id="WixShellExecTarget" Value="[#CrossWayExe]" />
     <CustomAction Id="LaunchCrossWay" DllEntry="WixShellExec" Impersonate="yes" BinaryRef="Wix4UtilCA_X64" />
 
@@ -98,7 +96,7 @@
       <DialogRef Id="MaintenanceTypeDlg" />
 
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchCrossWay" Order="1"
-               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND NOT REMOVE" />
+               Condition="NOT Installed AND NOT REMOVE" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="NOT Installed" />
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />

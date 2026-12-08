@@ -188,12 +188,13 @@ func productCode() string {
 
 // repair — служба пропала или не запускается: установщик Windows восстанавливает её
 // (свой запрос прав администратора) и запускает. Файлы той же версии не трогает.
+// Restart Manager выключен: иначе установщик закрыл бы это окно.
 func repair() error {
 	code := productCode()
 	if code == "" {
 		return errors.New("CrossWay не найден среди установленных программ: скачайте установщик .msi со страницы релизов")
 	}
-	if err := shellRun(filepath.Join(system32(), "msiexec.exe"), "/fomus "+code+" /qb"); err != nil {
+	if err := shellRun(filepath.Join(system32(), "msiexec.exe"), "/fomus "+code+" /qb MSIRESTARTMANAGERCONTROL=Disable"); err != nil {
 		return err
 	}
 	return waitServiceUp(30 * time.Second)

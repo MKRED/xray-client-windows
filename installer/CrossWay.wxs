@@ -13,7 +13,8 @@
   знает программа, cmd/crossway/installer_windows.go).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="CrossWay" Manufacturer="MKRED" Version="$(var.Version)"
            UpgradeCode="7235488A-CFFF-4AD7-A07F-0742CF23E31B"
            Scope="perMachine" Language="1049" Codepage="1251" Compressed="yes">
@@ -38,7 +39,11 @@
           <File Id="CrossWayExe" Name="CrossWay.exe" Source="$(var.Exe)" KeyPath="yes" />
           <ServiceInstall Name="CrossWay" DisplayName="CrossWay"
                           Description="VPN CrossWay: ядро Xray, TUN и локальный прокси. Управляется из окна CrossWay."
-                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes" />
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
+            <!-- упала или не поднялась — Windows перезапускает через 5 с, 5 с, 30 с -->
+            <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                                ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+          </ServiceInstall>
           <ServiceControl Id="CrossWaySvc" Name="CrossWay" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <!-- служба версий до 0.7 (xray-svc.exe): останавливается и удаляется, её настройки
                новая служба переносит сама -->

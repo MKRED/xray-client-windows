@@ -20,11 +20,14 @@
     .new{font-size:11px;color:var(--at);background:var(--abg);border-radius:99px;padding:3px 8px}
     input.port{flex:none;width:84px;text-align:center}
     .paddr{display:flex;flex-direction:column;gap:12px}
-    .addr{display:flex;align-items:center;flex-wrap:wrap;min-width:0;font:600 20px ui-monospace,Consolas,monospace;color:var(--t);cursor:text}
+    .addr{display:flex;align-items:center;min-width:0;font:600 20px ui-monospace,Consolas,monospace;color:var(--t);cursor:text}
     .addr span{flex:none;white-space:nowrap}
-    .addr input{all:unset;flex:none;box-sizing:content-box;width:5ch;padding:2px 4px;margin-left:1px;border-radius:7px;border:1px dashed transparent;color:var(--at)}
+    .addr input{all:unset;flex:none;box-sizing:content-box;width:5ch;padding:2px 4px;margin-left:-3px;border-radius:7px;border:1px dashed transparent;color:var(--at)}
     .addr:hover input{border-color:var(--b)}
     .addr input:focus{border:1px solid var(--a);background:var(--s2)}
+    .cpy{all:unset;flex:none;cursor:pointer;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid var(--b);color:var(--t)}
+    .cpy:hover{background:var(--s2)}
+    .cpy .ic{width:18px;height:18px}
     .addr i{display:grid;margin-left:4px;color:var(--m);opacity:0;transition:opacity .15s}
     .addr i .ic{width:16px;height:16px}
     .addr:hover i{opacity:1}

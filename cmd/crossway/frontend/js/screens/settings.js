@@ -68,8 +68,8 @@ function proxyPage(st){
   </div>
   ${on ? `<h2>Адрес для программ</h2>
   <div class="card paddr">
-   <div class="row" style="gap:12px"><label class="addr grow"><span>${esc(host)}:</span><input id="port" value="${s.proxyPort}" maxlength="5" inputmode="numeric" spellcheck="false" aria-label="Порт" title="Изменить порт"><i>${ic('pencil')}</i></label>
-    <button class="btn o" data-act="copyProxy">Копировать</button></div>
+   <div class="row" style="gap:12px;align-items:center"><label class="addr grow"><span>${esc(host)}:</span><input id="port" value="${s.proxyPort}" maxlength="5" inputmode="numeric" spellcheck="false" aria-label="Порт" title="Изменить порт"><i>${ic('pencil')}</i></label>
+    <button class="cpy" data-act="copyProxy" title="Копировать адрес" aria-label="Копировать адрес">${ic('copy')}</button></div>
    <div class="row pquick"><span class="mt">Порт:</span>${proxyPorts.map(n=>`<button data-pport="${n}" aria-pressed="${s.proxyPort===n}">${n}</button>`).join('')}<span class="mt">или впишите свой в адрес</span></div>
    <div class="mt">Один порт для socks5 и http: в программе выберите любой тип. Для Telegram лучше socks5. Порт меняется без переподключения.</div>
   </div>

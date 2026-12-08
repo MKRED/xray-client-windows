@@ -19,10 +19,19 @@
     .chev .ic{width:18px;height:18px}
     .new{font-size:11px;color:var(--at);background:var(--abg);border-radius:99px;padding:3px 8px}
     input.port{flex:none;width:84px;text-align:center}
-    .pprow{gap:10px;align-items:center}
-    .pports{flex:1}
-    .pports button{font-family:ui-monospace,Consolas,monospace}
-    .pports button[data-pport=own]{font-family:inherit}
+    .paddr{display:flex;flex-direction:column;gap:12px}
+    .addr{display:flex;align-items:center;font:600 20px ui-monospace,Consolas,monospace;color:var(--t);cursor:text}
+    .addr input{all:unset;width:5.2ch;padding:2px 4px;margin-left:1px;border-radius:7px;border:1px dashed transparent;color:var(--at)}
+    .addr:hover input{border-color:var(--b)}
+    .addr input:focus{border:1px solid var(--a);background:var(--s2)}
+    .addr i{display:grid;margin-left:4px;color:var(--m);opacity:0;transition:opacity .15s}
+    .addr i .ic{width:16px;height:16px}
+    .addr:hover i{opacity:1}
+    .addr:focus-within i{opacity:0}
+    .pquick{gap:6px;flex-wrap:wrap;align-items:center}
+    .pquick button{all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;border:1px solid var(--b);font:12.5px ui-monospace,Consolas,monospace;color:var(--t)}
+    .pquick button:hover{background:var(--s2)}
+    .pquick button[aria-pressed=true]{background:var(--abg);border-color:transparent;color:var(--at);font-weight:600}
     /* Оценка серверов, как на телефоне */
     .big{font-size:16px}
     .mcards{display:grid;grid-template-columns:1fr 1fr;gap:8px}

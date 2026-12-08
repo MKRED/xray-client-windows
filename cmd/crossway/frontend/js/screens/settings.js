@@ -61,22 +61,18 @@ function proxySub(s){
   return 'socks5 и http · ' + esc(proxyHost(s)) + ':' + s.proxyPort + (s.proxyLan ? ' · из локальной сети' + (s.proxyAuth ? ', с паролем' : ', <span class="y">без пароля</span>') : '');
 }
 export const proxyPorts = [10808, 1080, 7890, 2080];
-function portPicker(p){
-  const custom = S.portOwn || !proxyPorts.includes(p);
-  return `<div class="it col" style="align-items:stretch;gap:10px"><div><div class="n2">Порт</div><div class="mt">Меняется без переподключения</div></div>
-   <div class="row pprow"><div class="seg pports">${proxyPorts.map(n=>`<button data-pport="${n}" aria-pressed="${!custom && p===n}">${n}</button>`).join('')}<button data-pport="own" aria-pressed="${custom}">Свой</button></div>
-   ${custom ? `<input class="f port" id="port" value="${proxyPorts.includes(p) && S.portOwn ? '' : p}" placeholder="Порт" inputmode="numeric" aria-label="Свой порт">` : ''}</div></div>`;
-}
 function proxyPage(st){
   const s = st.settings, on = proxyOn(s), host = proxyHost(s);
   return `<div class="card list">
    ${row({icon:['plug','b'], t:'Локальный прокси', sub:on ? 'socks5 и http на одном порту' : 'Выключен: программы, настроенные на прокси, не подключатся', swKey:'proxyOn', swOn:on})}
-   ${on ? portPicker(s.proxyPort) : ''}
   </div>
   ${on ? `<h2>Адрес для программ</h2>
-  <div class="card list"><div class="it"><div class="grow"><div class="n2" style="font-family:ui-monospace,Consolas,monospace">${esc(host)}:${s.proxyPort}</div>
-   <div class="mt">Один порт для socks5 и http: в программе выберите любой тип. Для Telegram лучше socks5.</div></div>
-   <button class="btn o" data-act="copyProxy">Копировать</button></div></div>
+  <div class="card paddr">
+   <div class="row" style="gap:12px"><label class="addr grow"><span>${esc(host)}:</span><input id="port" value="${s.proxyPort}" maxlength="5" inputmode="numeric" spellcheck="false" aria-label="Порт" title="Изменить порт"><i>${ic('pencil')}</i></label>
+    <button class="btn o" data-act="copyProxy">Копировать</button></div>
+   <div class="row pquick"><span class="mt">Порт:</span>${proxyPorts.map(n=>`<button data-pport="${n}" aria-pressed="${s.proxyPort===n}">${n}</button>`).join('')}<span class="mt">или впишите свой в адрес</span></div>
+   <div class="mt">Один порт для socks5 и http: в программе выберите любой тип. Для Telegram лучше socks5. Порт меняется без переподключения.</div>
+  </div>
   <h2>Доступ</h2>
   <div class="card list">
    ${row({icon:['home','b'], t:'Доступ из локальной сети', sub:s.proxyLan ? 'Телефон или другой компьютер в этой сети: ' + esc(host) + ':' + s.proxyPort : 'Только этот компьютер (127.0.0.1)', swKey:'proxyLan', swOn:!!s.proxyLan})}

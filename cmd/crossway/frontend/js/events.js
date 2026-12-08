@@ -4,7 +4,6 @@ import {backend} from './backend.js';
 import {closeDlg, dlgSubmit} from './dialog.js';
 import {render} from './render.js';
 import {blockPrevHtml, blockValid} from './screens/blocks.js';
-import {proxyPorts} from './screens/settings.js';
 import {S, act, call, loadQh, markOff, saveSettings} from './state.js';
 import {$, isSet, toast} from './ui.js';
 
@@ -25,7 +24,7 @@ document.addEventListener('click', async e => {
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
   if (d.setpage){ const tab = S.tab; S.set = d.setpage; S.tab = 'settings'; render(true); $('main').scrollTop = 0; if (tab!=='settings') onTab(); return; }
   if (d.rowsw){ t.querySelector('.sw')?.click(); return; }
-  if (d.pport){ if (d.pport==='own'){ S.portOwn = true; render(true); $('port')?.focus(); return; } S.portOwn = false; const p = +d.pport; if (p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else render(true); return; }
+  if (d.pport){ const p = +d.pport; if (p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); return; }
   if (d.tab){ if (d.tab==='settings') S.set = null; if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; if (d.tab!=='servers' || d.tab===S.tab) S.route = null; S.tab = d.tab; render(); onTab(); return; }
   if (d.opensub){ S.src = {sub:d.opensub}; render(); $('main').scrollTop = 0; return; }
   if (d.opensrv){ S.src = {srv:d.opensrv, from:S.src?.sub}; render(); $('main').scrollTop = 0; loadQh(); return; }
@@ -66,7 +65,7 @@ document.addEventListener('change', e => {
   if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(true); }
   if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(','); render(); }
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
-  if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else if (proxyPorts.includes(S.st.settings.proxyPort)){ S.portOwn = false; render(true); } else e.target.value = S.st.settings.proxyPort; }
+  if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }
 });
 document.addEventListener('keydown', e => { if (!$('ov').hidden){ if (e.key==='Escape') closeDlg(); if (e.key==='Enter' && e.target.tagName==='INPUT') dlgSubmit(); return; } if (e.key==='Escape' && S.blk) return actions.blkBack(); if (e.key==='Escape' && S.route){ S.route = null; render(true); return; } if (e.key==='Escape' && (S.src || S.set && S.tab==='settings')) return actions.back(); if (e.key==='Enter' && e.target.id==='appIn') actions.addApp(); if (e.key==='Enter' && e.target.id==='port') e.target.blur(); });
 

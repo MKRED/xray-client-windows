@@ -19,6 +19,12 @@
     .chev .ic{width:18px;height:18px}
     .new{font-size:11px;color:var(--at);background:var(--abg);border-radius:99px;padding:3px 8px}
     input.port{flex:none;width:84px;text-align:center}
+    .pports button,.pports .own{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 8px}
+    .pports b{font-size:14px;font-family:ui-monospace,Consolas,monospace}
+    .pports small{font-size:11px;opacity:.8}
+    .pports .own{flex:1;border-radius:9px;color:var(--m);font-size:13px;cursor:text}
+    .pports .own[aria-pressed=true]{background:var(--abg);color:var(--at)}
+    .pports .own input.port{width:70px;padding:3px 6px;font-family:ui-monospace,Consolas,monospace}
     /* Оценка серверов, как на телефоне */
     .big{font-size:16px}
     .mcards{display:grid;grid-template-columns:1fr 1fr;gap:8px}

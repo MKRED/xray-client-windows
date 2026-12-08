@@ -60,11 +60,18 @@ function proxySub(s){
   if (!proxyOn(s)) return 'Выключен';
   return 'socks5 и http · ' + esc(proxyHost(s)) + ':' + s.proxyPort + (s.proxyLan ? ' · из локальной сети' + (s.proxyAuth ? ', с паролем' : ', <span class="y">без пароля</span>') : '');
 }
+export const proxyPorts = [[10808,'как v2rayN'],[1080,'стандарт socks'],[7890,'как Clash'],[2080,'как NekoBox']];
+function portPicker(p){
+  const custom = !proxyPorts.some(([n])=>n===p);
+  return `<div class="it col" style="align-items:stretch;gap:10px"><div><div class="n2">Порт</div><div class="mt">Меняется без переподключения</div></div>
+   <div class="seg pports">${proxyPorts.map(([n,t])=>`<button data-pport="${n}" aria-pressed="${p===n}"><b>${n}</b><small>${t}</small></button>`).join('')}
+    <label class="own" aria-pressed="${custom}"><small>Свой</small><input class="f port" id="port" value="${custom ? p : ''}" placeholder="${custom ? '' : 'порт'}" inputmode="numeric" aria-label="Свой порт"></label></div></div>`;
+}
 function proxyPage(st){
   const s = st.settings, on = proxyOn(s), host = proxyHost(s);
   return `<div class="card list">
    ${row({icon:['plug','b'], t:'Локальный прокси', sub:on ? 'socks5 и http на одном порту' : 'Выключен: программы, настроенные на прокси, не подключатся', swKey:'proxyOn', swOn:on})}
-   ${on ? row({icon:['settings','n'], t:'Порт', sub:'Меняется без переподключения', extra:`<input class="f port" id="port" value="${s.proxyPort}" inputmode="numeric" aria-label="Порт">`}) : ''}
+   ${on ? portPicker(s.proxyPort) : ''}
   </div>
   ${on ? `<h2>Адрес для программ</h2>
   <div class="card list"><div class="it"><div class="grow"><div class="n2" style="font-family:ui-monospace,Consolas,monospace">${esc(host)}:${s.proxyPort}</div>

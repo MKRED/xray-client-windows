@@ -55,27 +55,28 @@ export function settings(){
 
 // Локальный прокси: socks5 и http на одном порту (inbound mixed)
 const proxyOn = s => s.proxyOn ?? s.proxyPort > 0;
-const proxyHost = s => s.proxyLan ? (S.st.lanIp || '192.168.1.23') : '127.0.0.1';
+const lanIp = () => S.st.lanIp || '192.168.1.23';
 function proxySub(s){
   if (!proxyOn(s)) return 'Выключен';
-  return 'socks5 и http · ' + esc(proxyHost(s)) + ':' + s.proxyPort + (s.proxyLan ? ' · из локальной сети' : '') + (s.proxyAuth ? ' · с паролем' : s.proxyLan ? ' · <span class="y">без пароля</span>' : '');
+  return 'socks5 и http · 127.0.0.1:' + s.proxyPort + (s.proxyLan ? ' · из локальной сети' : '') + (s.proxyAuth ? ' · с паролем' : s.proxyLan ? ' · <span class="y">без пароля</span>' : '');
 }
 export const proxyPorts = [10808, 1080, 7890, 2080];
 function proxyPage(st){
-  const s = st.settings, on = proxyOn(s), host = proxyHost(s);
+  const s = st.settings, on = proxyOn(s);
   return `<div class="card list">
    ${row({icon:['plug','b'], t:'Локальный прокси', sub:on ? 'socks5 и http на одном порту' : 'Выключен: программы, настроенные на прокси, не подключатся', swKey:'proxyOn', swOn:on})}
   </div>
   ${on ? `<h2>Адрес для программ</h2>
   <div class="card paddr">
-   <div class="row" style="gap:12px;align-items:center"><label class="addr grow"><span>${esc(host)}:</span><input id="port" value="${s.proxyPort}" maxlength="5" inputmode="numeric" spellcheck="false" aria-label="Порт" title="Изменить порт"><i>${ic('pencil')}</i></label>
+   <div class="row" style="gap:12px;align-items:center"><label class="addr grow"><span>127.0.0.1:</span><input id="port" value="${s.proxyPort}" maxlength="5" inputmode="numeric" spellcheck="false" aria-label="Порт" title="Изменить порт"><i>${ic('pencil')}</i></label>
     <button class="cpy" data-act="copyProxy" title="Копировать адрес" aria-label="Копировать адрес">${ic('copy')}</button></div>
+   ${s.proxyLan ? `<div class="row plan"><div class="grow" style="min-width:0"><div class="mt">С телефона и других устройств в сети</div><b>${esc(lanIp())}:${s.proxyPort}</b></div><button class="cpy sm" data-act="copyProxyLan" title="Копировать адрес для сети" aria-label="Копировать адрес для сети">${ic('copy')}</button></div>` : ''}
    <div class="row pquick"><span class="mt">Порт:</span>${proxyPorts.map(n=>`<button data-pport="${n}" aria-pressed="${s.proxyPort===n}">${n}</button>`).join('')}<span class="mt">или впишите свой в адрес</span></div>
    <div class="mt">Один порт для socks5 и http: в программе выберите любой тип. Для Telegram лучше socks5.${s.proxyAuth ? ' Логин и пароль из раздела «Доступ» тоже нужно указать в программе.' : ''} Порт меняется без переподключения.</div>
   </div>
   <h2>Доступ</h2>
   <div class="card list">
-   ${row({icon:['home','b'], t:'Доступ из локальной сети', sub:s.proxyLan ? 'Телефон или другой компьютер в этой сети: ' + esc(host) + ':' + s.proxyPort : 'Только этот компьютер (127.0.0.1)', swKey:'proxyLan', swOn:!!s.proxyLan})}
+   ${row({icon:['home','b'], t:'Доступ из локальной сети', sub:s.proxyLan ? 'Телефон или другой компьютер в этой сети, адрес для них выше' : 'Только этот компьютер', swKey:'proxyLan', swOn:!!s.proxyLan})}
    ${row({icon:['shield','b'], t:'Логин и пароль', sub:s.proxyAuth ? 'Программа без них не подключится' : s.proxyLan ? '<span class="y">Выключено: прокси может пользоваться любой в этой сети</span>' : 'Выключено: подключиться может любая программа на этом компьютере', swKey:'proxyAuth', swOn:!!s.proxyAuth})}
    ${s.proxyAuth ? `<div class="it pauth"><label><span class="mt">Логин</span><input class="f" id="pxUser" value="${esc(s.proxyUser||'')}" placeholder="Логин" spellcheck="false" autocomplete="off"></label>
     <label><span class="mt">Пароль</span><span class="pw"><input class="f" id="pxPass" type="${S.pwShow ? 'text' : 'password'}" value="${esc(s.proxyPass||'')}" placeholder="Пароль" autocomplete="new-password"><button data-act="pwShow" title="${S.pwShow ? 'Скрыть' : 'Показать'}">${ic(S.pwShow ? 'eyeOff' : 'eye')}</button></span></label></div>` : ''}

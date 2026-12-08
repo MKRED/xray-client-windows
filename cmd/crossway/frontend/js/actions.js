@@ -42,7 +42,8 @@ export const actions = {
   async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
   pwShow(){ S.pwShow = !S.pwShow; render(true); $('pxPass')?.focus(); },
-  copyProxy(){ const s = S.st.settings; copy(`${s.proxyLan ? (S.st.lanIp||'192.168.1.23') : '127.0.0.1'}:${s.proxyPort}`, 'Адрес прокси скопирован'); },
+  copyProxy(){ const s = S.st.settings; copy(`127.0.0.1:${s.proxyPort}`, 'Адрес прокси скопирован'); },
+  copyProxyLan(){ const s = S.st.settings; copy(`${S.st.lanIp||'192.168.1.23'}:${s.proxyPort}`, 'Адрес для сети скопирован'); },
   async updateGeo(){
     S.st.geo = {...S.st.geo, busy:true, error:''}; render();
     try { await call('updateGeo'); toast('Базы обновлены'); }

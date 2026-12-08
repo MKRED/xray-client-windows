@@ -34,6 +34,10 @@
     .pw button:hover{color:var(--t)}
     .pw .ic{width:17px;height:17px}
     @media (max-width:520px){.pauth{grid-template-columns:1fr}}
+    .plan{gap:10px;align-items:center;padding:8px 10px 8px 12px;border-radius:12px;background:var(--s2)}
+    .plan b{display:block;margin-top:2px;font:600 15px ui-monospace,Consolas,monospace;color:var(--t)}
+    .cpy.sm{width:32px;height:32px;border-radius:9px}
+    .cpy.sm .ic{width:15px;height:15px}
     .cpy{all:unset;flex:none;cursor:pointer;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid var(--b);color:var(--t)}
     .cpy:hover{background:var(--s2)}
     .cpy .ic{width:18px;height:18px}

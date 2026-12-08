@@ -20,8 +20,9 @@
     .new{font-size:11px;color:var(--at);background:var(--abg);border-radius:99px;padding:3px 8px}
     input.port{flex:none;width:84px;text-align:center}
     .paddr{display:flex;flex-direction:column;gap:12px}
-    .addr{display:flex;align-items:center;font:600 20px ui-monospace,Consolas,monospace;color:var(--t);cursor:text}
-    .addr input{all:unset;width:5.2ch;padding:2px 4px;margin-left:1px;border-radius:7px;border:1px dashed transparent;color:var(--at)}
+    .addr{display:flex;align-items:center;flex-wrap:wrap;min-width:0;font:600 20px ui-monospace,Consolas,monospace;color:var(--t);cursor:text}
+    .addr span{flex:none;white-space:nowrap}
+    .addr input{all:unset;flex:none;box-sizing:content-box;width:5ch;padding:2px 4px;margin-left:1px;border-radius:7px;border:1px dashed transparent;color:var(--at)}
     .addr:hover input{border-color:var(--b)}
     .addr input:focus{border:1px solid var(--a);background:var(--s2)}
     .addr i{display:grid;margin-left:4px;color:var(--m);opacity:0;transition:opacity .15s}

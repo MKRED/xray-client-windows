@@ -15,6 +15,7 @@ const pages = {
   metric:['Оценка серверов', st => metricPage(st)],
   speed:['Тест и автопроверка скорости', st => speedPage(st)],
   apps:['Программы через VPN', st => appsPage(st)],
+  ru:['Российские сайты напрямую', st => ruPage(st)],
   service:['Служба CrossWay', st => servicePage(st)],
   about:['О программе и обновления', st => aboutPage(st)],
 };
@@ -34,7 +35,7 @@ export function settings(){
   <h2>Подключение</h2>
   <div class="card list">
    ${row({icon:['apps','b'], t:'Программы через VPN', sub:s.mode==='routes' ? 'В режиме «Маршруты» не действует' : splitNames[s.split] + (s.split==='all' ? '' : ' · ' + s.apps.length), page:'apps'})}
-   ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:geoShort(st), swKey:'bypassRu', swOn:s.bypassRu, extra:st.geo?.busy?'<span class="spin"></span>':undefined})}
+   ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:(s.bypassRu ? 'Включено' : 'Выключено') + ' · ' + geoShort(st), page:'ru'})}
    ${row({icon:['home','b'], t:'Локальная сеть мимо VPN', sub:s.lanDirect ? 'Роутер, принтер, NAS и ТВ — напрямую' : 'Выключено: всё идёт через VPN', swKey:'lanDirect', swOn:s.lanDirect})}
    ${row({icon:['bolt','b'], t:'Блокировать QUIC', sub:s.blockQuic ? 'Браузеры идут по TCP, так ровнее через VPN' : 'QUIC разрешён', swKey:'blockQuic', swOn:s.blockQuic})}
    ${row({icon:['shield','b'], t:'TUN', sub:s.tun ? 'Весь трафик компьютера, нужен для выбора программ' : 'Выключен: работает только локальный прокси', swKey:'tun', swOn:s.tun})}
@@ -49,6 +50,17 @@ export function settings(){
    ${row({icon:['info','n'], t:'О программе и обновления', sub:'Версия ' + esc(st.version) + ' · ' + (upd ? 'скачана v' + esc(u.version) : u.state==='checking' ? 'проверяю…' : 'последняя версия'), page:'about', dot:upd})}
   </div>
   </div>`;
+}
+
+// Российские сайты: переключатель и базы адресов
+function ruPage(st){
+  const s = st.settings, busy = st.geo?.busy;
+  return `<div class="card list">
+   ${row({badge:'RU', icon:[null,'b'], t:'Российские сайты напрямую', sub:s.bypassRu ? 'Сайты и адреса из России идут мимо VPN' : 'Выключено: всё идёт по обычным правилам', swKey:'bypassRu', swOn:s.bypassRu})}
+  </div>
+  <div class="card col"><div class="n2">Базы сайтов и адресов</div>
+   <div class="mt">${geoLine(st)}</div>
+   <button class="btn o" data-act="updateGeo" style="align-self:flex-start" ${busy||S.busy?'disabled':''}>${busy ? 'Обновляю…' : 'Обновить базы'}</button></div>`;
 }
 
 // Служба: окно её видит — значит, работает. Не отвечает — на экране вместо настроек карточка serviceCard.

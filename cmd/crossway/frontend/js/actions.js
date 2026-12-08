@@ -41,6 +41,12 @@ export const actions = {
   async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба восстановлена'); } catch(e){ toast(String(e?.message??e)); } }); },
   async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
+  async updateGeo(){
+    S.st.geo = {...S.st.geo, busy:true, error:''}; render();
+    try { await call('updateGeo'); toast('Базы обновлены'); }
+    catch(e){ toast('Базы не обновились: ' + String(e?.message ?? e)); }
+    await refresh();
+  },
   async checkUpdate(){ await busy('checkUpdate', async ()=>{ const u = await call('checkUpdate'); toast(u?.state==='ready' ? 'Версия ' + u.version + ' скачана' : u?.state==='downloading' ? 'Найдена версия ' + u.version + ', скачиваю' : 'Установлена последняя версия'); }); },
   async applyUpdate(){
     // служба возвращается сразу, ход установки приходит в status

@@ -1,7 +1,7 @@
 // Точка входа окна
 import {backend, initBackend} from './backend.js';
 import {S, errText, loadQh, refresh, winLog} from './state.js';
-import {pollLogs, pollStats} from './events.js';
+import {onTab, pollLogs, pollStats} from './events.js';
 import {render} from './render.js';
 import {toast} from './ui.js';
 
@@ -22,3 +22,4 @@ setInterval(()=>{ if (!document.hidden && S.st?.speed && !S.busy && !S.pending) 
 // Карточка сервера в «Источниках»: история замеров для графиков
 setInterval(()=>{ if (!document.hidden && S.tab==='sources' && S.src?.srv) loadQh(); }, 5000);
 refresh();
+if (S.tab!=='home') onTab(); // окно открыто сразу на другом экране (превью, «О программе» из трея)

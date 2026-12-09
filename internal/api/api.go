@@ -197,9 +197,14 @@ type BlockState struct {
 }
 
 // Defaults — настройки первого запуска.
+// Прогоняется через Normalize, чтобы при первом запуске (файла настроек ещё нет)
+// числовые настройки — пакет теста скорости, порог «медленно», интервал обхода,
+// пороги качества — сразу были со значениями по умолчанию, а не нулями.
 func Defaults() Settings {
-	return Settings{Mode: ModeFastest, CheckSec: 30, Blocks: []Block{}, Routes: []Route{}, RestRoute: RouteDirect, SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
+	s := Settings{Mode: ModeFastest, CheckSec: 30, Blocks: []Block{}, Routes: []Route{}, RestRoute: RouteDirect, SubUpdateHours: 6, Tun: true, ProxyPort: 10808, Split: xconf.SplitAll, BlockQuic: true,
 		Apps: []string{}, Subscriptions: []Subscription{}, Manual: []ManualServer{}, Excluded: []string{}}
+	s.Normalize()
+	return s
 }
 
 // NewID — короткий случайный id подписки.

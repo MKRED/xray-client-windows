@@ -23,7 +23,9 @@ export function render(force){
   if (S.tab==='stats' && $('main').className==='tab-stats' && $('stats')){ fillStats($('stats')); return; }
   $('main').className = 'tab-' + S.tab;  // корень для @scope в стилях экрана
   const before = flipRects();
+  keepDrafts();
   $('main').innerHTML = screens[S.tab]();
+  for (const el of $('main').querySelectorAll('[data-draft]')) el.value = S.drafts[el.id] ?? '';
   flipPlay(before);
   if ($('log')) fillLog($('log'));
   if ($('stats')) fillStats($('stats'));
@@ -45,4 +47,11 @@ function flipPlay(before){
     const dy = top - el.getBoundingClientRect().top;
     if (Math.abs(dy) > 1) el.animate([{transform:`translateY(${dy}px)`}, {transform:'none'}], {duration:220, easing:'cubic-bezier(.2,0,0,1)'});
   }
+}
+
+// Поля, где человек набирает, что добавить (программа в «Программы через VPN», в маршрут):
+// перерисовка по опросу статуса не должна стирать недописанное, когда фокус ушёл из поля
+// (щелчок в пустое место, выбор из списка). Текст живёт в S.drafts, пока его не добавят.
+function keepDrafts(){
+  for (const el of $('main').querySelectorAll('[data-draft]')) S.drafts[el.id] = el.value;
 }

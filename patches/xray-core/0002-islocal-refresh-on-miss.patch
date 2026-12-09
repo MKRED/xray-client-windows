@@ -1,0 +1,64 @@
+diff --git a/common/net/net.go b/common/net/net.go
+index 9a21313..6c413d9 100644
+--- a/common/net/net.go
++++ b/common/net/net.go
+@@ -29,26 +29,47 @@ type localIPCacheEntry struct {
+ var localIPCache = atomic.Pointer[localIPCacheEntry]{}
+ 
+ func IsLocal(ip net.IP) (bool, error) {
+-	var addrs []net.Addr
+-	if entry := localIPCache.Load(); entry == nil || time.Since(entry.lastUpdate) > time.Minute {
++	entry := localIPCache.Load()
++	if entry == nil || time.Since(entry.lastUpdate) > time.Minute {
+ 		var err error
+-		addrs, err = net.InterfaceAddrs()
+-		if err != nil {
++		if entry, err = refreshLocalIPs(); err != nil {
+ 			return false, err
+ 		}
+-		localIPCache.Store(&localIPCacheEntry{
+-			addrs:      addrs,
+-			lastUpdate: time.Now(),
+-		})
+-	} else {
+-		addrs = entry.addrs
+ 	}
++	if hasIP(entry.addrs, ip) {
++		return true, nil
++	}
++	// The address may have come up after the cache was filled: the tun of this very process gets its
++	// address a moment after it starts, and a cache filled before that took the tun for a foreign
++	// address for a whole minute, so that no "process" rule matched. On a miss the list is read again,
++	// at most once a second (xray-client-windows patch, patches/xray-core).
++	if time.Since(entry.lastUpdate) > time.Second {
++		var err error
++		if entry, err = refreshLocalIPs(); err != nil {
++			return false, err
++		}
++		return hasIP(entry.addrs, ip), nil
++	}
++	return false, nil
++}
++
++func refreshLocalIPs() (*localIPCacheEntry, error) {
++	addrs, err := net.InterfaceAddrs()
++	if err != nil {
++		return nil, err
++	}
++	entry := &localIPCacheEntry{addrs: addrs, lastUpdate: time.Now()}
++	localIPCache.Store(entry)
++	return entry, nil
++}
++
++func hasIP(addrs []net.Addr, ip net.IP) bool {
+ 	for _, addr := range addrs {
+ 		if ipnet, ok := addr.(*net.IPNet); ok {
+ 			if ipnet.IP.Equal(ip) {
+-				return true, nil
++				return true
+ 			}
+ 		}
+ 	}
+-	return false, nil
++	return false
+ }

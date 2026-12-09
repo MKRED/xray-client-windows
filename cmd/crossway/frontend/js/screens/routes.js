@@ -53,7 +53,7 @@ export function routesList(){
   + `<button class="btn o" data-ract="add" style="justify-content:center">${ic('plus')} Новый маршрут</button>
   <h2>ОСТАЛЬНЫЕ</h2>
   <div class="card col"><div class="n2">Остальные программы</div><div class="mt">Всё, что не попало ни в один маршрут, в том числе службы Windows</div>${pickSeg('data-rrest', s.restRoute)}</div>
-  <div class="card col"><div class="n2">Локальный прокси 127.0.0.1:${s.proxyPort}</div><div class="mt">Программа из маршрута и через прокси идёт своим маршрутом. Остальные клиенты прокси:</div>${pickSeg('data-rproxy', proxyRoute(s))}</div>
+  ${s.proxyOff ? '' : `<div class="card col"><div class="n2">Локальный прокси 127.0.0.1:${s.proxyPort}</div><div class="mt">Программа из маршрута и через прокси идёт своим маршрутом. Остальные клиенты прокси:</div>${pickSeg('data-rproxy', proxyRoute(s))}</div>`}
   <div class="mt dim">Правки маршрутов применяются сразу и не трогают TUN: открытые соединения, в том числе PuTTY, продолжают работать на прежнем сервере.</div>`;
 }
 

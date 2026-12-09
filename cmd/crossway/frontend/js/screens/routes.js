@@ -94,14 +94,18 @@ function procsHtml(r){
 // added — что уже в списке (без учёта регистра), add — атрибут кнопки добавления, more — переключателя «системные и службы».
 export function procChips({added, q, add, more, note = () => '', empty}){
   const has = new Set(added.map(a=>a.toLowerCase()));
-  q = (q||'').trim().toLowerCase(); const apps = S.userApps || S.procs;
-  const base = q || S.allProcs ? S.procs : apps;
-  const list = base.filter(p=>!has.has(p.toLowerCase()) && (!q || p.toLowerCase().includes(q)));
-  const hidden = S.procs.length - apps.length;
-  const chips = list.length ? `<div class="chips2">${list.map(p=>{ const n = note(p.toLowerCase()); return `<button class="tag add" ${add}="${esc(p)}" title="Добавить ${esc(p)}">${chipIcon(p)}${esc(appLabel(p))}${n?`<small>${n}</small>`:''}</button>`; }).join('')}</div>`
-    : `<div class="mt">${q ? 'Не нашёл среди запущенных. Можно добавить вручную ниже.' : S.procs.length ? empty : 'Загружаю список…'}</div>`;
-  const btn = !q && hidden > 0 ? `<button class="lnk" ${more} style="align-self:flex-start;margin:-4px -10px">${S.allProcs ? 'Только программы' : 'Показать системные и службы · ' + hidden}</button>` : '';
-  return chips + btn;
+  q = (q||'').trim().toLowerCase();
+  const apps = S.userApps || S.procs, mine = new Set(apps.map(p=>p.toLowerCase()));
+  const fit = p => !has.has(p.toLowerCase()) && (!q || appLabel(p).toLowerCase().includes(q)); // поиск без «.exe»
+  // Программы пользователя и системные со службами — отдельными группами, не вперемешку
+  const user = apps.filter(fit), sys = S.procs.filter(p=>!mine.has(p.toLowerCase()) && fit(p));
+  const chips = list => `<div class="chips2">${list.map(p=>{ const n = note(p.toLowerCase()); return `<button class="tag add" ${add}="${esc(p)}" title="Добавить ${esc(p)}">${chipIcon(p)}${esc(appLabel(p))}${n?`<small>${n}</small>`:''}</button>`; }).join('')}</div>`;
+  const showSys = sys.length && (q || S.allProcs);
+  const top = user.length ? chips(user)
+    : `<div class="mt">${q ? (showSys ? 'Среди программ не нашёл' : 'Не нашёл среди запущенных. Можно добавить вручную ниже.') : S.procs.length ? empty : 'Загружаю список…'}</div>`;
+  const sysPart = showSys ? `<div class="psys"><div class="mt">Системные и службы · ${sys.length}</div>${chips(sys)}</div>` : '';
+  const btn = !q && sys.length ? `<button class="lnk" ${more} style="align-self:flex-start;margin:-4px -10px">${S.allProcs ? 'Скрыть системные и службы' : 'Показать системные и службы · ' + sys.length}</button>` : '';
+  return top + sysPart + btn;
 }
 const iconOf = a => S.icons[a.toLowerCase()];
 // Значок программы в списке: настоящий из exe, а если его нет — первая буква

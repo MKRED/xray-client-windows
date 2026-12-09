@@ -82,6 +82,9 @@ func (a *App) Processes() []string { return processes() }
 // Apps — только программы пользователя из запущенных (без служб и системных), для маршрутов.
 func (a *App) Apps() []string { return userApps() }
 
+// AppIcons — значки запущенных программ (имя exe в нижнем регистре → data:image/png).
+func (a *App) AppIcons(names []string) map[string]string { return appIcons(names) }
+
 // Autostart — запускается ли окно (в трее) при входе в Windows.
 func (a *App) Autostart() bool { return autostart() }
 

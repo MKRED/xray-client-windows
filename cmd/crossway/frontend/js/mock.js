@@ -236,6 +236,9 @@ export function makeMock(){
     async saveLogs(){ await new Promise(r=>setTimeout(r,700)); return 'C:\\Users\\Mikhail\\Downloads\\xray-logs-2026-11-30-1042.zip'; },
     async processes(){ return ['1cv8.exe','AggregatorHost.exe','AmneziaVPN-service.exe','ApplicationFrameHost.exe','chrome.exe','Code.exe','ctfmon.exe','Discord.exe','dllhost.exe','Docker Desktop.exe','explorer.exe','igfxEM.exe','mongod.exe','msedgewebview2.exe','obs64.exe','OneDrive.Sync.Service.exe','openvpnserv.exe','putty.exe','rundll32.exe','SearchApp.exe','sihost.exe','Spotify.exe','spoolsv.exe','steam.exe','taskhostw.exe','Telegram.exe','vmcompute.exe','WinSCP.exe','wireguard.exe']; },
     async apps(){ return ['1cv8.exe','chrome.exe','Code.exe','Discord.exe','Docker Desktop.exe','msedgewebview2.exe','obs64.exe','putty.exe','Spotify.exe','steam.exe','Telegram.exe','WinSCP.exe','wireguard.exe']; },
+    // В превью вместо значков из exe — цветные квадраты с буквой
+    async appIcons(names){ const c = ['#2AABEE','#5865F2','#1DB954','#E34F26','#0078D4','#F5B971','#3DDC84','#C792EA'];
+      return Object.fromEntries(names.filter(n=>!/^(ctfmon|dllhost|rundll32|sihost|spoolsv|taskhostw|aggregatorhost)/i.test(n)).map((n,i)=>[n.toLowerCase(), 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${c[i%c.length]}"/><text x="16" y="22" font-family="Segoe UI,Arial" font-size="17" font-weight="700" fill="#fff" text-anchor="middle">${n[0].toUpperCase()}</text></svg>`)])); },
     async autostart(){ return true; },
     async setAutostart(){},
     async version(){ return '0.5.0'; },

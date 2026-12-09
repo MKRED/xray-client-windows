@@ -5,6 +5,7 @@ import {render} from './render.js';
 import {S, act, busy, call, refresh, saveSettings} from './state.js';
 import {$, plural, toast} from './ui.js';
 import {deleteRouteBlock, saveRouteBlock} from './screens/routes.js';
+import {appsChips} from './screens/settings.js';
 
 export const curSub = () => S.st.settings.subscriptions.find(x=>x.id===S.src.sub);
 export const curSrv = () => S.st.servers.find(x=>x.id===S.src.srv);
@@ -39,7 +40,8 @@ export const actions = {
   async copySrv(){ try { copy(await call('serverLink', {id:S.src.srv}), 'Ссылка на сервер скопирована'); } catch {} },
   delSrv(){ const p = curSrv(); dialog({title:`Удалить сервер «${p.name}»?`, text:'Его можно будет добавить снова по ссылке.', ok:'Удалить', danger:true}, async () => { S.src = null; S.st.servers = S.st.servers.filter(x=>x.id!==p.id); render(true); await call('removeServer', {id:p.id}); toast('Сервер удалён'); }); },
   async install(){ await busy('install', async ()=>{ try { await backend.installService(); toast('Служба восстановлена'); } catch(e){ toast(String(e?.message??e)); } }); },
-  async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; $('appIn').blur(); await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
+  allProcs(){ S.allProcs = !S.allProcs; if ($('aProcs')) $('aProcs').innerHTML = appsChips(S.st.settings); },
+  async addApp(){ const v = $('appIn').value.trim().toLowerCase(); if(!v) return; const name = v.endsWith('.exe')?v:v+'.exe'; $('appIn').value=''; if (S.st.settings.apps.includes(name)) return; await saveSettings({apps:[...S.st.settings.apps, name]}, 'Добавлено без переподключения'); },
   async copyLogs(){ try { await navigator.clipboard.writeText(S.logs.join('\n')); toast('Лог скопирован'); } catch { toast('Не удалось скопировать'); } },
   pwShow(){ S.pwShow = !S.pwShow; render(true); $('pxPass')?.focus(); },
   copyProxy(){ const s = S.st.settings; copy(`127.0.0.1:${s.proxyPort}`, 'Адрес прокси скопирован'); },

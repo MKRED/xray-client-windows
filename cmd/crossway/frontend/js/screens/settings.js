@@ -1,6 +1,7 @@
 // Настройки
 import {serviceCard, updateCard} from '../cards.js';
 import {S} from '../state.js';
+import {appIcon, procChips} from './routes.js';
 import {ago, agoMs, back, esc, ic, isSet, splitNames, sw} from '../ui.js';
 import {metricPage, metricSub, speedPage, speedSub} from './speedset.js';
 
@@ -121,14 +122,19 @@ function servicePage(st){
    <button class="btn o" data-act="install" style="align-self:flex-start" ${S.busy?'disabled':''}>${S.busy==='install'?'Восстанавливаю…':'Восстановить службу'}</button></div>`;
 }
 
+export const appsChips = s => procChips({added:s.apps, q:S.aFind, add:'data-aadd', more:'data-act="allProcs"', empty:'Все запущенные программы уже в списке'});
 function appsPage(st){
-  const s = st.settings, opts = S.procs.filter(p => !s.apps.includes(p));
+  const s = st.settings;
   return `<div class="card col">
    <div class="seg">${Object.entries(splitNames).map(([k,t])=>`<button data-split="${k}" aria-pressed="${s.split===k}">${t}</button>`).join('')}</div>
    <div class="mt">${s.split==='all'?'Через VPN идёт весь трафик из TUN.':s.split==='only'?'Через VPN идут только эти программы, остальные напрямую, но тоже через TUN.':'Эти программы идут напрямую, остальные через VPN.'} Применяется без переподключения.</div>
-   ${s.split==='all' ? '' : `<div class="list" style="margin:0 -16px">${s.apps.length ? s.apps.map(a=>`<div class="it"><div class="grow n2">${esc(a)}</div><button class="x" data-rmapp="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') : '<div class="it mt">Список пуст</div>'}</div>
-   <div class="row"><input class="f" id="appIn" data-draft list="procs" placeholder="program.exe или выберите из запущенных" spellcheck="false"><datalist id="procs">${opts.map(p=>`<option value="${esc(p)}">`).join('')}</datalist><button class="btn o" data-act="addApp">Добавить</button></div>`}
   </div>
+   ${s.split==='all' ? '' : `<h2>ПРОГРАММЫ · ${s.apps.length}</h2>
+  <div class="card list">${s.apps.map(a=>`<div class="it"><span class="pico">${appIcon(a)}</span><div class="grow n2 ell">${esc(a)}</div><button class="x" data-rmapp="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') || '<div class="it mt">Пока пусто: добавьте программы ниже</div>'}</div>
+  <div class="card col"><div class="n2">Добавить из запущенных</div>
+    <input class="f" id="aFind" placeholder="Поиск: telegram, docker…" value="${esc(S.aFind||'')}" spellcheck="false" autocomplete="off">
+    <div id="aProcs" class="col" style="gap:10px">${appsChips(s)}</div></div>
+  <div class="row"><input class="f" id="appIn" data-draft placeholder="Или вручную: program.exe" spellcheck="false"><button class="btn o" data-act="addApp">Добавить</button></div>`}
   ${s.tun ? '' : '<div class="mt">TUN выключен: выбор программ заработает, когда его включить.</div>'}
   ${s.mode==='routes' ? '<div class="mt y">Сейчас режим «Маршруты»: программы выбираются в маршрутах на вкладке «Режим». Этот список действует в остальных режимах.</div>' : ''}`;
 }

@@ -3,7 +3,7 @@ import {backend} from './backend.js';
 import {render} from './render.js';
 import {toast} from './ui.js';
 
-export const S = {tab:window.XRAY_TAB || 'home', set:window.XRAY_SET || null, src:null, menu:false, st:null, noService:false, busy:'', lvl:'all', logs:[], logsLoaded:false, autostart:false, procs:[], uiVersion:'', updating:0, stats:null, statsPeriod:'24', statsAll:{}, qh:null, drafts:{}};
+export const S = {tab:window.XRAY_TAB || 'home', set:window.XRAY_SET || null, src:null, menu:false, st:null, noService:false, busy:'', lvl:'all', logs:[], logsLoaded:false, autostart:false, procs:[], uiVersion:'', updating:0, stats:null, statsPeriod:'24', statsAll:{}, qh:null, drafts:{}, icons:(()=>{ try { return JSON.parse(localStorage.getItem('appIcons')) || {}; } catch { return {}; } })()};
 // Идущие вызовы службы (кроме опроса статуса) — чтобы при зависании записать в лог, какой ждёт
 const inflight = new Map(); let callN = 0;
 export async function call(method, params){

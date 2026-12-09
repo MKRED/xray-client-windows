@@ -49,7 +49,7 @@ export function routesList(){
   const s = S.st.settings;
   return routes().map(r=>`<div class="card rc pick" data-ropen="${esc(r.id)}"><i class="bar2" style="background:${esc(r.color)}"></i><div class="rcb">
       <div class="row"><div class="grow" style="min-width:0"><div class="nm" style="font-size:16px">${esc(r.name)}</div><div class="mt ell">${nowLine(r)}</div></div>${nowRight(r)}</div>
-      <div class="chips2">${r.apps.slice(0,6).map(a=>`<span class="tag">${isDir(a)?'📁 ':''}${esc(appLabel(a))}</span>`).join('')}${r.apps.length>6?`<span class="tag">+${r.apps.length-6}</span>`:''}${r.apps.length?'':'<span class="mt">Добавьте программы</span>'}</div></div></div>`).join('')
+      <div class="chips2">${r.apps.slice(0,6).map(a=>`<span class="tag">${isDir(a)?'📁 ':iconOf(a)?`<img class="aic" src="${iconOf(a)}" alt="">`:''}${esc(appLabel(a))}</span>`).join('')}${r.apps.length>6?`<span class="tag">+${r.apps.length-6}</span>`:''}${r.apps.length?'':'<span class="mt">Добавьте программы</span>'}</div></div></div>`).join('')
   + `<button class="btn o" data-ract="add" style="justify-content:center">${ic('plus')} Новый маршрут</button>
   <h2>ОСТАЛЬНЫЕ</h2>
   <div class="card col"><div class="n2">Остальные программы</div><div class="mt">Всё, что не попало ни в один маршрут, в том числе службы Windows</div>${pickSeg('data-rrest', s.restRoute)}</div>
@@ -66,7 +66,7 @@ export function routeView(){
     <div class="grow" style="min-width:0"><div class="lbl" style="color:${esc(r.color)}">МАРШРУТ</div><input class="f ttl" id="rName" value="${esc(r.name)}" spellcheck="false" aria-label="Название маршрута"></div></div>
   <div class="row" style="gap:10px;flex-wrap:wrap">${routeColors.map(c=>`<button class="dotc ${c===r.color?'on':''}" data-rcolor="${c}" style="background:${c}" aria-label="Цвет"></button>`).join('')}</div>
   <h2>ПРОГРАММЫ · ${r.apps.length}</h2>
-  <div class="card list">${r.apps.map(a=>`<div class="it"><span class="pico">${isDir(a)?'📁':esc(appLabel(a)[0]?.toUpperCase()||'?')}</span><div class="grow" style="min-width:0"><div class="n2 ell">${esc(isDir(a)?'Папка '+a:a)}</div>${isDir(a)?'<div class="mt">все программы из этой папки и вложенных</div>':''}</div><button class="x" data-rrm="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') || '<div class="it mt">Пока пусто: добавьте программы ниже</div>'}</div>
+  <div class="card list">${r.apps.map(a=>`<div class="it"><span class="pico">${appIcon(a)}</span><div class="grow" style="min-width:0"><div class="n2 ell">${esc(isDir(a)?'Папка '+a:a)}</div>${isDir(a)?'<div class="mt">все программы из этой папки и вложенных</div>':''}</div><button class="x" data-rrm="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') || '<div class="it mt">Пока пусто: добавьте программы ниже</div>'}</div>
   <div class="card col"><div class="row"><div class="grow"><div class="n2">Добавить из запущенных</div><div class="mt">Программа может быть только в одном маршруте</div></div></div>
     <input class="f" id="rFind" placeholder="Поиск: telegram, docker…" value="${esc(S.rFind||'')}" spellcheck="false" autocomplete="off">
     <div id="rProcs" class="col" style="gap:10px">${procsHtml(r)}</div></div>
@@ -87,17 +87,26 @@ export function routeView(){
 // Запущенные программы для маршрута. По умолчанию — только программы пользователя (без
 // служб и системных процессов Windows), поиск идёт по всем процессам.
 function procsHtml(r){
-  const has = p => r.apps.some(a=>a.toLowerCase()===p.toLowerCase());
   const others = new Map(routes().filter(x=>x!==r).flatMap(x=>x.apps.map(a=>[a.toLowerCase(), x.name])));
-  const q = (S.rFind||'').trim().toLowerCase(), apps = S.userApps || S.procs;
-  const base = q || S.allProcs ? S.procs : apps;
-  const list = base.filter(p=>!has(p) && (!q || p.toLowerCase().includes(q)));
-  const hidden = S.procs.length - apps.length;
-  const chips = list.length ? `<div class="chips2">${list.map(p=>`<button class="tag add" data-radd="${esc(p)}">${ic('plus')}${esc(appLabel(p))}${others.has(p.toLowerCase())?`<small> из «${esc(others.get(p.toLowerCase()))}»</small>`:''}</button>`).join('')}</div>`
-    : `<div class="mt">${q ? 'Не нашёл среди запущенных. Можно добавить вручную ниже.' : S.procs.length ? 'Все запущенные программы уже в маршруте' : 'Загружаю список…'}</div>`;
-  const more = !q && hidden > 0 ? `<button class="lnk" data-ract="allprocs" style="align-self:flex-start;margin:-4px -10px">${S.allProcs ? 'Только программы' : 'Показать системные и службы · ' + hidden}</button>` : '';
-  return chips + more;
+  return procChips({added:r.apps, q:S.rFind, add:'data-radd', more:'data-ract="allprocs"', note:p=>others.has(p) ? ` из «${esc(others.get(p))}»` : '', empty:'Все запущенные программы уже в маршруте'});
 }
+// Кнопки «+ программа» из запущенных — общие для маршрута и «Программ через VPN».
+// added — что уже в списке (без учёта регистра), add — атрибут кнопки добавления, more — переключателя «системные и службы».
+export function procChips({added, q, add, more, note = () => '', empty}){
+  const has = new Set(added.map(a=>a.toLowerCase()));
+  q = (q||'').trim().toLowerCase(); const apps = S.userApps || S.procs;
+  const base = q || S.allProcs ? S.procs : apps;
+  const list = base.filter(p=>!has.has(p.toLowerCase()) && (!q || p.toLowerCase().includes(q)));
+  const hidden = S.procs.length - apps.length;
+  const chips = list.length ? `<div class="chips2">${list.map(p=>{ const n = note(p.toLowerCase()); return `<button class="tag add" ${add}="${esc(p)}" title="Добавить ${esc(p)}">${chipIcon(p)}${esc(appLabel(p))}${n?`<small>${n}</small>`:''}</button>`; }).join('')}</div>`
+    : `<div class="mt">${q ? 'Не нашёл среди запущенных. Можно добавить вручную ниже.' : S.procs.length ? empty : 'Загружаю список…'}</div>`;
+  const btn = !q && hidden > 0 ? `<button class="lnk" ${more} style="align-self:flex-start;margin:-4px -10px">${S.allProcs ? 'Только программы' : 'Показать системные и службы · ' + hidden}</button>` : '';
+  return chips + btn;
+}
+const iconOf = a => S.icons[a.toLowerCase()];
+// Значок программы в списке: настоящий из exe, а если его нет — первая буква
+export const appIcon = a => isDir(a) ? '📁' : iconOf(a) ? `<img src="${iconOf(a)}" alt="">` : esc(appLabel(a)[0]?.toUpperCase()||'?');
+const chipIcon = p => ic('plus') + (iconOf(p) ? `<img class="aic" src="${iconOf(p)}" alt="">` : '');
 
 // Сохранить маршрут: экран меняется сразу, служба применяет без переподключения
 export function saveRoute(r, apply, msg){
@@ -187,7 +196,20 @@ document.addEventListener('keydown', e => {
   if (e.key==='Enter' && e.target.id==='rIn') document.querySelector('[data-ract=addIn]')?.click();
   if (e.key==='Enter' && e.target.id==='rName') e.target.blur();
 });
-async function loadProcs(){
-  try { const {backend} = await import('../backend.js'); const [all, apps] = await Promise.all([backend.processes(), backend.apps?.().catch(()=>null)]); S.procs = all || []; S.userApps = apps || null; } catch {}
-  if (S.route) render();
+// Запущенные программы и их значки. Значки запоминаются (localStorage), чтобы у добавленной
+// программы он остался и после того, как её закрыли.
+export async function loadProcs(){
+  const {backend} = await import('../backend.js');
+  try { const [all, apps] = await Promise.all([backend.processes(), backend.apps?.().catch(()=>null)]); S.procs = all || []; S.userApps = apps || null; } catch {}
+  redrawProcs();
+  try {
+    const got = await backend.appIcons?.(S.procs.filter(p=>!(p.toLowerCase() in S.icons)));
+    if (got && Object.keys(got).length){ Object.assign(S.icons, got); localStorage.setItem('appIcons', JSON.stringify(S.icons)); redrawProcs(); }
+  } catch {}
+}
+// Список меняется на месте, даже если человек сейчас печатает в поиске
+function redrawProcs(){
+  const r = routes().find(x=>x.id===S.route);
+  if (r && $('rProcs')) $('rProcs').innerHTML = procsHtml(r);
+  render();
 }

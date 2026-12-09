@@ -142,7 +142,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-ropen],[data-ract],[data-rrest],[data-rproxy],[data-rcolor],[data-rrm],[data-radd],[data-rmv],[data-rfb],[data-rblk]');
   if (!t || t.disabled) return;
   const d = t.dataset, s = S.st.settings, r = routes().find(x=>x.id===S.route);
-  if (d.ropen){ S.tab = 'servers'; S.blk = null; S.route = d.ropen; S.rFind = ''; S.allProcs = false; render(true); $('main').scrollTop = 0; loadProcs(); return; }
+  if (d.ropen){ S.tab = 'servers'; S.blk = null; S.route = d.ropen; S.rFind = ''; S.allProcs = false; delete S.drafts.rIn; render(true); $('main').scrollTop = 0; loadProcs(); return; }
   if (d.rrest){ if (d.rrest===s.restRoute) return; return act(()=>{ s.restRoute = d.rrest; }, async ()=>{ await call('setRestRoutes', {rest:d.rrest}); toast('Остальные программы: ' + restName(s) + ', без переподключения'); }); }
   if (d.rproxy){ if (d.rproxy===proxyRoute(s)) return; return act(()=>{ s.proxyRoute = d.rproxy; }, ()=>call('setRestRoutes', {proxy:d.rproxy})); }
   if (d.rblk){ if (e.target.closest('[data-rmv]')) return; const b = r.blocks[+d.rblk]; S.blk = {draft:structuredClone(b), isNew:false, route:r.id}; render(true); $('main').scrollTop = 0; return; }

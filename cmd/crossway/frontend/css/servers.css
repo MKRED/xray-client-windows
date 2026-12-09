@@ -33,6 +33,8 @@
     .dotc{all:unset;cursor:pointer;width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
     .dotc.on{outline:2px solid var(--t);outline-offset:3px}
     .dotc:focus-visible{outline:2px solid var(--at);outline-offset:3px}
+    /* Поле названия сдвинуто влево на свой отступ: место, чтобы рамка не липла к кнопке «Назад» */
+    .hd:has(.ttl){gap:16px}
     .ttl{font-size:19px;font-weight:700;padding:4px 8px;margin-left:-8px;background:transparent;border-color:transparent;width:100%}
     .ttl:hover,.ttl:focus{border-color:#3A3F4A;background:var(--s2)}
     .x{all:unset;cursor:pointer;color:var(--m);width:28px;height:28px;display:grid;place-items:center;border-radius:8px}

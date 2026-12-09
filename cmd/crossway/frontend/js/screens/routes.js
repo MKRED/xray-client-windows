@@ -63,7 +63,7 @@ export function routeView(){
   if (!r) { S.route = null; return ''; }
   const rs = stateOf(r.id), on = live();
   return `<div class="scr"><div class="hd"><button class="sq" data-ract="back" title="Назад">${ic('back')}</button>
-    <div class="grow" style="min-width:0"><div class="lbl" style="color:${esc(r.color)}">МАРШРУТ</div><input class="f ttl" id="rName" value="${esc(r.name)}" spellcheck="false" aria-label="Название маршрута"></div></div>
+    <div class="grow" style="min-width:0"><div class="lbl ttl-l" style="color:${esc(r.color)}">МАРШРУТ</div><input class="f ttl" id="rName" value="${esc(r.name)}" spellcheck="false" aria-label="Название маршрута"></div></div>
   <div class="row" style="gap:10px;flex-wrap:wrap">${routeColors.map(c=>`<button class="dotc ${c===r.color?'on':''}" data-rcolor="${c}" style="background:${c}" aria-label="Цвет"></button>`).join('')}</div>
   <h2>ПРОГРАММЫ · ${r.apps.length}</h2>
   <div class="card list">${r.apps.map(a=>`<div class="it"><span class="pico">${appIcon(a)}</span><div class="grow" style="min-width:0"><div class="n2 ell">${esc(isDir(a)?'Папка '+a:a)}</div>${isDir(a)?'<div class="mt">все программы из этой папки и вложенных</div>':''}</div><button class="x" data-rrm="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') || '<div class="it mt">Пока пусто: добавьте программы ниже</div>'}</div>

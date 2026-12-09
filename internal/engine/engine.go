@@ -205,33 +205,33 @@ func (e *Engine) SetBlockQuic(on bool) error {
 	return e.setRoutesLocked(o)
 }
 
-// SetProxyPort переносит локальный прокси на другой порт (0 — выключает) на ходу.
-// Ядро и TUN не перезапускаются. Если новый порт занят, остаётся старый.
-func (e *Engine) SetProxyPort(port int) error {
+// SetLocal меняет локальный прокси на ходу: порт (0 — выключает), логин и пароль (пустой
+// логин — без них). Ядро и TUN не перезапускаются. Если новый порт занят, остаётся старый.
+func (e *Engine) SetLocal(port int, user, pass string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	old := e.opts.ProxyPort
-	if old == port {
+	o := e.opts
+	if o.ProxyPort == port && o.ProxyUser == user && o.ProxyPass == pass {
 		return nil
 	}
 	ihm := e.inst.GetFeature(inbound.ManagerType()).(inbound.Manager)
-	if old > 0 {
+	if o.ProxyPort > 0 {
 		if err := ihm.RemoveHandler(context.Background(), xconf.LocalTag); err != nil {
-			return fmt.Errorf("старый порт %d: %w", old, err)
+			return fmt.Errorf("старый порт %d: %w", o.ProxyPort, err)
 		}
 	}
 	if port > 0 {
-		if err := e.addInbound(xconf.LocalInbound(port)); err != nil {
-			if old > 0 {
-				if err2 := e.addInbound(xconf.LocalInbound(old)); err2 != nil {
+		if err := e.addInbound(xconf.LocalInbound(port, user, pass)); err != nil {
+			if o.ProxyPort > 0 {
+				if err2 := e.addInbound(xconf.LocalInbound(o.ProxyPort, o.ProxyUser, o.ProxyPass)); err2 != nil {
 					e.opts.ProxyPort = 0
-					return fmt.Errorf("порт %d: %w; прежний %d тоже не открылся: %v", port, err, old, err2)
+					return fmt.Errorf("порт %d: %w; прежний %d тоже не открылся: %v", port, err, o.ProxyPort, err2)
 				}
 			}
 			return fmt.Errorf("порт %d: %w", port, err)
 		}
 	}
-	e.opts.ProxyPort = port
+	e.opts.ProxyPort, e.opts.ProxyUser, e.opts.ProxyPass = port, user, pass
 	return nil
 }
 

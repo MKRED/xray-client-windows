@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
@@ -23,6 +24,10 @@ type Settings struct {
 	SubUpdateHours int             `json:"subUpdateHours"` // 0 — не обновлять автоматически
 	Tun            bool            `json:"tun"`
 	ProxyPort      int             `json:"proxyPort"`
+	ProxyOff       bool            `json:"proxyOff"`  // локальный прокси выключен (порт помнится)
+	ProxyAuth      bool            `json:"proxyAuth"` // спрашивать логин и пароль
+	ProxyUser      string          `json:"proxyUser"`
+	ProxyPass      string          `json:"proxyPass"`
 	Split          xconf.SplitMode `json:"split"`
 	Apps           []string        `json:"apps"`
 	BlockQuic      bool            `json:"blockQuic"`
@@ -253,6 +258,7 @@ func (s *Settings) Normalize() {
 	if s.ProxyPort <= 0 || s.ProxyPort > 65535 {
 		s.ProxyPort = 10808
 	}
+	s.ProxyUser = strings.TrimSpace(s.ProxyUser)
 	if s.SubUpdateHours < 0 {
 		s.SubUpdateHours = 0
 	}
@@ -540,3 +546,22 @@ type StatPing struct {
 	Name   string `json:"name"`
 	Points []int  `json:"points"`
 }
+
+// LocalProxy — порт, логин и пароль локального прокси, как их открывает ядро: порт 0 —
+// прокси выключен. Пока логин и пароль не вписаны оба, хотя бы по ProxyCredMin символов,
+// прокси без них: многие программы не умеют пустой пароль, а логин без пароля ничего не защищает.
+func (s Settings) LocalProxy() (port int, user, pass string) {
+	if s.ProxyOff {
+		return 0, "", ""
+	}
+	if s.ProxyAuth && ProxyCredOK(s.ProxyUser) && ProxyCredOK(s.ProxyPass) {
+		return s.ProxyPort, s.ProxyUser, s.ProxyPass
+	}
+	return s.ProxyPort, "", ""
+}
+
+// ProxyCredMin — минимальная длина логина и пароля локального прокси.
+const ProxyCredMin = 3
+
+// ProxyCredOK — логин или пароль достаточной длины.
+func ProxyCredOK(v string) bool { return utf8.RuneCountInString(v) >= ProxyCredMin }

@@ -50,5 +50,7 @@ func saveSettings(path string, s Settings) error {
 // (applyInputsLocked), перезапуск — только если так не вышло. Подробный лог ядро
 // спрашивает у службы само (logx), ему перезапуск не нужен.
 func needsRestart(a, b Settings) bool {
-	return a.Tun != b.Tun || a.ProxyPort != b.ProxyPort || a.BlockQuic != b.BlockQuic
+	ap, au, apw := a.LocalProxy()
+	bp, bu, bpw := b.LocalProxy()
+	return a.Tun != b.Tun || ap != bp || au != bu || apw != bpw || a.BlockQuic != b.BlockQuic
 }

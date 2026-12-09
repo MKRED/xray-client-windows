@@ -63,7 +63,7 @@ func TestQuicAndProxyPortOnTheFly(t *testing.T) {
 	roundTrip(t, conn, rd, "after quic off/on")
 
 	// Порт прокси: старое соединение живёт, новый порт принимает, старый закрыт
-	if err := e.SetProxyPort(port2); err != nil {
+	if err := e.SetLocal(port2, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	roundTrip(t, conn, rd, "after port change")
@@ -81,7 +81,7 @@ func TestQuicAndProxyPortOnTheFly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	if err := e.SetProxyPort(busy.Addr().(*net.TCPAddr).Port); err == nil {
+	if err := e.SetLocal(busy.Addr().(*net.TCPAddr).Port, "", ""); err == nil {
 		t.Fatal("busy port accepted")
 	}
 	c3 := socksDial(t, port2, echo)
@@ -90,7 +90,7 @@ func TestQuicAndProxyPortOnTheFly(t *testing.T) {
 	roundTrip(t, conn, rd, "end")
 
 	// Выключение прокси
-	if err := e.SetProxyPort(0); err != nil {
+	if err := e.SetLocal(0, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port2), time.Second); err == nil {

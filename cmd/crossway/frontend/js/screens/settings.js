@@ -15,6 +15,7 @@ const pages = {
   metric:['Оценка серверов', st => metricPage(st)],
   speed:['Тест и автопроверка скорости', st => speedPage(st)],
   apps:['Программы через VPN', st => appsPage(st)],
+  proxy:['Локальный прокси', st => proxyPage(st)],
   ru:['Российские сайты напрямую', st => ruPage(st)],
   service:['Служба CrossWay', st => servicePage(st)],
   about:['О программе и обновления', st => aboutPage(st)],
@@ -39,7 +40,7 @@ export function settings(){
    ${row({icon:['home','b'], t:'Локальная сеть мимо VPN', sub:s.lanDirect ? 'Роутер, принтер, NAS и ТВ — напрямую' : 'Выключено: всё идёт через VPN', swKey:'lanDirect', swOn:s.lanDirect})}
    ${row({icon:['bolt','b'], t:'Блокировать QUIC', sub:s.blockQuic ? 'Браузеры идут по TCP, так ровнее через VPN' : 'QUIC разрешён', swKey:'blockQuic', swOn:s.blockQuic})}
    ${row({icon:['shield','b'], t:'TUN', sub:s.tun ? 'Весь трафик компьютера, нужен для выбора программ' : 'Выключен: работает только локальный прокси', swKey:'tun', swOn:s.tun})}
-   ${row({icon:['plug','b'], t:'Локальный прокси', sub:'socks и http на 127.0.0.1, без пароля', extra:`<input class="f port" id="port" value="${s.proxyPort}" inputmode="numeric" aria-label="Порт">`})}
+   ${row({icon:['plug','b'], t:'Локальный прокси', sub:proxySub(s), page:'proxy'})}
   </div>
   <h2>Система</h2>
   <div class="card list">
@@ -50,6 +51,38 @@ export function settings(){
    ${row({icon:['info','n'], t:'О программе и обновления', sub:'Версия ' + esc(st.version) + ' · ' + (upd ? 'скачана v' + esc(u.version) : u.state==='checking' ? 'проверяю…' : 'последняя версия'), page:'about', dot:upd})}
   </div>
   </div>`;
+}
+
+// Локальный прокси: socks5 и http на одном порту (inbound mixed)
+const proxyOn = s => !s.proxyOff;
+export const credOK = v => [...(v||'')].length >= 3;
+const authOK = s => s.proxyAuth && credOK(s.proxyUser) && credOK(s.proxyPass);
+function proxySub(s){
+  if (!proxyOn(s)) return 'Выключен';
+  return 'socks5 и http · 127.0.0.1:' + s.proxyPort + (authOK(s) ? ' · с паролем' : '');
+}
+export const proxyPorts = [10808, 1080, 7890, 2080];
+function proxyPage(st){
+  const s = st.settings, on = proxyOn(s);
+  const auth = s.proxyAuth ? `<div class="it pauth"><label class="${credOK(s.proxyUser) ? '' : 'bad'}"><span class="mt">Логин</span><input class="f" id="pxUser" value="${esc(s.proxyUser||'')}" placeholder="Логин" spellcheck="false" autocomplete="off"><small>Минимум 3 символа</small></label>
+    <label class="${credOK(s.proxyPass) ? '' : 'bad'}"><span class="mt">Пароль</span><span class="pw"><input class="f" id="pxPass" type="${S.pwShow ? 'text' : 'password'}" value="${esc(s.proxyPass||'')}" placeholder="Пароль" autocomplete="new-password"><button data-act="pwShow" title="${S.pwShow ? 'Скрыть' : 'Показать'}">${ic(S.pwShow ? 'eyeOff' : 'eye')}</button></span><small>Минимум 3 символа</small></label></div>` : '';
+  return `<h2>Этот компьютер</h2>
+  <div class="card list">
+   ${row({icon:['plug','b'], t:'Локальный прокси', sub:on ? 'socks5 и http на одном порту' : 'Выключен: программы, настроенные на прокси, не подключатся', swKey:'proxyOn', swOn:on})}
+   ${on ? `<div class="it paddr">
+    <div class="row" style="gap:12px;align-items:center"><label class="addr grow"><span>127.0.0.1:</span><input id="port" value="${s.proxyPort}" maxlength="5" inputmode="numeric" spellcheck="false" aria-label="Порт" title="Изменить порт"><i>${ic('pencil')}</i></label>
+     <button class="cpy" data-act="copyProxy" title="Копировать адрес" aria-label="Копировать адрес">${ic('copy')}</button></div>
+    <div class="row pquick"><span class="mt">Порт:</span>${proxyPorts.map(n=>`<button data-pport="${n}" aria-pressed="${s.proxyPort===n}">${n}</button>`).join('')}<span class="mt">или впишите свой в адрес</span></div>
+    <div class="mt">В программе выберите socks5 или http, подойдёт любой. Для Telegram лучше socks5. Порт меняется без переподключения.</div>
+   </div>
+   ${row({icon:['shield','b'], t:'Логин и пароль', sub:!s.proxyAuth ? 'Выключено' : authOK(s) ? 'Укажите их в программе, без них прокси не пустит' : '<span class="y">Впишите логин и пароль, каждый от 3 символов: до этого прокси пускает без них</span>', swKey:'proxyAuth', swOn:!!s.proxyAuth})}
+   ${auth}` : ''}
+  </div>
+  <h2>Доступ из сети</h2>
+  <div class="card list">
+   ${row({icon:['home','n'], t:'Доступ из локальной сети <span class="soon">В разработке</span>', sub:'Телефон или другой компьютер в этой сети', extra:'<button class="sw" role="switch" aria-checked="false" aria-label="Доступ из локальной сети" disabled></button>'})}
+  </div>
+  ${on ? `  <div class="mt">Всё, что идёт через прокси, идёт через VPN${s.mode==='routes' ? ', в режиме «Маршруты» — по маршруту для прокси' : ''}. «Программы через VPN» к прокси не относятся: их выбирает TUN.</div>` : ''}`;
 }
 
 // Российские сайты: переключатель и базы адресов

@@ -127,7 +127,7 @@ function appsPage(st){
    <div class="seg">${Object.entries(splitNames).map(([k,t])=>`<button data-split="${k}" aria-pressed="${s.split===k}">${t}</button>`).join('')}</div>
    <div class="mt">${s.split==='all'?'Через VPN идёт весь трафик из TUN.':s.split==='only'?'Через VPN идут только эти программы, остальные напрямую, но тоже через TUN.':'Эти программы идут напрямую, остальные через VPN.'} Применяется без переподключения.</div>
    ${s.split==='all' ? '' : `<div class="list" style="margin:0 -16px">${s.apps.length ? s.apps.map(a=>`<div class="it"><div class="grow n2">${esc(a)}</div><button class="x" data-rmapp="${esc(a)}" title="Убрать">${ic('x')}</button></div>`).join('') : '<div class="it mt">Список пуст</div>'}</div>
-   <div class="row"><input class="f" id="appIn" list="procs" placeholder="program.exe или выберите из запущенных" spellcheck="false"><datalist id="procs">${opts.map(p=>`<option value="${esc(p)}">`).join('')}</datalist><button class="btn o" data-act="addApp">Добавить</button></div>`}
+   <div class="row"><input class="f" id="appIn" data-draft list="procs" placeholder="program.exe или выберите из запущенных" spellcheck="false"><datalist id="procs">${opts.map(p=>`<option value="${esc(p)}">`).join('')}</datalist><button class="btn o" data-act="addApp">Добавить</button></div>`}
   </div>
   ${s.tun ? '' : '<div class="mt">TUN выключен: выбор программ заработает, когда его включить.</div>'}
   ${s.mode==='routes' ? '<div class="mt y">Сейчас режим «Маршруты»: программы выбираются в маршрутах на вкладке «Режим». Этот список действует в остальных режимах.</div>' : ''}`;

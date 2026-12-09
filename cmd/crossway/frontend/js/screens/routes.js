@@ -70,7 +70,7 @@ export function routeView(){
   <div class="card col"><div class="row"><div class="grow"><div class="n2">Добавить из запущенных</div><div class="mt">Программа может быть только в одном маршруте</div></div></div>
     <input class="f" id="rFind" placeholder="Поиск: telegram, docker…" value="${esc(S.rFind||'')}" spellcheck="false" autocomplete="off">
     <div id="rProcs" class="col" style="gap:10px">${procsHtml(r)}</div></div>
-  <div class="row"><input class="f" id="rIn" placeholder="Или вручную: program.exe или папка C:\\Games\\" spellcheck="false"><button class="btn o" data-ract="addIn">Добавить</button></div>
+  <div class="row"><input class="f" id="rIn" data-draft placeholder="Или вручную: program.exe или папка C:\\Games\\" spellcheck="false"><button class="btn o" data-ract="addIn">Добавить</button></div>
   <h2>СЕРВЕРЫ · БЛОКИ ПО ПОРЯДКУ</h2>
   ${r.blocks.map((b,i)=>{ const bs = rs?.blocks?.[i], [sl,sc] = blockStatus[bs?.status]||['',''], act = bs?.status==='active' && on, cur = srv(rs?.current);
     return `<div class="card blk pick ${act?'on':''}" data-rblk="${i}" data-flip="rb-${esc(b.id)}"><div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${act?'g':sc}">${esc(blockTypes[b.type]?.[0].toUpperCase()||'')}${on&&sl?' · '+sl:''}</div><div class="nm">${esc(bs?.title||'')}</div></div>

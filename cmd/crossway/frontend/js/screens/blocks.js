@@ -31,9 +31,12 @@ export function blockList(st){
   }).join('') + `<button class="btn o" data-act="addBlock" data-flip="add" style="justify-content:center">${ic('plus')} Добавить блок</button>
   <div class="mt dim" data-flip="addhint">Нажмите на блок, чтобы изменить или удалить его. «Любой рабочий» всегда последний.</div>`;
 }
+// Слова блока: плашки плюс то, что ещё печатается в поле (pend)
+export const kwOf = b => [...(b.keywords||[]), b.pend||''].map(w=>w.trim()).filter(Boolean);
+export const kwChips = b => (b.keywords||[]).map((w,i)=>`<button class="kwc" data-rmkw="${i}" title="Убрать слово">${esc(w)} ×</button>`).join('');
 // Какие серверы подходят под черновик блока (для превью в редакторе; служба считает так же)
 export function blockPreview(st, b){
-  const on = st.servers.filter(x=>!x.off), has = p => (b.keywords||[]).some(w=>w.trim() && p.name.toLowerCase().includes(w.trim().toLowerCase()));
+  const on = st.servers.filter(x=>!x.off), kw = kwOf(b).map(w=>w.toLowerCase()), has = p => kw.some(w=>p.name.toLowerCase().includes(w));
   switch(b.type){
     case 'subKeywords': return on.filter(p=>p.source===b.sub && has(p));
     case 'subscription': return on.filter(p=>p.source===b.sub);
@@ -52,7 +55,7 @@ export function blockPrevHtml(st, b){
   // для блоков по словам показываем и остальные серверы: видно, из чего выбирать и какие слова писать
   const pool = kw ? st.servers.filter(x=>!x.off && (b.type==='allKeywords' || x.source===b.sub)) : null;
   const rest = pool ? pool.filter(p=>!prev.includes(p)) : [];
-  const words = (b.keywords||[]).map(w=>w.trim().toLowerCase()).filter(Boolean);
+  const words = kwOf(b).map(w=>w.toLowerCase());
   const mark = name => { const low = name.toLowerCase(); let i = -1, w = '';
     for (const x of words){ const j = low.indexOf(x); if (j>=0 && (i<0 || j<i)) { i = j; w = x; } }
     return i<0 ? esc(name) : esc(name.slice(0,i))+'<span class="g">'+esc(name.slice(i,i+w.length))+'</span>'+esc(name.slice(i+w.length)); };
@@ -66,7 +69,7 @@ export function blockPrevHtml(st, b){
 }
 export function blockValid(b){
   const needSub = ['subKeywords','subscription','server'].includes(b.type);
-  return (!needSub || b.sub) && (b.type!=='server' || b.server) && (!['subKeywords','allKeywords'].includes(b.type) || b.keywords.some(w=>w.trim()));
+  return (!needSub || b.sub) && (b.type!=='server' || b.server) && (!['subKeywords','allKeywords'].includes(b.type) || kwOf(b).length>0);
 }
 export function blockView(st, v){
   if (v.pick) return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button><h1 class="grow">Новый блок</h1></div>
@@ -79,7 +82,7 @@ export function blockView(st, v){
     <div class="grow"><div class="lbl g">${esc(blockTypes[b.type][0].toUpperCase())}</div><h1 style="margin:0">${v.isNew?'Новый блок':'Настройка блока'}</h1></div>
     <button class="btn" id="blkSave" data-act="saveBlk" ${valid&&!S.busy?'':'disabled'}>Сохранить</button></div>
   ${needSub ? `<div class="card col"><div class="n2">Подписка</div><select class="f" id="blkSub">${subs.length?'':'<option value="">Подписок нет</option>'}${subs.map(x=>`<option value="${esc(x.id)}" ${x.id===b.sub?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
-  ${['subKeywords','allKeywords'].includes(b.type) ? `<div class="card col"><div class="n2">В названии есть любое из слов</div><input class="f" id="blkWords" placeholder="Нидерланды, Германия" value="${esc(b.keywords.join(', '))}" spellcheck="false"><div class="mt">Через запятую, регистр не важен. Выключенные серверы сюда не попадут.</div></div>` : ''}
+  ${['subKeywords','allKeywords'].includes(b.type) ? `<div class="card col"><div class="n2">В названии есть любое из слов</div><label class="kwf" id="blkKw"><span id="blkChips" style="display:contents">${kwChips(b)}</span><input id="blkWords" placeholder="${b.keywords?.length?'ещё слово…':'Нидерланды'}" value="${esc(b.pend||'')}" spellcheck="false"></label><div class="mt">Enter — добавить слово, × — убрать. Регистр не важен. Выключенные серверы сюда не попадут.</div></div>` : ''}
   ${b.type==='mostStable' ? `<div class="card col"><div class="n2">Сколько серверов брать</div><div class="seg">${[3,5,10].map(n=>`<button data-topn="${n}" aria-pressed="${b.topN===n}">Топ-${n}</button>`).join('')}</div><div class="mt">Нужно хотя бы 3 проверки сервера за сутки: служба проверяет серверы в фоне, пока VPN включён.</div></div>` : ''}
   ${b.type==='server' ? `<h2>СЕРВЕР</h2>${subServers.length ? `<div class="card list">${subServers.map(p=>`<div class="it pick ${p.id===b.server?'sel':''}" data-blksrv="${esc(p.id)}"><span class="rad"></span><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}">${esc(p.name)}</div>${p.off?'<div class="mt y">выключен — в блоке не будет работать</div>':''}</div><span class="ping ${pc(p.pingMs)}">${pt(p.pingMs)}</span></div>`).join('')}</div>` : '<div class="mt y">В подписке нет серверов</div>'}` : ''}
   <div id="blkPrev" style="display:contents">${blockPrevHtml(st, b)}</div>

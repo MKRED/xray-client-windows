@@ -3,7 +3,7 @@ import {actions, curSub} from './actions.js';
 import {backend} from './backend.js';
 import {closeDlg, dlgSubmit} from './dialog.js';
 import {render} from './render.js';
-import {blockPrevHtml, blockValid} from './screens/blocks.js';
+import {blockPrevHtml, blockValid, kwChips} from './screens/blocks.js';
 import {loadProcs} from './screens/routes.js';
 import {appsChips, credOK} from './screens/settings.js';
 import {S, act, call, loadQh, markOff, saveSettings} from './state.js';
@@ -11,7 +11,7 @@ import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-rmkw],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -25,9 +25,9 @@ document.addEventListener('click', async e => {
   if (d.maxping){ S.blk.draft.maxPingMs = +d.maxping; render(); return; }
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
   // «+ в слова» у неподходящего сервера: его название целиком дописывается в поле слов
-  if (d.addword && S.blk){ const w = d.addword.trim(), k = S.blk.draft.keywords.map(x=>x.trim()).filter(Boolean);
-    S.blk.draft.keywords = [...k, w]; const inp = $('blkWords'); if (inp) inp.value = S.blk.draft.keywords.join(', ');
-    $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; return; }
+  // «+ в слова» у неподходящего сервера: его название целиком становится плашкой
+  if (d.addword && S.blk){ addKw([d.addword]); return; }
+  if (d.rmkw!=null && S.blk){ S.blk.draft.keywords.splice(+d.rmkw, 1); kwRefresh(); $('blkWords')?.focus(); return; }
   if (d.setpage){ const tab = S.tab; S.set = d.setpage; S.tab = 'settings'; render(true); $('main').scrollTop = 0; if (tab!=='settings') onTab(); else if (d.setpage==='apps') loadProcs(); return; }
   if (d.rowsw){ t.querySelector('.sw')?.click(); return; }
   if (d.pport){ const p = +d.pport; if (p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); return; }
@@ -68,17 +68,34 @@ document.addEventListener('click', async e => {
 // Слова блока: превью и кнопка «Сохранить» обновляются на каждую букву, поле не перерисовывается
 document.addEventListener('input', e => {
   if (e.target.id==='pxUser' || e.target.id==='pxPass') e.target.closest('label').classList.toggle('bad', !credOK(e.target.value));
-  if (e.target.id==='blkWords' && S.blk){ S.blk.draft.keywords = e.target.value.split(',').map(w=>w.trim());
-    $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; }
+  // запятая или Enter превращают напечатанное в плашку; поле не перерисовывается, фокус остаётся
+  if (e.target.id==='blkWords' && S.blk){ const v = e.target.value;
+    if (v.includes(',')){ const parts = v.split(','); e.target.value = parts.pop(); addKw(parts, e.target.value); }
+    else { S.blk.draft.pend = v; kwRefresh(false); } }
 });
 // Поиск по запущенным в «Программах через VPN»: меняется только список, поле не перерисовывается
 document.addEventListener('input', e => {
   if (e.target.id==='aFind' && $('aProcs')){ S.aFind = e.target.value; $('aProcs').innerHTML = appsChips(S.st.settings); }
 });
 document.addEventListener('keydown', e => {
+  if (e.target.id==='blkWords' && S.blk){
+    if (e.key==='Enter' && e.target.value.trim()){ e.preventDefault(); const v = e.target.value; e.target.value = ''; addKw([v]); }
+    else if (e.key==='Backspace' && !e.target.value && S.blk.draft.keywords.length){ S.blk.draft.keywords.pop(); kwRefresh(); }
+  }
   // Enter в поиске: если найдена одна программа — сразу добавить её
   if (e.key==='Enter' && e.target.id==='aFind'){ const b = $('aProcs').querySelectorAll('[data-aadd]'); if (b.length===1) b[0].click(); }
 });
+// Слова блока: добавить плашки (без повторов) и обновить плашки, превью и «Сохранить» без перерисовки поля
+function addKw(words, pend=''){
+  const b = S.blk.draft, have = b.keywords.map(w=>w.toLowerCase());
+  for (const w of words.map(x=>(x||'').trim()).filter(Boolean)) if (!have.includes(w.toLowerCase())){ b.keywords.push(w); have.push(w.toLowerCase()); }
+  b.pend = pend; kwRefresh();
+}
+function kwRefresh(chips=true){
+  const b = S.blk.draft;
+  if (chips && $('blkChips')){ $('blkChips').innerHTML = kwChips(b); $('blkWords').placeholder = b.keywords.length ? 'ещё слово…' : 'Нидерланды'; }
+  $('blkPrev').innerHTML = blockPrevHtml(S.st, b); $('blkSave').disabled = !blockValid(b) || !!S.busy;
+}
 // «Программы через VPN» хранит имена в нижнем регистре, как и раньше при ручном вводе
 export function addApps(names){
   const have = S.st.settings.apps, add = names.map(n=>n.toLowerCase()).filter(n=>!have.includes(n));
@@ -87,7 +104,7 @@ export function addApps(names){
 }
 document.addEventListener('change', e => {
   if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(true); }
-  if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(',').map(w=>w.trim()).filter(Boolean); render(); } // пробелы вокруг слов не копятся при перерисовке
+  if (e.target.id==='blkWords' && S.blk && e.target.value.trim()){ e.target.value = ''; addKw([S.blk.draft.pend]); }
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
   if (e.target.id==='pxUser' || e.target.id==='pxPass'){ const k = e.target.id==='pxUser' ? 'proxyUser' : 'proxyPass', v = e.target.value.trim(); if (v !== (S.st.settings[k]||'')) saveSettings({[k]:v}); }
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }

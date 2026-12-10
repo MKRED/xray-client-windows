@@ -15,7 +15,11 @@ export const actions = {
     S.st = on ? {...S.st, state:'off', uptimeSec:0} : {...S.st, state:'connecting', error:''};
     await busy('power', ()=> call(on?'disconnect':'connect'));
   },
-  async ping(){ await busy('ping', ()=> call('ping')); },
+  async ping(){
+    // значки проверки у серверов сразу, служба убирает их по мере ответов
+    S.st.servers.forEach(s => { if (!s.off) s.checking = true; });
+    await busy('ping', ()=> call('ping'));
+  },
   async refreshAll(){ await busy('refreshAll', async ()=>{ const d = await call('refresh'); toast(S.st?.state==='on' ? `Подписки обновлены: +${d.Added} −${d.Removed}, без переподключения` : 'Подписки обновлены'); }); },
   async refreshOne(){ await busy('refreshOne', async ()=>{ const d = await call('refresh', {id:S.src.sub}); toast(S.st?.state==='on' ? `Обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
   menu(){ S.menu = !S.menu; render(); },

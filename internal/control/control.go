@@ -52,9 +52,10 @@ type Controller struct {
 	stop  chan struct{}
 
 	// Автовыбор сервера
-	mon      chan struct{} // останавливает фоновую проверку текущего ядра
-	selMu    sync.Mutex    // один выбор сервера за раз
-	checking int           // сколько проверок всех серверов идёт сейчас
+	mon      chan struct{}   // останавливает фоновую проверку текущего ядра
+	selMu    sync.Mutex      // один выбор сервера за раз
+	checking int             // сколько проверок всех серверов идёт сейчас
+	probing  map[string]bool // ключи серверов, которых ещё ждёт проверка по кнопке «Пинг»
 	sw       *api.Switch
 	geo      api.Geo
 	geoTried time.Time
@@ -450,7 +451,29 @@ func (c *Controller) Ping(ctx context.Context) error {
 	if e == nil {
 		return errors.New("сначала подключитесь: проверка идёт через ядро")
 	}
-	c.measureAll(e, e.Tags())
+	// Окно показывает значок проверки у каждого сервера, пока до него не дошла очередь.
+	// Только для проверки по кнопке: фоновые раз в 30 с не мигают значками.
+	tags := e.Tags()
+	var keys []string
+	c.mu.Lock()
+	if c.probing == nil {
+		c.probing = map[string]bool{}
+	}
+	for _, t := range tags {
+		if p, ok := e.Profile(t); ok {
+			c.probing[p.Key()] = true
+			keys = append(keys, p.Key())
+		}
+	}
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		for _, k := range keys {
+			delete(c.probing, k)
+		}
+		c.mu.Unlock()
+	}()
+	c.measureAll(e, tags)
 	return nil
 }
 
@@ -487,6 +510,7 @@ func (c *Controller) Status() Status {
 		srv.Up, srv.Down = traffic[srv.ID][0], traffic[srv.ID][1]
 		srv.Q = c.qualityLocked(srv.ID, ping, now)
 		srv.NoSpeed = !c.speedAllowedLocked(e.source)
+		srv.Checking = c.probing[e.p.Key()]
 		st.Servers = append(st.Servers, srv)
 		if e.off == "" && firstOn == "" {
 			firstOn = srv.ID

@@ -94,6 +94,7 @@ body{background:var(--bg);color:var(--t);font:var(--t14)/1.45 "Twemoji Country F
   .sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#cfd3da;transition:left .15s}
   .sw[aria-checked=true]{background:var(--a)}
   .sw[aria-checked=true]::after{left:21px;background:var(--bg)}
+  .spin.chk{width:12px;height:12px;color:var(--m);flex:none;margin:0 6px}
   .spin{width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp 0.8s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
 

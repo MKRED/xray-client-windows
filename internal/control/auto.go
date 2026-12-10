@@ -114,6 +114,7 @@ func (c *Controller) measure(e *engine.Engine, tag string) int {
 	}
 	c.mu.Lock()
 	c.pings[p.Key()] = ms
+	delete(c.probing, p.Key()) // пинг этого сервера уже есть — значок проверки убирается
 	c.recordPingLocked(p.ID(), ms, time.Now())
 	c.mu.Unlock()
 	return ms

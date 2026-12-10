@@ -324,3 +324,40 @@ func TestRoutesStats(t *testing.T) {
 		t.Fatalf("время простаивающему маршруту: %d", a)
 	}
 }
+
+// Кнопка «Пинг»: у сервера значок проверки, пока его пинг не пришёл, потом значок снимается.
+func TestPingShowsChecking(t *testing.T) {
+	portA, portB := freePort(t), freePort(t)
+	srv := ssServers(t, portA, portB)
+	defer srv.Close()
+	slow := new(atomic.Int64)
+	proxyB := delayProxy(t, portB, slow)
+
+	dir := looseTempDir(t)
+	s := Defaults()
+	s.Tun, s.ProxyPort = false, freePort(t)
+	saveSettings(dir+"/settings.json", s)
+	c := New(dir, "test", false)
+	defer c.Close()
+	c.AddLinks(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#A\nss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#B", portA, proxyB))
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	checking := func(name string) bool {
+		for _, sv := range c.Status().Servers {
+			if sv.Name == name {
+				return sv.Checking
+			}
+		}
+		t.Fatalf("нет сервера %s", name)
+		return false
+	}
+	slow.Store(1500)
+	done := make(chan struct{})
+	go func() { c.Ping(context.Background()); close(done) }()
+	waitFor(t, "A проверен, B ещё ждёт", func() bool { return !checking("A") && checking("B") })
+	<-done
+	if checking("A") || checking("B") {
+		t.Fatal("значок проверки остался")
+	}
+}

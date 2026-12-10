@@ -372,8 +372,9 @@ type Server struct {
 	PingMs   int     `json:"pingMs"` // 0 — не проверялся, -1 — недоступен
 	Up       int64   `json:"up"`
 	Down     int64   `json:"down"`
-	Q        Quality `json:"q"`                 // качество; окно показывает его в режиме «Качество»
-	NoSpeed  bool    `json:"noSpeed,omitempty"` // тест скорости запрещён в подписке
+	Q        Quality `json:"q"`                  // качество; окно показывает его в режиме «Качество»
+	NoSpeed  bool    `json:"noSpeed,omitempty"`  // тест скорости запрещён в подписке
+	Checking bool    `json:"checking,omitempty"` // идёт проверка пинга по кнопке «Пинг»: окно крутит значок вместо пинга
 }
 
 // Quality — оценка сервера 0–100, как Quality.kt в Android-версии.

@@ -52,9 +52,10 @@ type Controller struct {
 	stop  chan struct{}
 
 	// Автовыбор сервера
-	mon      chan struct{} // останавливает фоновую проверку текущего ядра
-	selMu    sync.Mutex    // один выбор сервера за раз
-	checking int           // сколько проверок всех серверов идёт сейчас
+	mon      chan struct{}   // останавливает фоновую проверку текущего ядра
+	selMu    sync.Mutex      // один выбор сервера за раз
+	checking int             // сколько проверок всех серверов идёт сейчас
+	probing  map[string]bool // ключи серверов, которых ещё ждёт проверка по кнопке «Пинг»
 	sw       *api.Switch
 	geo      api.Geo
 	geoTried time.Time
@@ -443,14 +444,52 @@ func cleanApps(in []string) []string {
 }
 
 // Ping проверяет задержку всех серверов через запущенное ядро.
-func (c *Controller) Ping(ctx context.Context) error {
+func (c *Controller) Ping(ctx context.Context) error { return c.PingSome(ctx, "", "") }
+
+// PingSome проверяет пинг: sub — только серверы этой подписки (страница подписки),
+// id — только этот сервер (страница сервера), оба пустые — все серверы.
+func (c *Controller) PingSome(ctx context.Context, sub, id string) error {
 	c.mu.Lock()
 	e := c.e
 	c.mu.Unlock()
 	if e == nil {
 		return errors.New("сначала подключитесь: проверка идёт через ядро")
 	}
-	c.measureAll(e, e.Tags())
+	// Окно показывает значок проверки у каждого сервера, пока до него не дошла очередь.
+	// Только для проверки по кнопке: фоновые раз в 30 с не мигают значками.
+	c.mu.Lock()
+	tags := e.Tags()
+	if sub != "" || id != "" {
+		want := map[string]bool{}
+		for _, en := range c.entriesLocked() {
+			if en.off == "" && (id != "" && en.p.ID() == id || id == "" && en.source == sub) {
+				want[en.p.Key()] = true
+			}
+		}
+		tags = slices.DeleteFunc(tags, func(t string) bool {
+			p, ok := e.Profile(t)
+			return !ok || !want[p.Key()]
+		})
+	}
+	var keys []string
+	if c.probing == nil {
+		c.probing = map[string]bool{}
+	}
+	for _, t := range tags {
+		if p, ok := e.Profile(t); ok {
+			c.probing[p.Key()] = true
+			keys = append(keys, p.Key())
+		}
+	}
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		for _, k := range keys {
+			delete(c.probing, k)
+		}
+		c.mu.Unlock()
+	}()
+	c.measureAll(e, tags)
 	return nil
 }
 
@@ -487,6 +526,7 @@ func (c *Controller) Status() Status {
 		srv.Up, srv.Down = traffic[srv.ID][0], traffic[srv.ID][1]
 		srv.Q = c.qualityLocked(srv.ID, ping, now)
 		srv.NoSpeed = !c.speedAllowedLocked(e.source)
+		srv.Checking = c.probing[e.p.Key()]
 		st.Servers = append(st.Servers, srv)
 		if e.off == "" && firstOn == "" {
 			firstOn = srv.ID
@@ -639,7 +679,13 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		}
 		return nil, c.SetSplit(p.Mode, p.Apps)
 	case "ping":
-		return nil, c.Ping(ctx)
+		var p struct{ Sub, ID string }
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, err
+			}
+		}
+		return nil, c.PingSome(ctx, p.Sub, p.ID)
 	case "setMode":
 		var p struct{ Mode string }
 		if err := json.Unmarshal(params, &p); err != nil {

@@ -92,7 +92,7 @@ export const qCls = q => !q ? 'na' : q.score<=0 ? 'na' : !q.complete ? 'part' : 
 export const qWord = q => !q.complete ? 'Неполная оценка' : q.score>=80 ? 'Отличное качество' : q.score>=50 ? 'Среднее качество' : q.score>0 ? 'Низкое качество' : 'Недоступен';
 export const qPill = (s, big) => `<span class="qp ${qCls(s.pingMs<0?null:s.q)}${big?' big':''}" title="Качество ${s.q.score} из 100${s.q.complete?'':' (без свежего замера скорости — максимум 50)'}">${s.pingMs<0?'0':qLabel(s.q)}</span>`;
 // метрика сервера справа в строке: пилюля качества или пинг
-export const metric = (st, s, big) => isQ(st) ? qPill(s, big) : `<span class="ping ${pc(s.pingMs)}"${big?' style="font-size:var(--t20)"':''}>${pt(s.pingMs)}</span>`;
+export const metric = (st, s, big) => s.checking ? `<span class="spin chk" title="Проверяю пинг"></span>` : isQ(st) ? qPill(s, big) : `<span class="ping ${pc(s.pingMs)}"${big?' style="font-size:var(--t20)"':''}>${pt(s.pingMs)}</span>`;
 export const qSub = s => (s.q?.mbps ? mbps(s.q.mbps) : 'скорость не измерялась') + ' · ' + pt(s.pingMs);
 export function agoMs(ms){
   const m = Math.floor((Date.now()-ms)/60000);

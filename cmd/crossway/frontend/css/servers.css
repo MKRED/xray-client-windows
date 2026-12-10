@@ -30,6 +30,12 @@
     .ib2{all:unset;cursor:pointer;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--m)}
     .ib2:hover{background:var(--chip)}.ib2[disabled]{opacity:.3;cursor:default}
     .types .it{align-items:flex-start}
+    /* Слова блока: зелёные плашки, как красные «Исключать по словам» в подписке */
+    .kwl{display:flex;flex-wrap:wrap;gap:8px}
+    .kwc{all:unset;cursor:pointer;padding:6px 12px;border-radius:999px;background:var(--abg);color:var(--at);font-size:var(--t13);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .kwc:hover{background:#24382c}
+    .kwc.add{background:none;border:1px solid #3A3F4A;color:var(--m)}
+    .kwc.add:hover{border-color:var(--m);color:var(--t)}
 
     /* Маршруты: карточка с цветной полоской, как на главной */
     .rc{display:flex;gap:14px}

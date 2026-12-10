@@ -5,6 +5,7 @@ import {render} from './render.js';
 import {S, act, busy, call, refresh, saveSettings} from './state.js';
 import {$, plural, toast} from './ui.js';
 import {deleteRouteBlock, saveRouteBlock} from './screens/routes.js';
+import {kwOf} from './screens/blocks.js';
 import {appsChips} from './screens/settings.js';
 
 export const curSub = () => S.st.settings.subscriptions.find(x=>x.id===S.src.sub);
@@ -20,7 +21,8 @@ export const actions = {
     // на странице подписки — только её серверы, на странице сервера — только он
     const p = S.src?.srv ? {id:S.src.srv} : S.src?.sub ? {sub:S.src.sub} : {};
     S.st.servers.forEach(s => { if (!s.off && (p.id ? s.id===p.id : p.sub ? s.source===p.sub : true)) s.checking = true; });
-    await busy('ping', ()=> call('ping', p));
+    // без busy: остальные кнопки (например «Обновить») не мигают серым, пока служба отвечает
+    render(); try { await call('ping', p); } catch {} await refresh();
   },
   async refreshAll(){ await busy('refreshAll', async ()=>{ const d = await call('refresh'); toast(S.st?.state==='on' ? `Подписки обновлены: +${d.Added} −${d.Removed}, без переподключения` : 'Подписки обновлены'); }); },
   async refreshOne(){ await busy('refreshOne', async ()=>{ const d = await call('refresh', {id:S.src.sub}); toast(S.st?.state==='on' ? `Обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
@@ -94,10 +96,10 @@ export const actions = {
   qReset(){ return saveSettings({qSpeedMax:50, qPingFull:50, qPingZero:500}, 'Шкала качества по умолчанию'); },
   addBlock(){ S.blk = {pick:true}; render(); $('main').scrollTop = 0; },
   blkBack(){ S.blk = null; render(); },
-  async saveBlk(){ const b = S.blk.draft;
-    if (S.blk.route){ const {route, isNew} = S.blk; S.blk = null; return saveRouteBlock(route, {...b, keywords:b.keywords.map(w=>w.trim()).filter(Boolean)}, isNew); }
+  async saveBlk(){ const b = {...S.blk.draft, keywords:kwOf(S.blk.draft)};
+    if (S.blk.route){ const {route, isNew} = S.blk; S.blk = null; return saveRouteBlock(route, b, isNew); }
     S.busy='saveBlk'; render();
-    try { await call('saveBlock', {...b, keywords:b.keywords.map(w=>w.trim()).filter(Boolean)}); toast(S.blk.isNew?'Блок добавлен':'Блок сохранён'); S.blk = null; } catch {}
+    try { await call('saveBlock', b); toast(S.blk.isNew?'Блок добавлен':'Блок сохранён'); S.blk = null; } catch {}
     S.busy=''; await refresh(); },
   delBlk(){ const b = S.blk.draft, route = S.blk.route; dialog({title:'Удалить блок?', text:'Серверы останутся, исчезнет только правило выбора.', ok:'Удалить', danger:true}, async () => { S.blk = null; if (route) return deleteRouteBlock(route, b.id); S.st.settings.blocks = S.st.settings.blocks.filter(x=>x.id!==b.id); S.st.blocks = (S.st.blocks||[]).filter(x=>x.id!==b.id); render(true); await call('deleteBlock', {id:b.id}); toast('Блок удалён'); }); },
 };

@@ -53,7 +53,7 @@ export function subView(st, id){
     <button class="sw" role="switch" data-nospeed="${esc(id)}" aria-checked="${!b.noSpeedTest}" aria-label="Тест скорости разрешён"></button></div>
   <h2>ИСКЛЮЧАТЬ ПО СЛОВАМ</h2>
   <div class="wchips">${b.exclude.map(w=>`<button class="wchip" data-rmword="${esc(w)}" title="Убрать">${esc(w)} ×</button>`).join('')}<button class="wchip add" data-act="addWord">+ слово</button></div>
-  <div class="row"><h2 class="grow" style="margin:6px 0 -4px">СЕРВЕРЫ · ${mine.length}</h2><button class="btn o s" data-act="ping" ${!on||S.busy?'disabled':''} title="${on?'':'Сначала подключитесь'}">${S.busy==='ping'?'Проверяю…':'Пинг'}</button>
+  <div class="row"><h2 class="grow" style="margin:6px 0 -4px">СЕРВЕРЫ · ${mine.length}</h2><button class="btn o s" data-act="ping" ${!on||S.busy||mine.some(x=>x.checking)?'disabled':''} title="${on?'':'Сначала подключитесь'}">${mine.some(x=>x.checking)?'Проверяю…':'Пинг'}</button>
     <button class="btn o s" data-act="speedSub" ${!on||st.speed||b.noSpeedTest||!act.length?'disabled':''} title="${b.noSpeedTest?'Тест скорости запрещён для этой подписки':on?'Проверить скорость серверов подписки по одному':'Сначала подключитесь'}">Скорость</button></div>
   ${runPanel(mine.map(x=>x.id))}
   ${mine.length?`<div class="card list">${mine.map(p=>{ const r = st.speed, now = r?.current===p.id, queued = r && !now && r.ids.indexOf(p.id) > r.index;
@@ -83,7 +83,7 @@ export function srvView(st, id){
   ${cur && on ? `<div class="card row" style="background:var(--abg);border-color:#2b4a36"><span class="dot g"></span><div class="n2 g grow">Сейчас подключено через этот сервер</div></div>`:''}
   ${isQ(st) ? qualityCard(p) : `<div class="tiles">${tile(p.pingMs<0?'нет':p.pingMs||'—','пинг сейчас',pc(p.pingMs),p.pingMs>0?' мс':'')}${tile(p.q.uptime>=0?p.q.uptime:'—','доступен, 24 ч','',p.q.uptime>=0?'%':'')}${tile(p.q.mbps?mbps(p.q.mbps).replace(' Мбит/с',''):'—', p.q.mbps?'Мбит/с · '+agoMs(p.q.at):'скорость')}</div>`}
   <div class="row"><button class="btn grow" data-act="useSrv" ${cur||p.off?'disabled':''}>${cur?(on?'Подключено':'Выбран'):'Подключиться через него'}</button>
-    <button class="btn o grow" data-act="ping" ${!on||S.busy?'disabled':''} title="${on?'':'Сначала подключитесь'}">${S.busy==='ping'?'Проверяю…':'Проверить пинг'}</button></div>
+    <button class="btn o grow" data-act="ping" ${!on||S.busy||p.checking?'disabled':''} title="${on?'':'Сначала подключитесь'}">${p.checking?'Проверяю…':'Проверить пинг'}</button></div>
   ${st.speed?.ids.includes(id) ? runPanel([id]) : `<div class="col" style="gap:6px"><button class="btn o" data-speed="${esc(id)}" ${!on||st.speed||p.off||p.noSpeed?'disabled':''}>${ic('bolt')}Проверить скорость</button>
     <div class="mt dim" style="text-align:center">${p.noSpeed?'Тест скорости запрещён в настройках подписки':!on?'Скорость меряется через ядро — сначала подключитесь':st.speed?'Идёт другая проверка скорости':'≈ '+st.settings.speedTestMb+' МБ трафика · 5–15 секунд. VPN и открытые соединения не прерываются'}</div></div>`}
   ${history(p)}

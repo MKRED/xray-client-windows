@@ -94,7 +94,7 @@ export function routeView(){
   const r = routes().find(x=>x.id===S.route);
   if (!r) { S.route = null; return ''; }
   const rs = stateOf(r.id), on = live();
-  return `<div class="scr"><div class="hd"><button class="sq" data-ract="back" title="Назад">${ic('back')}</button>
+  return `<div class="scr"><div class="hd"><button class="ib" data-ract="back" aria-label="Назад">${ic('back')}</button>
     <div class="grow" style="min-width:0"><div class="lbl ttl-l" style="color:${esc(r.color)}">МАРШРУТ</div><input class="f ttl" id="rName" value="${esc(r.name)}" spellcheck="false" aria-label="Название маршрута"></div></div>
   <div class="row" style="gap:10px;flex-wrap:wrap">${routeColors.map(c=>`<button class="dotc ${c===r.color?'on':''}" data-rcolor="${c}" style="background:${c}" aria-label="Цвет"></button>`).join('')}</div>
   <h2>ПРОГРАММЫ · ${r.apps.length}</h2>

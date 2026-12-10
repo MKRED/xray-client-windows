@@ -360,6 +360,16 @@ func TestPingShowsChecking(t *testing.T) {
 	if checking("A") || checking("B") {
 		t.Fatal("значок проверки остался")
 	}
+	// Из окна «Пинг» отвечает сразу: проверка в фоне, иначе канал окна занят и статус
+	// с пингами по одному не доходит до конца проверки
+	start0 := time.Now()
+	if _, err := c.Handle(context.Background(), "ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start0); d > 500*time.Millisecond || !checking("B") {
+		t.Fatalf("ping из окна ждал проверку: %v, B checking=%v", d, checking("B"))
+	}
+	waitFor(t, "фоновая проверка закончилась", func() bool { return !checking("A") && !checking("B") })
 	// Страница сервера: только он, медленный B не ждём
 	idA := ""
 	for _, sv := range c.Status().Servers {

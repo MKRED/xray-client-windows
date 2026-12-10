@@ -18,7 +18,8 @@
     .act{all:unset;cursor:pointer;background:var(--s);border:1px solid var(--b);border-radius:14px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:var(--t13);text-align:center}
     .act:hover{background:#1c2027}.act[disabled]{opacity:.5;cursor:default}
     .act svg{color:var(--at)}
-    .wchips{display:flex;flex-wrap:wrap;gap:8px}
+    /* фон и рамка, как FlowChips на телефоне */
+    .wchips{display:flex;flex-wrap:wrap;gap:8px;background:var(--s);border:1px solid var(--b);border-radius:14px;padding:10px}
     .wchip{all:unset;cursor:pointer;padding:6px 12px;border-radius:999px;background:var(--ebg);color:var(--e);font-size:var(--t13)}
     .wchip.add{background:none;border:1px solid #3A3F4A;color:var(--m)}
     .kvv{font-size:var(--t13);text-align:right;word-break:break-all;max-width:65%;user-select:text}

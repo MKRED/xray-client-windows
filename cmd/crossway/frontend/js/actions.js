@@ -20,7 +20,8 @@ export const actions = {
     // на странице подписки — только её серверы, на странице сервера — только он
     const p = S.src?.srv ? {id:S.src.srv} : S.src?.sub ? {sub:S.src.sub} : {};
     S.st.servers.forEach(s => { if (!s.off && (p.id ? s.id===p.id : p.sub ? s.source===p.sub : true)) s.checking = true; });
-    await busy('ping', ()=> call('ping', p));
+    // без busy: остальные кнопки (например «Обновить») не мигают серым, пока служба отвечает
+    render(); try { await call('ping', p); } catch {} await refresh();
   },
   async refreshAll(){ await busy('refreshAll', async ()=>{ const d = await call('refresh'); toast(S.st?.state==='on' ? `Подписки обновлены: +${d.Added} −${d.Removed}, без переподключения` : 'Подписки обновлены'); }); },
   async refreshOne(){ await busy('refreshOne', async ()=>{ const d = await call('refresh', {id:S.src.sub}); toast(S.st?.state==='on' ? `Обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },

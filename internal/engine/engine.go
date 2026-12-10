@@ -43,15 +43,15 @@ type Engine struct {
 	servers map[string]links.Profile // тег → профиль
 	nextID  int
 	started time.Time
-	routes  []string                 // теги правил RouteRules в ядре
-	gen     int                      // поколение этих правил
-	self    map[string]*atomic.Int64 // тег → байты, скачанные самой службой (тест скорости)
-	bal     map[string]bool          // балансировщики маршрутов, уже созданные в ядре
+	routes  []string              // теги правил RouteRules в ядре
+	gen     int                   // поколение этих правил
+	self    map[string]*selfCount // тег → трафик самой службы: пинг, тест скорости, обновления
+	bal     map[string]bool       // балансировщики маршрутов, уже созданные в ядре
 }
 
 // Start запускает ядро со всеми серверами. Первый сервер становится текущим.
 func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
-	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*atomic.Int64{}, bal: map[string]bool{}}
+	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*selfCount{}, bal: map[string]bool{}}
 	for _, t := range o.Routes.Balancers() {
 		e.bal[t] = true
 	}
@@ -447,23 +447,35 @@ func (e *Engine) client(tag string) *http.Transport {
 		DisableKeepAlives:     true,
 		ResponseHeaderTimeout: 10 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			dest, err := xnet.ParseDestination(network + ":" + addr)
-			if err != nil {
-				return nil, err
-			}
-			e.mu.Lock()
-			inst := e.inst
-			e.mu.Unlock()
-			if inst == nil {
-				return nil, errors.New("ядро остановлено")
-			}
-			return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
+			return e.Dial(ctx, tag, network, addr)
 		},
 	}
 }
 
+// selfCount — байты, которые служба сама гоняет через исходящий: их видят счётчики ядра,
+// но это не трафик человека.
+type selfCount struct{ up, down atomic.Int64 }
+
+type countedConn struct {
+	net.Conn
+	n *selfCount
+}
+
+func (c countedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.n.down.Add(int64(n))
+	return n, err
+}
+
+func (c countedConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.n.up.Add(int64(n))
+	return n, err
+}
+
 // Dial открывает соединение через исходящий tag работающего ядра: сервер, DirectTag
-// (напрямую; при TUN — через основной адаптер, мимо TUN) или BlockTag.
+// (напрямую; при TUN — через основной адаптер, мимо TUN) или BlockTag. Всё, что по нему
+// прошло, попадает в SelfBytes.
 func (e *Engine) Dial(ctx context.Context, tag, network, addr string) (net.Conn, error) {
 	dest, err := xnet.ParseDestination(network + ":" + addr)
 	if err != nil {
@@ -471,11 +483,20 @@ func (e *Engine) Dial(ctx context.Context, tag, network, addr string) (net.Conn,
 	}
 	e.mu.Lock()
 	inst := e.inst
+	cnt := e.self[tag]
+	if cnt == nil {
+		cnt = new(selfCount)
+		e.self[tag] = cnt
+	}
 	e.mu.Unlock()
 	if inst == nil {
 		return nil, errors.New("ядро остановлено")
 	}
-	return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
+	cn, err := core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
+	if err != nil {
+		return nil, err
+	}
+	return countedConn{cn, cnt}, nil
 }
 
 // Ping меряет задержку HTTP-запроса через сервер tag.
@@ -519,13 +540,6 @@ var SpeedURL = "https://speed.cloudflare.com/__down?bytes=%d"
 // Соединение отдельное: TUN, текущий сервер и чужие соединения не затрагиваются.
 // Скачанное учитывается в SelfBytes, чтобы статистика не считала его трафиком человека.
 func (e *Engine) Download(ctx context.Context, tag string, size int64, limit time.Duration, progress func(bytes int64, mbps float64)) (float64, error) {
-	e.mu.Lock()
-	cnt := e.self[tag]
-	if cnt == nil {
-		cnt = new(atomic.Int64)
-		e.self[tag] = cnt
-	}
-	e.mu.Unlock()
 	c := &http.Client{Transport: e.client(tag)}
 	outer := ctx
 	ctx, cancel := context.WithCancel(ctx)
@@ -560,7 +574,6 @@ func (e *Engine) Download(ctx context.Context, tag string, size int64, limit tim
 				defer deadline.Stop()
 			}
 			got += int64(n)
-			cnt.Add(int64(n))
 			if progress != nil && now.Sub(last) >= 250*time.Millisecond {
 				last = now
 				progress(got, mbps(got, now.Sub(start)))
@@ -583,14 +596,15 @@ func (e *Engine) Download(ctx context.Context, tag string, size int64, limit tim
 	return mbps(got, elapsed), nil
 }
 
-// SelfBytes — сколько скачала через tag сама служба (тесты скорости) с запуска ядра.
-func (e *Engine) SelfBytes(tag string) int64 {
+// SelfBytes — сколько отдала и получила через tag сама служба (пинг, тест скорости,
+// обновления) с запуска ядра.
+func (e *Engine) SelfBytes(tag string) (up, down int64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if c := e.self[tag]; c != nil {
-		return c.Load()
+		return c.up.Load(), c.down.Load()
 	}
-	return 0
+	return 0, 0
 }
 
 func hasKey(m map[string]links.Profile, k string) bool {

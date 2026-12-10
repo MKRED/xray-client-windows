@@ -11,7 +11,7 @@ import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -43,6 +43,7 @@ document.addEventListener('click', async e => {
     return act(()=>{ const b = S.st.settings.subscriptions.find(x=>x.id===d.nospeed); if (b) b.noSpeedTest = !allow; S.st.servers.forEach(x=>{ if (x.source===d.nospeed) x.noSpeed = !allow; }); }, ()=>call('updateSubscription', {id:d.nospeed, noSpeedTest:!allow})); }
   if (d.lvl){ S.lvl = d.lvl; render(); return; }
   if (d.period){ S.statsPeriod = d.period; render(true); return; }
+  if (d.sroute){ S.statsRoute = d.sroute; render(true); return; }
   if (d.statsall){ S.statsAll[d.statsall] = !S.statsAll[d.statsall]; render(true); return; }
   if (d.srv){ if (d.srv===S.st.current) return; return act(()=>{ S.st.current = d.srv; }, async ()=>{ await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); }); }
   if (d.mode){ if (d.mode===S.st.settings.mode) return; return act(()=>{ S.st.settings.mode = d.mode; if (d.mode!=='manual') S.st.checking = true; }, async ()=>{ await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : d.mode==='routes' ? 'Каждая группа программ идёт своим маршрутом, без переподключения' : d.mode==='priority' ? 'Служба выбирает по блокам приоритета' : 'Сервер выбираете вы'); }); }

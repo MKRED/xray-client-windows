@@ -106,7 +106,7 @@ function traffic(){
 function top(){
   const d = S.stats; if (!d) return cardHead('Топ серверов за ' + periodName()) + loading();
   const p = d.periods[S.statsPeriod] || {top:[], totalSec:0}, total = Math.max(1, p.totalSec);
-  return cardHead('Топ серверов за ' + periodName(), 'время · трафик') + (p.top.length ? p.top.map((s, i) => {
+  return cardHead('Топ серверов за ' + periodName(), d.pings ? 'время с трафиком · трафик' : 'время · трафик') + (p.top.length ? p.top.map((s, i) => {
     const share = Math.floor(s.seconds * 100 / total);
     return `<div class="tp${i===0?' first':''}"><span class="rk">${i+1}</span><div class="grow col2">
       <div class="r1"><span class="ell">${esc(s.name)}</span><span class="mt">${share}%</span></div>
@@ -115,8 +115,31 @@ function top(){
     : `<div class="mt">Пока не было подключений за этот период.</div>`);
 }
 
+// В «Маршрутах» у каждого маршрута свой сервер: строка на маршрут, график — выбранного
+function routePings(d){
+  const hint = `проверки каждые ${d.checkSec || 30} с`;
+  if (!d.pings.length) return cardHead('Пинг по маршрутам', hint) + `<div class="mt">${d.on ? 'Маршрутов пока нет.' : 'Подключитесь — здесь появится пинг сервера каждого маршрута.'}</div>`;
+  const sel = d.pings.find(p=>p.routeId===S.statsRoute && p.id) || d.pings.find(p=>p.id && p.points.length) || d.pings.find(p=>p.id);
+  const avgOf = pts => { const ok = pts.filter(v=>v>0); return ok.length ? Math.round(ok.reduce((a,b)=>a+b, 0) / ok.length) : null; };
+  const rows = d.pings.map(p => {
+    const a = avgOf(p.points), last = p.points[p.points.length-1];
+    const right = !p.id ? `<span class="mt">${p.fallback==='direct' ? 'напрямую' : 'без интернета'}</span>`
+      : a==null ? `<span class="mt">${p.points.length ? 'не отвечает' : 'ещё не проверялся'}</span>` : `<b class="${last<0?'y':''}">${a} мс</b>`;
+    return `<button class="rp${p===sel?' on':''}" ${p.id?`data-sroute="${esc(p.routeId)}"`:'disabled'} aria-pressed="${p===sel}">
+      <i style="background:${esc(p.color||'var(--a)')}"></i><span class="col2 grow"><span class="ell">${esc(p.route)}</span><span class="mt ell">${p.id ? esc(p.name) : 'нет рабочих серверов'}</span></span>${right}</button>`;
+  }).join('');
+  if (!sel) return cardHead('Пинг по маршрутам', hint) + `<div class="rps">${rows}</div>`;
+  const pts = sel.points, ok = pts.filter(v=>v>0), loss = pts.length ? Math.floor((pts.length - ok.length) * 100 / pts.length) : 0;
+  return cardHead('Пинг по маршрутам', hint) + `<div class="rps">${rows}</div>` +
+    (pts.length ? `<div class="mt">${esc(sel.route)} · ${esc(sel.name)}</div>
+    <div class="vals">${val(avgOf(pts) ?? '—', 'средний, мс', 'dn')}${val(ok.length ? Math.min(...ok) : '—', 'мин')}${val(ok.length ? Math.max(...ok) : '—', 'макс')}${val(loss+'%', 'потери', loss ? 'y' : '')}</div>` +
+    chart([{values:pts.map(v=>v>0?v:null), color:'var(--at)'}], 60, 80, pts.map((v,i)=>v>0?-1:i).filter(i=>i>=0), m => m+' мс')
+    : `<div class="mt">Данные по «${esc(sel.route)}» появятся после первой проверки.</div>`);
+}
+
 function ping(){
   const d = S.stats, cur = d?.ping;
+  if (d?.pings) return routePings(d);
   const title = 'Пинг' + (cur ? ' · ' + cur.name : '');
   if (!d) return cardHead('Пинг') + loading();
   const hint = `проверки каждые ${d.checkSec || 30} с`;

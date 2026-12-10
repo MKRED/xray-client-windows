@@ -14,6 +14,7 @@ import (
 
 	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/engine"
+	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
 // Статистика, как Stats.kt в Android-версии: скорость, трафик по дням, время на серверах,
@@ -63,8 +64,8 @@ type statsFile struct {
 // sampler — счётчики ядра на прошлой секунде, чтобы считать прирост.
 type sampler struct {
 	e       *engine.Engine
-	prev    map[string][2]int64 // тег → [отдача, загрузка]
-	self    map[string]int64    // тег → скачано тестами скорости
+	prev    map[string][2]int64 // тег → [отдача, загрузка] по счётчикам ядра
+	self    map[string][2]int64 // тег → [отдача, загрузка] самой службы
 	speed   [][2]int64
 	session [2]int64
 }
@@ -185,7 +186,7 @@ func switchKind(reason, cause string) string {
 
 // startSamplerLocked начинает считать скорость и трафик нового подключения.
 func (c *Controller) startSamplerLocked(e *engine.Engine, stop chan struct{}) {
-	c.smp = &sampler{e: e, prev: map[string][2]int64{}, self: map[string]int64{}}
+	c.smp = &sampler{e: e, prev: map[string][2]int64{}, self: map[string][2]int64{}}
 	c.acWin, c.acTag = nil, ""
 	go func() {
 		t := time.NewTicker(time.Second)
@@ -215,6 +216,7 @@ func (c *Controller) sampleLocked(now time.Time) {
 	h := c.histLocked()
 	cur := s.e.Current()
 	active := c.activeTagsLocked(s.e) // время — серверам, через которые идут новые соединения
+	routes := c.s.Mode == api.ModeRoutes
 	hour := now.Truncate(time.Hour).Unix()
 	var down, up int64
 	seen := map[string]bool{}
@@ -224,19 +226,29 @@ func (c *Controller) sampleLocked(now time.Time) {
 			continue
 		}
 		seen[tag] = true
+		// Пинг, тест скорости и обновления идут через этот же сервер — это не трафик человека
+		// Ядро считает байты не точно так же, как служба свои: отданного по счётчику ядра
+		// выходит меньше, чем записала служба, и вычитание съедало бы отдачу программ.
+		// Поэтому вычитается только загрузка (пинг, тест скорости, обновления) —
+		// посекундно и не ниже нуля; отдача пинга — сотни байт, она остаётся в счёте
+		su, sd := s.e.SelfBytes(tag)
 		u, d := s.e.Traffic(tag)
-		old := s.prev[tag]
-		s.prev[tag] = [2]int64{u, d}
-		du, dd := max(0, u-old[0]), max(0, d-old[1])
-		// Тест скорости качает через этот же сервер — это не трафик человека
-		self := s.e.SelfBytes(tag)
-		dd = max(0, dd-(self-s.self[tag]))
-		s.self[tag] = self
+		old, was := s.prev[tag], s.self[tag]
+		s.prev[tag], s.self[tag] = [2]int64{u, d}, [2]int64{su, sd}
+		selfNow := su - was[0] + sd - was[1]
+		du, dd := max(0, u-old[0]), max(0, d-old[1]-(sd-was[1]))
 		up, down = up+du, down+dd
 		if tag == cur {
 			c.feedAutoLocked(cur, dd, du)
 		}
 		on := slices.Contains(active, tag)
+		if routes && (du+dd == 0 || selfNow > 0 && du+dd < 2048+selfNow/2) {
+			// В «Маршрутах» серверов несколько сразу: время — только секундам, когда
+			// программы маршрута что-то передавали, иначе сумма набегает больше суток.
+			// Ядро считает байты не совсем так, как служба свои (пинг), поэтому в секунду
+			// проверки мелкий остаток за трафик программ не принимается
+			on = false
+		}
 		if !on && du == 0 && dd == 0 {
 			continue
 		}
@@ -352,23 +364,48 @@ func (c *Controller) Stats() api.Stats {
 		}
 		names[id] = e.p.Name
 	}
-	if c.e != nil {
-		if p, ok := c.e.Profile(c.e.Current()); ok {
-			cur = p.ID()
-		}
-	} else if _, ok := names[c.s.Selected]; ok {
-		cur = c.s.Selected
-	}
-	if cur != "" {
-		pts := h.Pings[cur]
+	pingOf := func(id string) api.StatPing {
+		pts := h.Pings[id]
 		if len(pts) > 60 {
 			pts = pts[len(pts)-60:]
 		}
-		ping := &api.StatPing{ID: cur, Name: cmp.Or(names[cur], h.Names[cur]), Points: make([]int, len(pts))}
+		ping := api.StatPing{ID: id, Name: cmp.Or(names[id], h.Names[id]), Points: make([]int, len(pts))}
 		for i, p := range pts {
 			ping.Points[i] = int(p[1])
 		}
-		out.Ping = ping
+		return ping
+	}
+	switch {
+	case c.s.Mode == api.ModeRoutes:
+		// «Текущий сервер» обычных режимов маршрутам не нужен: у каждого свой
+		if c.e != nil {
+			for _, r := range c.s.Routes {
+				t := c.e.RouteTarget(xconf.RouteTag(r.ID))
+				var ping api.StatPing
+				if p, ok := c.e.Profile(t); ok {
+					ping = pingOf(p.ID())
+				} else {
+					ping = api.StatPing{Points: []int{}, Fallback: api.FallbackBlock}
+					if t == xconf.DirectTag {
+						ping.Fallback = api.FallbackDirect
+					}
+				}
+				ping.Route, ping.RouteID, ping.Color = r.Name, r.ID, r.Color
+				out.Pings = append(out.Pings, ping)
+			}
+		}
+	case c.e != nil:
+		if p, ok := c.e.Profile(c.e.Current()); ok {
+			cur = p.ID()
+		}
+	default:
+		if _, ok := names[c.s.Selected]; ok {
+			cur = c.s.Selected
+		}
+	}
+	if cur != "" {
+		ping := pingOf(cur)
+		out.Ping = &ping
 	}
 	for _, hours := range []int{24, 168} {
 		from := now.Add(-time.Duration(hours) * time.Hour).Truncate(time.Hour).Unix()

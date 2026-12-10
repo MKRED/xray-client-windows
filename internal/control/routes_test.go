@@ -255,3 +255,72 @@ func looseTempDir(t *testing.T) string {
 	})
 	return dir
 }
+
+// Статистика в «Маршрутах»: пинг — по строке на маршрут с его сервером, время в топе —
+// только секундам с трафиком, а не каждому серверу маршрута подряд.
+func TestRoutesStats(t *testing.T) {
+	echo := echoServer(t)
+	portA, portB := freePort(t), freePort(t)
+	srv := ssServers(t, portA, portB)
+	defer srv.Close()
+
+	dir := looseTempDir(t)
+	s := Defaults()
+	s.Tun, s.ProxyPort = false, freePort(t)
+	saveSettings(dir+"/settings.json", s)
+	c := New(dir, "test", false)
+	defer c.Close()
+	c.AddLinks(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#A-nl\nss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#B-de", portA, portB))
+	ids := map[string]string{}
+	for _, sv := range c.Status().Servers {
+		ids[sv.Name] = sv.ID
+	}
+	self, _ := os.Executable()
+	work, _ := c.SaveRoute(api.Route{Name: "Работа", Color: "#F5B971", Apps: []string{filepath.Base(self)},
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"b-"}}}})
+	web, _ := c.SaveRoute(api.Route{Name: "Браузеры", Apps: []string{"chrome.exe"},
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"a-"}}}})
+	nobody, _ := c.SaveRoute(api.Route{Name: "Пусто", Apps: []string{"none.exe"}, Fallback: api.FallbackDirect,
+		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"нет таких"}}}})
+	if err := c.SetMode(api.ModeRoutes); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "пинг по маршрутам", func() bool {
+		p := c.Stats().Pings
+		return len(p) == 3 && p[0].ID == ids["B-de"] && p[1].ID == ids["A-nl"] && len(p[0].Points) > 0 && len(p[1].Points) > 0
+	})
+	st := c.Stats()
+	if st.Ping != nil {
+		t.Fatalf("пинг «текущего сервера» в маршрутах: %+v", st.Ping)
+	}
+	if p := st.Pings; p[0].Route != "Работа" || p[0].RouteID != work || p[0].Color != "#F5B971" || p[1].RouteID != web ||
+		p[2].RouteID != nobody || p[2].ID != "" || p[2].Fallback != api.FallbackDirect {
+		t.Fatalf("%+v", p)
+	}
+
+	secs := func(id string) int64 {
+		for _, u := range c.Stats().Periods["24"].Top {
+			if u.ID == id {
+				return u.Seconds
+			}
+		}
+		return 0
+	}
+	time.Sleep(2500 * time.Millisecond) // без трафика время не идёт ни одному серверу
+	if a, b := secs(ids["A-nl"]), secs(ids["B-de"]); a != 0 || b != 0 {
+		t.Fatalf("время без трафика: A=%d B=%d", a, b)
+	}
+	putty := socks(t, s.ProxyPort, echo)
+	defer putty.Close()
+	rd := bufio.NewReader(putty)
+	waitFor(t, "время серверу «Работы»", func() bool {
+		echoLine(t, putty, rd, strings.Repeat("x", 8000)) // программа качает, а не шлёт по байту
+		return secs(ids["B-de"]) > 0
+	})
+	if a := secs(ids["A-nl"]); a != 0 {
+		t.Fatalf("время простаивающему маршруту: %d", a)
+	}
+}

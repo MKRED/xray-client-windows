@@ -85,7 +85,10 @@ function mockStats(m){
   const servers = k => empty ? [] : ['s2','s1','s3','s7','s6','s10'].map((id, i) => ({id, name:m.servers.find(x=>x.id===id).name, uptime:Math.max(0, ups[i][0] - (k==='168' && i ? 1 : 0)), avgMs:ups[i][1], checks:k==='24' ? 480 : 3100}));
   const per = k => ({top:top(k), totalSec:top(k).reduce((a, x)=>a+x.seconds, 0), servers:servers(k)});
   return {on, speed:h.speed, session:h.session, daily:h.daily, periods:{'24':per('24'), '168':per('168')}, checkSec:m.settings.checkSec,
-    ping:cur ? {id:cur.id, name:cur.name, points:h.pings} : null, switches:h.switches};
+    ...(m.settings.mode==='routes' ? {pings:on ? mockRoutes(m).map((r, i) => { const rt = m.settings.routes[i], s = m.servers.find(x=>x.id===r.current);
+        return {id:r.current, name:s?.name || '', route:rt.name, routeId:rt.id, color:rt.color, fallback:r.current ? undefined : rt.fallback,
+          points:s ? h.pings.map(v => v>0 ? Math.max(1, v - 39 + s.pingMs) : v) : []}; }) : []}
+      : {ping:cur ? {id:cur.id, name:cur.name, points:h.pings} : null}), switches:h.switches};
 }
 export function makeMock(){
   let n = 0;

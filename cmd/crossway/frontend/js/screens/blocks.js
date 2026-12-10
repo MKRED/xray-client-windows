@@ -47,9 +47,22 @@ export function blockPreview(st, b){
 // Список «Подходят» — отдельно, чтобы обновлять его на лету, пока человек печатает слова
 export function blockPrevHtml(st, b){
   const prev = blockPreview(st, b);
-  return b.type!=='server' ? `<div class="row"><h2 class="grow" style="margin:6px 0 -4px">${prev===null ? 'ПОДХОДЯТ: после сохранения' : 'ПОДХОДЯТ: '+plural(prev.length,'сервер','сервера','серверов',1).toUpperCase()}</h2></div>
-  ${prev?.length ? `<div class="card list">${prev.slice(0,30).map(p=>{ const over = b.maxPingMs && p.pingMs>0 && p.pingMs>=b.maxPingMs;
-    return `<div class="it"><div class="grow nm ${over?'mu':''}" style="font-size:var(--t14);font-weight:500">${esc(p.name)}</div><span class="ping ${over?'mu':pc(p.pingMs)}">${over?p.pingMs+' мс > порога':pt(p.pingMs)}</span></div>`; }).join('')}${prev.length>30?`<div class="it mt">ещё ${prev.length-30}</div>`:''}</div>` : prev ? '<div class="mt">Ни один сервер не подходит</div>' : ''}` : '';
+  if (b.type==='server') return '';
+  const kw = ['subKeywords','allKeywords'].includes(b.type);
+  // для блоков по словам показываем и остальные серверы: видно, из чего выбирать и какие слова писать
+  const pool = kw ? st.servers.filter(x=>!x.off && (b.type==='allKeywords' || x.source===b.sub)) : null;
+  const rest = pool ? pool.filter(p=>!prev.includes(p)) : [];
+  const words = (b.keywords||[]).map(w=>w.trim().toLowerCase()).filter(Boolean);
+  const mark = name => { const low = name.toLowerCase(); let i = -1, w = '';
+    for (const x of words){ const j = low.indexOf(x); if (j>=0 && (i<0 || j<i)) { i = j; w = x; } }
+    return i<0 ? esc(name) : esc(name.slice(0,i))+'<span class="g">'+esc(name.slice(i,i+w.length))+'</span>'+esc(name.slice(i+w.length)); };
+  const row = p => { const over = b.maxPingMs && p.pingMs>0 && p.pingMs>=b.maxPingMs;
+    return `<div class="it"><div class="grow nm ${over?'mu':''}" style="font-size:var(--t14);font-weight:500">${kw?mark(p.name):esc(p.name)}</div><span class="ping ${over?'mu':pc(p.pingMs)}">${over?p.pingMs+' мс > порога':pt(p.pingMs)}</span></div>`; };
+  const title = prev===null ? 'ПОДХОДЯТ: после сохранения' : 'ПОДХОДЯТ: '+plural(prev.length,'сервер','сервера','серверов',1).toUpperCase()+(pool?' ИЗ '+pool.length:'');
+  return `<div class="row"><h2 class="grow" style="margin:6px 0 -4px">${title}</h2></div>
+  ${prev?.length ? `<div class="card list">${prev.slice(0,30).map(row).join('')}${prev.length>30?`<div class="it mt">ещё ${prev.length-30}</div>`:''}</div>` : prev ? `<div class="mt">${kw && !words.length ? 'Впишите слова из названий серверов ниже' : 'Ни один сервер не подходит'}</div>` : ''}
+  ${rest.length ? `<h2 style="margin:6px 0 -4px">НЕ ПОДХОДЯТ · ${rest.length}</h2>
+  <div class="card list">${rest.slice(0,50).map(p=>`<div class="it pick" data-addword="${esc(p.name)}" title="Добавить название в слова"><div class="grow nm mu" style="font-size:var(--t14);font-weight:500">${esc(p.name)}</div><span class="mt dim">+ в слова</span></div>`).join('')}${rest.length>50?`<div class="it mt">ещё ${rest.length-50}</div>`:''}</div>` : ''}`;
 }
 export function blockValid(b){
   const needSub = ['subKeywords','subscription','server'].includes(b.type);

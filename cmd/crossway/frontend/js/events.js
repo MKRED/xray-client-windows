@@ -11,7 +11,7 @@ import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
+  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -24,6 +24,10 @@ document.addEventListener('click', async e => {
   if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
   if (d.maxping){ S.blk.draft.maxPingMs = +d.maxping; render(); return; }
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
+  // «+ в слова» у неподходящего сервера: его название (без флага) дописывается в поле слов
+  if (d.addword && S.blk){ const w = d.addword.replace(/[\u{1F1E6}-\u{1F1FF}]/gu,'').trim(), k = S.blk.draft.keywords.map(x=>x.trim()).filter(Boolean);
+    S.blk.draft.keywords = [...k, w]; const inp = $('blkWords'); if (inp) inp.value = S.blk.draft.keywords.join(', ');
+    $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; return; }
   if (d.setpage){ const tab = S.tab; S.set = d.setpage; S.tab = 'settings'; render(true); $('main').scrollTop = 0; if (tab!=='settings') onTab(); else if (d.setpage==='apps') loadProcs(); return; }
   if (d.rowsw){ t.querySelector('.sw')?.click(); return; }
   if (d.pport){ const p = +d.pport; if (p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); return; }

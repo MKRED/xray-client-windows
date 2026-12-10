@@ -10,6 +10,8 @@ import {S, act, call, loadQh, markOff, saveSettings} from './state.js';
 import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
+  // поле слов не <label>: иначе наведение на любую плашку подсвечивает первую (label переносит :hover на свой первый элемент)
+  if (e.target.id==='blkKw') { $('blkWords')?.focus(); return; }
   if (e.target.id==='ov') return closeDlg();
   const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-rmkw],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }

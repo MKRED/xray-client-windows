@@ -8,15 +8,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -61,9 +53,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -195,15 +193,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -248,9 +238,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -319,15 +315,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -372,9 +360,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -573,15 +567,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -626,9 +612,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -764,15 +756,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -817,9 +801,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -962,15 +952,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -1015,9 +997,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -1097,15 +1085,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -1150,9 +1130,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -1362,15 +1348,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -1415,9 +1393,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -1564,15 +1548,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -1617,9 +1593,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -1754,15 +1736,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -1807,9 +1781,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -1881,15 +1861,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -1934,9 +1906,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },
@@ -2147,15 +2125,7 @@
     "settings": {
      "auth": "noauth",
      "udp": true,
-     "userLevel": 8
-    },
-    "sniffing": {
-     "destOverride": [
-      "http",
-      "tls",
-      "quic"
-     ],
-     "enabled": true
+     "userLevel": 9
     },
     "tag": "local"
    }
@@ -2200,9 +2170,15 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
+     "uplinkOnly": 1
+    },
+    "9": {
+     "connIdle": 300,
+     "downlinkOnly": 1,
+     "handshake": 65,
      "uplinkOnly": 1
     }
    },

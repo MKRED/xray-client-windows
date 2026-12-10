@@ -22,7 +22,13 @@ const (
 	BlockTag     = "block"
 	MTU          = 1500
 	userLevel    = 8
-	connIdleSec  = 7200
+	localLevel   = 9 // уровень локального прокси: своё время ожидания запроса
+	connIdleSec  = 300
+	// localWaitSec — сколько локальный прокси ждёт следующий запрос по соединению
+	// keep-alive. Ядро отвечает http-клиентам «Keep-Alive: timeout=60», а ждало только
+	// handshake (4 с): клиент слал следующий запрос в уже закрытое соединение, и запрос
+	// пропадал. Это же время — ожидание рукопожатия SOCKS, на 127.0.0.1 оно безвредно.
+	localWaitSec = 65
 )
 
 // TunName — имя сетевого адаптера Wintun. Идентификатор адаптера выводится из имени,
@@ -94,8 +100,12 @@ func TunInbound() M {
 }
 
 // LocalInbound — локальный прокси (SOCKS и HTTP) на 127.0.0.1:port.
+//
+// Без sniffing: программы сами называют прокси адрес (обычно домен), а ядро, пытаясь
+// узнать протокол по первым байтам, держит каждое соединение не-TLS/HTTP (Telegram, SSH)
+// до 200–300 мс, прежде чем соединиться с сервером.
 func LocalInbound(port int, user, pass string) M {
-	set := M{"auth": "noauth", "udp": true, "userLevel": userLevel}
+	set := M{"auth": "noauth", "udp": true, "userLevel": localLevel}
 	if user != "" {
 		// Те же логин и пароль mixed спрашивает и у http-клиентов (Proxy-Authorization)
 		set["auth"] = "password"
@@ -107,7 +117,6 @@ func LocalInbound(port int, user, pass string) M {
 		"port":     port,
 		"protocol": "mixed",
 		"settings": set,
-		"sniffing": sniffing(),
 	}
 }
 
@@ -219,9 +228,13 @@ func Full(o Options, servers map[string]links.Profile) M {
 		},
 		"stats": M{},
 		"policy": M{
-			// connIdle — сколько ядро держит соединение без трафика. Было 5 минут (как в v2rayNG),
-			// из-за этого молчащий PuTTY/SSH обрывался. Два часа — как keepalive TCP в Windows.
-			"levels": M{"8": M{"handshake": 4, "connIdle": connIdleSec, "uplinkOnly": 1, "downlinkOnly": 1}},
+			// connIdle — сколько ядро держит соединение без трафика: 5 минут, как в Android.
+			// Два часа держали соединения через умерший сервер молча. PuTTY не обрывается:
+			// у него keepalive каждые 30 с (решение Mikhail, 2026-12-10).
+			"levels": M{
+				"8": M{"handshake": 4, "connIdle": connIdleSec, "uplinkOnly": 1, "downlinkOnly": 1},
+				"9": M{"handshake": localWaitSec, "connIdle": connIdleSec, "uplinkOnly": 1, "downlinkOnly": 1},
+			},
 			"system": M{"statsOutboundUplink": true, "statsOutboundDownlink": true},
 		},
 	}

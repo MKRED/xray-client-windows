@@ -79,11 +79,14 @@ func TestRouteRules(t *testing.T) {
 	}
 }
 
-// Молчащее SSH-соединение не должно обрываться ядром через 5 минут.
-func TestIdleTimeoutLong(t *testing.T) {
-	pol := Full(Options{ProxyPort: 10808}, nil)["policy"].(M)["levels"].(M)["8"].(M)
-	if got := pol["connIdle"].(int); got < 3600 {
-		t.Fatalf("connIdle = %d с, молчащий PuTTY оборвётся", got)
+// Молчащее соединение ядро закрывает через 5 минут, как в Android, и на TUN, и на
+// локальном прокси: соединение через умерший сервер не висит часами.
+func TestIdleTimeout(t *testing.T) {
+	levels := Full(Options{ProxyPort: 10808}, nil)["policy"].(M)["levels"].(M)
+	for _, l := range []string{"8", "9"} {
+		if got := levels[l].(M)["connIdle"].(int); got != 300 {
+			t.Fatalf("уровень %s: connIdle = %d с, нужно 300", l, got)
+		}
 	}
 }
 

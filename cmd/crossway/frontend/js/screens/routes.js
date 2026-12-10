@@ -1,5 +1,6 @@
 // Режим «Маршруты»: список на вкладке «Режим», редактор маршрута и список на главной.
 // Каждое действие сразу меняет экран (act), служба применяет его без переподключения.
+import {blkFoot} from './blocks.js';
 import {render} from '../render.js';
 import {S, act, call} from '../state.js';
 import {$, blockStatus, blockTypes, esc, ic, pc, plural, pt, toast} from '../ui.js';
@@ -23,6 +24,34 @@ function nowRight(r){
   if (rs?.fallback) return `<span class="${r.fallback==='direct'?'y':'r'}" style="font-size:13px;white-space:nowrap">${r.fallback==='direct'?'напрямую':'нет серверов'}</span>`;
   return '';
 }
+// Справа сверху в списке маршрутов: «сервер · пинг», как на телефоне
+function topRight(r){
+  if (!live()) return '';
+  const rs = stateOf(r.id), c = srv(rs?.current);
+  if (c) return `<span class="rnow ${pc(c.pingMs)}"><span class="ell">${esc(c.name)}</span><span>&nbsp;· ${pt(c.pingMs)}</span></span>`;
+  if (rs?.fallback) return `<span class="rnow ${r.fallback==='direct'?'y':'r'}">${r.fallback==='direct'?'напрямую':'нет серверов'}</span>`;
+  return '<span class="rnow mt">выбираю…</span>';
+}
+// К «N блоков»: какой из них сейчас работает, если не первый
+function blockNote(r){
+  if (!live()) return '';
+  const i = stateOf(r.id)?.blocks?.findIndex(b=>b.status==='active') ?? -1;
+  return i > 0 ? ` · работает блок ${i+1}` : '';
+}
+// Программы в одну строку: прячет не влезшие с конца и пишет «+N»
+export function fitChips(root){
+  for (const el of root.querySelectorAll('.fit')){
+    const tags = [...el.children].filter(x=>!x.classList.contains('more')), more = el.querySelector('.more');
+    tags.forEach(t=>t.hidden = false); more.hidden = true;
+    let n = 0;
+    while (el.scrollWidth > el.clientWidth + 1 && n < tags.length - 1){
+      tags[tags.length - 1 - n].hidden = true; n++;
+      more.textContent = '+' + n; more.hidden = false;
+    }
+  }
+}
+addEventListener('resize', () => fitChips(document));
+
 function nowLine(r){
   const rs = stateOf(r.id), c = srv(rs?.current), i = rs?.blocks?.findIndex(b=>b.status==='active') ?? -1;
   if (!live()) return plural(r.blocks.length,'блок','блока','блоков',1);
@@ -47,9 +76,12 @@ const pickSeg = (attr, cur) => `<div class="seg rseg"><button class="dir" ${attr
 // «Режим» → «Маршруты»
 export function routesList(){
   const s = S.st.settings;
+  // Как на телефоне: название и сервер с пингом сверху, ниже число блоков и программы в одну
+  // строку; что не влезло — «+N» (fitChips после отрисовки)
   return routes().map(r=>`<div class="card rc pick" data-ropen="${esc(r.id)}"><i class="bar2" style="background:${esc(r.color)}"></i><div class="rcb">
-      <div class="row"><div class="grow" style="min-width:0"><div class="nm" style="font-size:16px">${esc(r.name)}</div><div class="mt ell">${nowLine(r)}</div></div>${nowRight(r)}</div>
-      <div class="chips2">${r.apps.slice(0,6).map(a=>`<span class="tag">${isDir(a)?'📁 ':iconOf(a)?`<img class="aic" src="${iconOf(a)}" alt="">`:''}${esc(appLabel(a))}</span>`).join('')}${r.apps.length>6?`<span class="tag">+${r.apps.length-6}</span>`:''}${r.apps.length?'':'<span class="mt">Добавьте программы</span>'}</div></div></div>`).join('')
+      <div class="rtop"><div class="rnm ell">${esc(r.name)}</div>${topRight(r)}</div>
+      <div class="mt">${plural(r.blocks.length,'блок','блока','блоков',1)}${blockNote(r)}</div>
+      ${r.apps.length ? `<div class="chips2 fit">${r.apps.map(a=>`<span class="tag">${isDir(a)?'📁 ':iconOf(a)?`<img class="aic" src="${iconOf(a)}" alt="">`:''}${esc(appLabel(a))}</span>`).join('')}<span class="tag more" hidden></span></div>` : '<div class="mt">Добавьте программы</div>'}</div></div>`).join('')
   + `<button class="btn o" data-ract="add" style="justify-content:center">${ic('plus')} Новый маршрут</button>
   <h2>ОСТАЛЬНЫЕ</h2>
   <div class="card col"><div class="n2">Остальные программы</div><div class="mt">Всё, что не попало ни в один маршрут, в том числе службы Windows</div>${pickSeg('data-rrest', s.restRoute)}</div>
@@ -75,8 +107,7 @@ export function routeView(){
   ${r.blocks.map((b,i)=>{ const bs = rs?.blocks?.[i], [sl,sc] = blockStatus[bs?.status]||['',''], act = bs?.status==='active' && on, cur = srv(rs?.current);
     return `<div class="card blk pick ${act?'on':''}" data-rblk="${i}" data-flip="rb-${esc(b.id)}"><div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${act?'g':sc}">${esc(blockTypes[b.type]?.[0].toUpperCase()||'')}${on&&sl?' · '+sl:''}</div><div class="nm">${esc(bs?.title||'')}</div></div>
     <button class="ib2" data-rmv="${i}" data-dir="-1" title="Выше" ${i?'':'disabled'}>${ic('up')}</button><button class="ib2" data-rmv="${i}" data-dir="1" title="Ниже" ${i<r.blocks.length-1?'':'disabled'}>${ic('down')}</button></div>
-    ${act&&cur?`<div class="inset"><div class="cur"><b>${esc(cur.name)}</b><span class="g">${pt(cur.pingMs)} ✓</span></div></div>`:`<div class="mt">${bs ? plural(bs.servers.length,'сервер','сервера','серверов',1) + ' · рабочих ' + bs.working.length : ''}</div>`}
-    ${b.maxPingMs ? `<div><span class="cond">только если пинг < ${b.maxPingMs} мс</span></div>` : ''}</div>`; }).join('') || '<div class="card mt">Блоков нет: маршрут сразу идёт по запасному варианту ниже.</div>'}
+    ${blkFoot({cur:act ? cur : null, best:on ? srv(bs?.working?.[0]) : null, servers:bs?.servers.length||0, working:bs?.working.length||0, status:on ? bs?.status : '', maxPing:b.maxPingMs})}</div>`; }).join('') || '<div class="card mt">Блоков нет: маршрут сразу идёт по запасному варианту ниже.</div>'}
   <button class="btn o" data-ract="blk" style="justify-content:center">${ic('plus')} Добавить блок</button>
   <h2>ЕСЛИ НИ ОДИН СЕРВЕР НЕ РАБОТАЕТ</h2>
   <div class="seg">${[['block','Без интернета'],['direct','Напрямую']].map(([k,t])=>`<button data-rfb="${k}" aria-pressed="${r.fallback===k}">${t}</button>`).join('')}</div>

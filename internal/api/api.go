@@ -518,8 +518,10 @@ type Stats struct {
 	Daily   map[string][2]int64   `json:"daily"`   // день 2006-01-02 → [загрузка, отдача]
 	Periods map[string]StatPeriod `json:"periods"` // "24" и "168" часов: переключатель периода без запроса
 	Ping    *StatPing             `json:"ping,omitempty"`
-	Checks  int                   `json:"checkSec"`
-	Switch  []SwitchEvent         `json:"switches"` // новые сверху
+	// В режиме «Маршруты» вместо Ping: по строке на маршрут, в его порядке
+	Pings  []StatPing    `json:"pings,omitempty"`
+	Checks int           `json:"checkSec"`
+	Switch []SwitchEvent `json:"switches"` // новые сверху
 }
 
 // StatPeriod — топ серверов по времени и доступность серверов за период.
@@ -547,9 +549,14 @@ type StatUptime struct {
 
 // StatPing — последние проверки текущего сервера, мс (-1 — не ответил).
 type StatPing struct {
-	ID     string `json:"id"`
+	ID     string `json:"id"` // сервер; пусто — маршрут сейчас не на сервере
 	Name   string `json:"name"`
 	Points []int  `json:"points"`
+	// Только в Pings: маршрут и куда он идёт без сервера (FallbackBlock/FallbackDirect)
+	Route    string `json:"route,omitempty"`
+	RouteID  string `json:"routeId,omitempty"`
+	Color    string `json:"color,omitempty"`
+	Fallback string `json:"fallback,omitempty"`
 }
 
 // LocalProxy — порт, логин и пароль локального прокси, как их открывает ядро: порт 0 —

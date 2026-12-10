@@ -2,22 +2,32 @@
 import {S} from '../state.js';
 import {blockStatus, blockTypes, esc, ic, pc, plural, pt, sw} from '../ui.js';
 
+// Нижняя строка блока: у всех блоков одна и та же высота при любом состоянии, чтобы при
+// перестановке карточки не прыгали. Слева — что в блоке, справа — главное число.
+// cur — сервер, через который блок работает сейчас (только у активного).
+export function blkFoot({cur, best, servers, working, status, maxPing}){
+  const cond = maxPing ? ` · пинг < ${maxPing} мс` : '';
+  const count = plural(servers,'сервер','сервера','серверов',1) + (servers ? ' · рабочих ' + working : '');
+  let left, right = '', cls = '';
+  if (cur){ left = `<b>${esc(cur.name)}</b>${working>1 ? ` · ещё ${working-1}` : ''}${cond}`; right = `<span class="g">${pt(cur.pingMs)}</span>`; cls = 'cur'; }
+  else if (!servers){ left = 'Ни один сервер не подходит' + cond; }
+  else { left = count + cond;
+    right = status==='noWorking' ? '<span class="r">не отвечают</span>' : best ? `лучший ${pt(best.pingMs)}` : status==='notTested' ? 'не проверен' : ''; }
+  return `<div class="foot ${cls}"><span class="ell">${left}</span>${right ? `<span class="rt">${right}</span>` : ''}</div>`;
+}
+
 export function blockList(st){
   const blocks = st.blocks || [], n = st.settings.blocks.length, srv = id => st.servers.find(x=>x.id===id);
   return blocks.map((b,i)=>{
     const any = b.id==='any', def = st.settings.blocks.find(x=>x.id===b.id), [sl,sc] = blockStatus[b.status]||['',''];
     const best = srv(b.working[0]), on = b.status==='active', live = st.state==='on';
-    const foot = !b.servers.length ? 'Ни один сервер не подходит' : plural(b.servers.length,'сервер','сервера','серверов',1) + (best?' · лучший: '+pt(best.pingMs):'');
-    // Как в Android: серверы показываем только у активного блока, в отдельной вложенной панели
-    const rows = on && b.working.length ? `<div class="inset">${b.working.slice(0,5).map(id=>{ const p = srv(id), cur = id===st.current&&live;
-      return p ? `<div class="${cur?'cur':''}"><b>${esc(p.name)}</b><span class="${cur?'g':''}">${pt(p.pingMs)}${cur?' ✓':''}</span></div>` : ''; }).join('')}${b.working.length>5?`<div class="more">ещё ${b.working.length-5}</div>`:''}</div>` : '';
+    const cur = on && live && b.working.includes(st.current) ? srv(st.current) : null;
     // Только что перемещённый блок на секунду подсвечен; отрицательная задержка продолжает подсветку после перерисовки
     const moved = S.moved?.id===b.id ? Date.now()-S.moved.at : -1, flash = moved>=0 && moved<1200;
     return `<div class="card blk ${on?'on':''} ${any?'':'pick'} ${flash?'moved':''}" data-flip="${esc(b.id)}" ${flash?`style="--ago:-${moved}ms"`:''} ${any?'':`data-openblk="${esc(b.id)}"`}>
       <div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${sc}">${any?'ЗАКРЕПЛЁН':esc(blockTypes[def?.type]?.[0].toUpperCase()||'')} · ${sl}</div><div class="nm">${esc(b.title)}</div></div>
       ${any?'':`<button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button>`}</div>
-      ${rows || `<div class="mt">${foot}</div>`}
-      ${def?.maxPingMs ? `<div><span class="cond">только если пинг < ${def.maxPingMs} мс</span></div>` : ''}</div>`;
+      ${blkFoot({cur, best, servers:b.servers.length, working:b.working.length, status:b.status, maxPing:def?.maxPingMs})}</div>`;
   }).join('') + `<button class="btn o" data-act="addBlock" data-flip="add" style="justify-content:center">${ic('plus')} Добавить блок</button>
   <div class="mt dim" data-flip="addhint">Нажмите на блок, чтобы изменить или удалить его. «Любой рабочий» всегда последний.</div>`;
 }

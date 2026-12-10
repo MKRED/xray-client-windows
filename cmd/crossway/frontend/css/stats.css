@@ -44,6 +44,18 @@
     .tp .mt{font-size:12px}
     .bar.sm{height:6px;background:var(--b)}
 
+    /* Пинг по маршрутам: строка на маршрут, выбранная — с подсветкой */
+    .rps{display:flex;flex-direction:column;gap:4px}
+    .rp{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+    .rp:hover:not(:disabled){background:var(--chip)}
+    .rp.on{background:var(--abg)}
+    .rp:disabled{cursor:default;opacity:.75}
+    .rp > i{width:4px;align-self:stretch;border-radius:4px;flex:none}
+    .rp .ell{font-size:13px}
+    .rp .mt{font-size:12px}
+    .rp b{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .rp b.y{color:var(--w)}
+
     /* Доступность */
     .up{display:flex;flex-direction:column;gap:4px}
     .up .r1 span:last-child{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}

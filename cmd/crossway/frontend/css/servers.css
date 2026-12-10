@@ -37,7 +37,7 @@
     .bar2{width:5px;align-self:stretch;border-radius:3px;flex:none}
     .rcb{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
     .rtop{display:flex;align-items:baseline;gap:14px}
-    .rnm{flex:1;font-size:18px;font-weight:700}
+    .rnm{flex:1;font-size:16px;font-weight:600}
     .rnow{display:flex;max-width:55%;font-size:14px;white-space:nowrap}
     .rnow > span:last-child{flex:none}
     .rnow.g{color:var(--at)}.rnow.y{color:var(--w)}.rnow.r{color:var(--e)}

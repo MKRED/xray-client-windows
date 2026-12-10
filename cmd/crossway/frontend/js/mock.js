@@ -203,7 +203,8 @@ export function makeMock(){
       case 'split': m.settings = {...m.settings, split:p.mode, apps:p.apps}; return null;
       case 'ping': { const on = m.servers.filter(s=>!s.off && (p?.id ? s.id===p.id : p?.sub ? s.source===p.sub : true)); on.forEach(s=>s.checking = true);
         // как служба: серверы отвечают по очереди, у каждого значок, пока нет ответа
-        await Promise.all(on.map((s, i) => wait(300 + i*350 + Math.random()*300).then(()=>{ if (s.pingMs>0) s.pingMs = Math.max(20, s.pingMs + Math.round(Math.random()*20-10)); s.checking = false; })));
+        // как служба: ответ сразу, проверка идёт в фоне
+        on.forEach((s, i) => wait(300 + i*350 + Math.random()*300).then(()=>{ if (s.pingMs>0) s.pingMs = Math.max(20, s.pingMs + Math.round(Math.random()*20-10)); s.checking = false; }));
         return null; }
       case 'refresh': await wait(600); m.settings.subscriptions.forEach(b => { if (!p?.id || b.id===p.id) b.updatedAt = new Date().toISOString(); }); return {Added:0, Removed:0, Kept:7};
       case 'saveSettings': { m.settings = p; return {restarted:false}; } // TUN, порт, QUIC и лог — на ходу

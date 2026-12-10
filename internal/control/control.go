@@ -449,11 +449,23 @@ func (c *Controller) Ping(ctx context.Context) error { return c.PingSome(ctx, ""
 // PingSome проверяет пинг: sub — только серверы этой подписки (страница подписки),
 // id — только этот сервер (страница сервера), оба пустые — все серверы.
 func (c *Controller) PingSome(ctx context.Context, sub, id string) error {
+	run, err := c.startPing(sub, id)
+	if err != nil {
+		return err
+	}
+	run()
+	return nil
+}
+
+// startPing отмечает серверы как проверяемые и возвращает саму проверку. Окно вызывает
+// её в фоне: ответ уходит сразу, а пинги приходят в статус по одному, пока идёт проверка.
+// Иначе канал окна со службой занят до конца проверки и статус не обновляется.
+func (c *Controller) startPing(sub, id string) (func(), error) {
 	c.mu.Lock()
 	e := c.e
 	c.mu.Unlock()
 	if e == nil {
-		return errors.New("сначала подключитесь: проверка идёт через ядро")
+		return nil, errors.New("сначала подключитесь: проверка идёт через ядро")
 	}
 	// Окно показывает значок проверки у каждого сервера, пока до него не дошла очередь.
 	// Только для проверки по кнопке: фоновые раз в 30 с не мигают значками.
@@ -482,15 +494,16 @@ func (c *Controller) PingSome(ctx context.Context, sub, id string) error {
 		}
 	}
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		for _, k := range keys {
-			delete(c.probing, k)
-		}
-		c.mu.Unlock()
-	}()
-	c.measureAll(e, tags)
-	return nil
+	return func() {
+		defer func() {
+			c.mu.Lock()
+			for _, k := range keys {
+				delete(c.probing, k)
+			}
+			c.mu.Unlock()
+		}()
+		c.measureAll(e, tags)
+	}, nil
 }
 
 // Status — снимок состояния.
@@ -685,7 +698,11 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 				return nil, err
 			}
 		}
-		return nil, c.PingSome(ctx, p.Sub, p.ID)
+		run, err := c.startPing(p.Sub, p.ID)
+		if err == nil {
+			go run()
+		}
+		return nil, err
 	case "setMode":
 		var p struct{ Mode string }
 		if err := json.Unmarshal(params, &p); err != nil {

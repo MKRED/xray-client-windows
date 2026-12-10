@@ -96,7 +96,7 @@ export const actions = {
   qReset(){ return saveSettings({qSpeedMax:50, qPingFull:50, qPingZero:500}, 'Шкала качества по умолчанию'); },
   addBlock(){ S.blk = {pick:true}; render(); $('main').scrollTop = 0; },
   blkBack(){ S.blk = null; render(); },
-  async saveBlk(){ const {pend, ...d} = S.blk.draft, b = {...d, keywords:kwOf(S.blk.draft)};
+  async saveBlk(){ const b = {...S.blk.draft, keywords:kwOf(S.blk.draft)};
     if (S.blk.route){ const {route, isNew} = S.blk; S.blk = null; return saveRouteBlock(route, b, isNew); }
     S.busy='saveBlk'; render();
     try { await call('saveBlock', b); toast(S.blk.isNew?'Блок добавлен':'Блок сохранён'); S.blk = null; } catch {}

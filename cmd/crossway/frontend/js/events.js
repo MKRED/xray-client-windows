@@ -24,8 +24,8 @@ document.addEventListener('click', async e => {
   if (d.topn){ S.blk.draft.topN = +d.topn; render(); return; }
   if (d.maxping){ S.blk.draft.maxPingMs = +d.maxping; render(); return; }
   if (d.blksrv){ S.blk.draft.server = d.blksrv; render(); return; }
-  // «+ в слова» у неподходящего сервера: его название (без флага) дописывается в поле слов
-  if (d.addword && S.blk){ const w = d.addword.replace(/[\u{1F1E6}-\u{1F1FF}]/gu,'').trim(), k = S.blk.draft.keywords.map(x=>x.trim()).filter(Boolean);
+  // «+ в слова» у неподходящего сервера: его название целиком дописывается в поле слов
+  if (d.addword && S.blk){ const w = d.addword.trim(), k = S.blk.draft.keywords.map(x=>x.trim()).filter(Boolean);
     S.blk.draft.keywords = [...k, w]; const inp = $('blkWords'); if (inp) inp.value = S.blk.draft.keywords.join(', ');
     $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; return; }
   if (d.setpage){ const tab = S.tab; S.set = d.setpage; S.tab = 'settings'; render(true); $('main').scrollTop = 0; if (tab!=='settings') onTab(); else if (d.setpage==='apps') loadProcs(); return; }

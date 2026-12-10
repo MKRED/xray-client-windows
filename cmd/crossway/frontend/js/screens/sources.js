@@ -21,7 +21,7 @@ export function sources(){
   ${subs.length ? `<div class="card list">${subs.map(b=>{
     const mine = all.filter(x=>x.source===b.id), act = mine.filter(x=>!x.off).length, inf = b.info?.total>0 ? b.info : null;
     const sub2 = b.error ? `<div class="mt r ell">ошибка: ${esc(b.error)}</div>`
-      : inf ? `<div class="row" style="gap:8px"><div class="bar sm grow"><i style="width:${Math.min(100,(inf.upload+inf.download)/inf.total*100)}%"></i></div><span class="mt" style="font-size:11.5px">${size(inf.upload+inf.download)} / ${size(inf.total)}</span></div>`
+      : inf ? `<div class="row" style="gap:8px"><div class="bar sm grow"><i style="width:${Math.min(100,(inf.upload+inf.download)/inf.total*100)}%"></i></div><span class="mt" style="font-size:var(--t12)">${size(inf.upload+inf.download)} / ${size(inf.total)}</span></div>`
       : `<div class="mt">${b.enabled?`${act} из ${mine.length}`:plural(mine.length,'сервер','сервера','серверов',1)} · ${updated(b.updatedAt)}</div>`;
     return `<div class="it pick" data-opensub="${esc(b.id)}">${mono(b.name,b.enabled,true)}<div class="grow" style="min-width:0"><div class="nm ${b.enabled?'':'mu'}">${esc(b.name)}</div>${sub2}</div>${b.enabled?'':'<span class="pill">выкл</span>'}${ic('chevron')}</div>`;
   }).join('')}</div>` : `<div class="mt">Подписок пока нет. Нажмите «+», чтобы добавить ссылку на подписку от провайдера или своей панели.</div>`}
@@ -40,7 +40,7 @@ export function subView(st, id){
   const best = Math.min(...act.map(x=>x.pingMs).filter(x=>x>0));
   const inf = b.info?.total>0 ? b.info : null, used = inf ? inf.upload+inf.download : 0;
   return `<div class="scr">${back('Подписка')}
-  <div class="row">${mono(b.name,b.enabled,false,true)}<div class="grow" style="min-width:0"><div class="nm" style="font-size:19px">${esc(b.name)}</div><div class="mt ell">${esc(maskUrl(b.url))}</div></div>
+  <div class="row">${mono(b.name,b.enabled,false,true)}<div class="grow" style="min-width:0"><div class="nm" style="font-size:var(--t20)">${esc(b.name)}</div><div class="mt ell">${esc(maskUrl(b.url))}</div></div>
     <button class="sw" role="switch" data-subon="${esc(id)}" aria-checked="${b.enabled}" aria-label="Подписка включена"></button></div>
   ${b.enabled?'':`<div class="mt y">Подписка выключена: её серверы обновляются, но не используются для подключения.</div>`}
   <div class="tiles">${tile(act.length,'в работе','g','/'+mine.length)}${tile(isFinite(best)?best:'—','лучший пинг','',isFinite(best)?' мс':'')}${tile(loaded(b.updatedAt)?hm(b.updatedAt):'—','обновлена')}</div>
@@ -57,7 +57,7 @@ export function subView(st, id){
     <button class="btn o s" data-act="speedSub" ${!on||st.speed||b.noSpeedTest||!act.length?'disabled':''} title="${b.noSpeedTest?'Тест скорости запрещён для этой подписки':on?'Проверить скорость серверов подписки по одному':'Сначала подключитесь'}">Скорость</button></div>
   ${runPanel(mine.map(x=>x.id))}
   ${mine.length?`<div class="card list">${mine.map(p=>{ const r = st.speed, now = r?.current===p.id, queued = r && !now && r.ids.indexOf(p.id) > r.index;
-    return `<div class="it pick" data-opensrv="${esc(p.id)}"><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}" style="font-size:14px;font-weight:500">${esc(p.name)}</div><div class="mt">${p.off?offText(p):now?`<span class="g">качаю… ${r.live>0?mbps(r.live):''}</span>`:queued?'в очереди · '+pt(p.pingMs):isQ(st)?qSub(p):esc(proto(p))}</div></div>${p.off?'':now?'<span class="spin g"></span>':metric(st, p)}${ic('chevron')}</div>`; }).join('')}</div>`
+    return `<div class="it pick" data-opensrv="${esc(p.id)}"><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}" style="font-size:var(--t14);font-weight:500">${esc(p.name)}</div><div class="mt">${p.off?offText(p):now?`<span class="g">качаю… ${r.live>0?mbps(r.live):''}</span>`:queued?'в очереди · '+pt(p.pingMs):isQ(st)?qSub(p):esc(proto(p))}</div></div>${p.off?'':now?'<span class="spin g"></span>':metric(st, p)}${ic('chevron')}</div>`; }).join('')}</div>`
     : `<div class="mt">Серверов нет. Обновите подписку.</div>`}
   <button class="btn d" data-act="delSub" style="align-self:flex-start">Удалить подписку</button>
   </div>`;
@@ -77,7 +77,7 @@ export function srvView(st, id){
   if (p.protocol==='shadowsocks' && p.method) kv.push(['Шифрование', p.method]);
   kv.push([p.protocol==='vless'||p.protocol==='vmess'?'UUID':'Пароль', p.secret]);
   return `<div class="scr">${back('Сервер')}
-  <div class="row">${badge(p)}<div class="grow" style="min-width:0"><div class="nm" style="font-size:19px">${esc(p.name)}</div><div class="mt">${own?'Мои серверы · добавлен по ссылке':'Подписка «'+esc(b?.name||'?')+'»'}</div></div>
+  <div class="row">${badge(p)}<div class="grow" style="min-width:0"><div class="nm" style="font-size:var(--t20)">${esc(p.name)}</div><div class="mt">${own?'Мои серверы · добавлен по ссылке':'Подписка «'+esc(b?.name||'?')+'»'}</div></div>
     <button class="sw" role="switch" data-srvon="${esc(id)}" aria-checked="${p.off!=='manual'}" aria-label="Сервер включён"></button></div>
   ${p.off && p.off!=='manual' ? `<div class="mt y">${p.off==='sub'?'Подписка выключена — сервер сейчас не используется.':'Скрыт словом «'+esc(p.off.slice(5))+'» в настройках подписки.'}</div>`:''}
   ${cur && on ? `<div class="card row" style="background:var(--abg);border-color:#2b4a36"><span class="dot g"></span><div class="n2 g grow">Сейчас подключено через этот сервер</div></div>`:''}

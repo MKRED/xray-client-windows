@@ -49,7 +49,7 @@ export function blockPrevHtml(st, b){
   const prev = blockPreview(st, b);
   return b.type!=='server' ? `<div class="row"><h2 class="grow" style="margin:6px 0 -4px">${prev===null ? 'ПОДХОДЯТ: после сохранения' : 'ПОДХОДЯТ: '+plural(prev.length,'сервер','сервера','серверов',1).toUpperCase()}</h2></div>
   ${prev?.length ? `<div class="card list">${prev.slice(0,30).map(p=>{ const over = b.maxPingMs && p.pingMs>0 && p.pingMs>=b.maxPingMs;
-    return `<div class="it"><div class="grow nm ${over?'mu':''}" style="font-size:14px;font-weight:500">${esc(p.name)}</div><span class="ping ${over?'mu':pc(p.pingMs)}">${over?p.pingMs+' мс > порога':pt(p.pingMs)}</span></div>`; }).join('')}${prev.length>30?`<div class="it mt">ещё ${prev.length-30}</div>`:''}</div>` : prev ? '<div class="mt">Ни один сервер не подходит</div>' : ''}` : '';
+    return `<div class="it"><div class="grow nm ${over?'mu':''}" style="font-size:var(--t14);font-weight:500">${esc(p.name)}</div><span class="ping ${over?'mu':pc(p.pingMs)}">${over?p.pingMs+' мс > порога':pt(p.pingMs)}</span></div>`; }).join('')}${prev.length>30?`<div class="it mt">ещё ${prev.length-30}</div>`:''}</div>` : prev ? '<div class="mt">Ни один сервер не подходит</div>' : ''}` : '';
 }
 export function blockValid(b){
   const needSub = ['subKeywords','subscription','server'].includes(b.type);

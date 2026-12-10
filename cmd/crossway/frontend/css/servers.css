@@ -6,27 +6,27 @@
     .blk{display:flex;flex-direction:column;gap:12px}
     .blk.on{border-color:#2f6b47;background:linear-gradient(var(--abg),var(--abg)) padding-box}
     .blk .top{display:flex;align-items:center;gap:14px}
-    .blk .nm{font-size:16px}
-    .num{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--chip);flex:none}
+    .blk .nm{font-size:var(--t16)}
+    .num{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:var(--t14);background:var(--chip);flex:none}
     .blk.pick{cursor:pointer}
     .blk.moved{position:relative;z-index:1;animation:moved 1.2s ease-out var(--ago,0ms) both}
     .blk.on .num{background:var(--a);color:var(--bg)}
-    .lbl{font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
+    .lbl{font-size:var(--t11);font-weight:600;letter-spacing:.05em;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
     .lbl.g{color:var(--at)}.lbl.r{color:var(--e)}.lbl.y{color:var(--w)}
     /* Нижняя строка блока: одна высота у любого состояния, перестановка не прыгает */
-    .foot{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-radius:12px;background:var(--s2);font-size:13.5px;color:var(--m);white-space:nowrap}
+    .foot{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-radius:12px;background:var(--s2);font-size:var(--t13);color:var(--m);white-space:nowrap}
     .foot .ell{flex:1}
     .foot b{font-weight:500;color:var(--t)}
     .foot .rt{flex:none;font-variant-numeric:tabular-nums}
     .foot .g{color:var(--at);font-weight:600}.foot .r{color:var(--e)}
     /* Серверы активного блока во вложенной тёмной панели, как на телефоне */
     .inset{background:var(--s2);border-radius:12px;padding:6px 14px;display:flex;flex-direction:column}
-    .inset div{display:flex;gap:12px;padding:7px 0;font-size:14px;color:var(--m)}
+    .inset div{display:flex;gap:12px;padding:7px 0;font-size:var(--t14);color:var(--m)}
     .inset b{font-weight:400;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .inset .cur b{color:var(--t)}
     .inset .cur span{font-weight:600}
-    .inset .more{font-size:13px}
-    .cond{display:inline-block;font-size:12.5px;padding:5px 12px;border-radius:999px;background:var(--chip);color:var(--t)}
+    .inset .more{font-size:var(--t13)}
+    .cond{display:inline-block;font-size:var(--t13);padding:5px 12px;border-radius:999px;background:var(--chip);color:var(--t)}
     .ib2{all:unset;cursor:pointer;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--m)}
     .ib2:hover{background:var(--chip)}.ib2[disabled]{opacity:.3;cursor:default}
     .types .it{align-items:flex-start}
@@ -37,8 +37,8 @@
     .bar2{width:5px;align-self:stretch;border-radius:3px;flex:none}
     .rcb{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
     .rtop{display:flex;align-items:baseline;gap:14px}
-    .rnm{flex:1;font-size:16px;font-weight:600}
-    .rnow{display:flex;max-width:55%;font-size:14px;white-space:nowrap}
+    .rnm{flex:1;font-size:var(--t16);font-weight:600}
+    .rnow{display:flex;max-width:55%;font-size:var(--t14);white-space:nowrap}
     .rnow > span:last-child{flex:none}
     .rnow.g{color:var(--at)}.rnow.y{color:var(--w)}.rnow.r{color:var(--e)}
     .rc .fit{flex-wrap:nowrap;overflow:hidden;margin-top:4px}
@@ -49,7 +49,7 @@
     /* Название маршрута: рамка поля стоит отдельно от кнопки «Назад», а подпись сдвинута
        на отступ поля (рамка 1px + 8px), чтобы «МАРШРУТ» начиналось ровно над текстом */
     .hd:has(.ttl){gap:10px}
-    .ttl{font-size:19px;font-weight:700;padding:4px 8px;margin:0;box-sizing:border-box;border-width:1px;background:transparent;border-color:transparent;width:100%}
+    .ttl{font-size:var(--t20);font-weight:700;padding:4px 8px;margin:0;box-sizing:border-box;border-width:1px;background:transparent;border-color:transparent;width:100%}
     .ttl-l{padding-left:9px}
     .ttl:hover,.ttl:focus{border-color:#3A3F4A;background:var(--s2)}
     .x{all:unset;cursor:pointer;color:var(--m);width:28px;height:28px;display:grid;place-items:center;border-radius:8px}

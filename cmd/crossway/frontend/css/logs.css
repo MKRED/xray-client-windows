@@ -12,7 +12,7 @@
     .ln .msg{white-space:pre-wrap;overflow-wrap:anywhere}
     .ln.raw{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--m)}
     .tm{color:#6b7280}.s{color:var(--bl)}.c{color:#c4a7ff}.wn .lv{color:var(--w)}.er .lv{color:var(--e)}.db{color:#8b93a1}
-    .day{margin:6px 12px;color:#6b7280;font-size:11.5px;display:flex;align-items:center;gap:8px}
+    .day{margin:6px 12px;color:#6b7280;font-size:var(--t12);display:flex;align-items:center;gap:8px}
     .day::after{content:"";flex:1;border-top:1px solid var(--b)}
     .empty{padding:24px 12px;color:#6b7280;text-align:center;font-family:inherit}
     .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -49,7 +49,9 @@ jobs:
           got=$(sha256sum wintun.zip | cut -d' ' -f1)
           echo "wintun sha256: $got"
           [ "$got" = "$WINTUN_SHA256" ] || { echo "::error::wintun.zip sha256 mismatch"; exit 1; }
-          unzip -q wintun.zip
+          # В образе windows-latest от 2026-12-10 нет unzip; 7z есть всегда
+          if command -v unzip >/dev/null; then unzip -q wintun.zip; else 7z x -y -bd wintun.zip >/dev/null; fi
+          test -f wintun/bin/amd64/wintun.dll
       - name: Patch Xray-core
         shell: bash
         run: ./scripts/patch-xray.sh

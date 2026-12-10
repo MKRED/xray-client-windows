@@ -53,13 +53,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -238,13 +238,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -360,13 +360,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -612,13 +612,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -801,13 +801,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -997,13 +997,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -1130,13 +1130,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -1393,13 +1393,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -1593,13 +1593,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -1781,13 +1781,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -1906,13 +1906,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1
@@ -2170,13 +2170,13 @@
   "policy": {
    "levels": {
     "8": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 4,
      "uplinkOnly": 1
     },
     "9": {
-     "connIdle": 7200,
+     "connIdle": 300,
      "downlinkOnly": 1,
      "handshake": 65,
      "uplinkOnly": 1

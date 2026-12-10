@@ -23,7 +23,7 @@ const (
 	MTU          = 1500
 	userLevel    = 8
 	localLevel   = 9 // уровень локального прокси: своё время ожидания запроса
-	connIdleSec  = 7200
+	connIdleSec  = 300
 	// localWaitSec — сколько локальный прокси ждёт следующий запрос по соединению
 	// keep-alive. Ядро отвечает http-клиентам «Keep-Alive: timeout=60», а ждало только
 	// handshake (4 с): клиент слал следующий запрос в уже закрытое соединение, и запрос
@@ -228,8 +228,9 @@ func Full(o Options, servers map[string]links.Profile) M {
 		},
 		"stats": M{},
 		"policy": M{
-			// connIdle — сколько ядро держит соединение без трафика. Было 5 минут (как в v2rayNG),
-			// из-за этого молчащий PuTTY/SSH обрывался. Два часа — как keepalive TCP в Windows.
+			// connIdle — сколько ядро держит соединение без трафика: 5 минут, как в Android.
+			// Два часа держали соединения через умерший сервер молча. PuTTY не обрывается:
+			// у него keepalive каждые 30 с (решение Mikhail, 2026-12-10).
 			"levels": M{
 				"8": M{"handshake": 4, "connIdle": connIdleSec, "uplinkOnly": 1, "downlinkOnly": 1},
 				"9": M{"handshake": localWaitSec, "connIdle": connIdleSec, "uplinkOnly": 1, "downlinkOnly": 1},

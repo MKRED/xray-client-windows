@@ -13,6 +13,12 @@
     .blk.on .num{background:var(--a);color:var(--bg)}
     .lbl{font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
     .lbl.g{color:var(--at)}.lbl.r{color:var(--e)}.lbl.y{color:var(--w)}
+    /* Нижняя строка блока: одна высота у любого состояния, перестановка не прыгает */
+    .foot{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-radius:12px;background:var(--s2);font-size:13.5px;color:var(--m);white-space:nowrap}
+    .foot .ell{flex:1}
+    .foot b{font-weight:500;color:var(--t)}
+    .foot .rt{flex:none;font-variant-numeric:tabular-nums}
+    .foot .g{color:var(--at);font-weight:600}.foot .r{color:var(--e)}
     /* Серверы активного блока во вложенной тёмной панели, как на телефоне */
     .inset{background:var(--s2);border-radius:12px;padding:6px 14px;display:flex;flex-direction:column}
     .inset div{display:flex;gap:12px;padding:7px 0;font-size:14px;color:var(--m)}

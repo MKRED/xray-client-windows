@@ -360,4 +360,22 @@ func TestPingShowsChecking(t *testing.T) {
 	if checking("A") || checking("B") {
 		t.Fatal("значок проверки остался")
 	}
+	// Страница сервера: только он, медленный B не ждём
+	idA := ""
+	for _, sv := range c.Status().Servers {
+		if sv.Name == "A" {
+			idA = sv.ID
+		}
+	}
+	start := time.Now()
+	if err := c.PingSome(context.Background(), "", idA); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("проверка одного сервера ждала остальные: %v", d)
+	}
+	// Подписка, которой нет у этих серверов (они добавлены ссылками), — ничего не проверяется
+	if err := c.PingSome(context.Background(), "нет-такой", ""); err != nil || time.Since(start) > 2*time.Second {
+		t.Fatalf("err=%v", err)
+	}
 }

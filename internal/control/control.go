@@ -444,7 +444,11 @@ func cleanApps(in []string) []string {
 }
 
 // Ping проверяет задержку всех серверов через запущенное ядро.
-func (c *Controller) Ping(ctx context.Context) error {
+func (c *Controller) Ping(ctx context.Context) error { return c.PingSome(ctx, "", "") }
+
+// PingSome проверяет пинг: sub — только серверы этой подписки (страница подписки),
+// id — только этот сервер (страница сервера), оба пустые — все серверы.
+func (c *Controller) PingSome(ctx context.Context, sub, id string) error {
 	c.mu.Lock()
 	e := c.e
 	c.mu.Unlock()
@@ -453,9 +457,21 @@ func (c *Controller) Ping(ctx context.Context) error {
 	}
 	// Окно показывает значок проверки у каждого сервера, пока до него не дошла очередь.
 	// Только для проверки по кнопке: фоновые раз в 30 с не мигают значками.
-	tags := e.Tags()
-	var keys []string
 	c.mu.Lock()
+	tags := e.Tags()
+	if sub != "" || id != "" {
+		want := map[string]bool{}
+		for _, en := range c.entriesLocked() {
+			if en.off == "" && (id != "" && en.p.ID() == id || id == "" && en.source == sub) {
+				want[en.p.Key()] = true
+			}
+		}
+		tags = slices.DeleteFunc(tags, func(t string) bool {
+			p, ok := e.Profile(t)
+			return !ok || !want[p.Key()]
+		})
+	}
+	var keys []string
 	if c.probing == nil {
 		c.probing = map[string]bool{}
 	}
@@ -663,7 +679,13 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		}
 		return nil, c.SetSplit(p.Mode, p.Apps)
 	case "ping":
-		return nil, c.Ping(ctx)
+		var p struct{ Sub, ID string }
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, err
+			}
+		}
+		return nil, c.PingSome(ctx, p.Sub, p.ID)
 	case "setMode":
 		var p struct{ Mode string }
 		if err := json.Unmarshal(params, &p); err != nil {

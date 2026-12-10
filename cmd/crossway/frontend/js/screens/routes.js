@@ -21,7 +21,7 @@ function nowRight(r){
   if (!live()) return '';
   const rs = stateOf(r.id), c = srv(rs?.current);
   if (c) return `<span class="ping ${pc(c.pingMs)}">${pt(c.pingMs)}</span>`;
-  if (rs?.fallback) return `<span class="${r.fallback==='direct'?'y':'r'}" style="font-size:13px;white-space:nowrap">${r.fallback==='direct'?'напрямую':'нет серверов'}</span>`;
+  if (rs?.fallback) return `<span class="${r.fallback==='direct'?'y':'r'}" style="font-size:var(--t13);white-space:nowrap">${r.fallback==='direct'?'напрямую':'нет серверов'}</span>`;
   return '';
 }
 // Справа сверху в списке маршрутов: «сервер · пинг», как на телефоне

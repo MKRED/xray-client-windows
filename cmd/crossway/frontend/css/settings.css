@@ -4,20 +4,20 @@
     .x{all:unset;cursor:pointer;color:var(--m);width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
     .x:hover{background:#262a33;color:var(--t)}
     /* Список разделов, как на телефоне: группы строк со значками */
-    h2{text-transform:uppercase;letter-spacing:.04em;font-size:12px;margin:10px 0 -4px 4px}
+    h2{text-transform:uppercase;letter-spacing:.04em;font-size:var(--t12);margin:10px 0 -4px 4px}
     .srow{min-height:60px;padding:10px 14px}
     .srow[data-rowsw]{cursor:pointer}
     .srow[data-rowsw]:hover{background:#1c2027}
     .srow .mt{margin-top:2px}
     .sic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center}
     .sic .ic{width:18px;height:18px}
-    .sic b{font-size:11px;font-weight:700}
+    .sic b{font-size:var(--t11);font-weight:700}
     .sic.g{background:#1C2A22;color:#7EE2A8}
     .sic.b{background:#1E2638;color:#6EA8FE}
     .sic.n{background:#232833;color:#B9C3D4}
     .chev{color:#6B7280;display:grid}
     .chev .ic{width:18px;height:18px}
-    .new{font-size:11px;color:var(--at);background:var(--abg);border-radius:99px;padding:3px 8px}
+    .new{font-size:var(--t11);color:var(--at);background:var(--abg);border-radius:99px;padding:3px 8px}
     input.port{flex:none;width:84px;text-align:center}
     .paddr{display:flex!important;flex-direction:column;align-items:stretch!important;gap:12px!important;padding:14px 16px!important}
     .addr{display:flex;align-items:center;min-width:0;font:600 20px ui-monospace,Consolas,monospace;color:var(--t);cursor:text}
@@ -28,7 +28,7 @@
     .pauth{display:grid!important;align-items:start!important;grid-template-columns:1fr 1fr;gap:10px!important}
     .pauth label{display:flex;flex-direction:column;gap:4px;min-width:0}
     .pauth input{width:100%;box-sizing:border-box}
-    .pauth small{display:none;font-size:12px;color:var(--w)}
+    .pauth small{display:none;font-size:var(--t12);color:var(--w)}
     .pauth .bad input{border-color:var(--w)}
     .pauth .bad small{display:block}
     .pw{position:relative;display:block}
@@ -37,7 +37,7 @@
     .pw button:hover{color:var(--t)}
     .pw .ic{width:17px;height:17px}
     @media (max-width:520px){.pauth{grid-template-columns:1fr}}
-    .soon{display:inline-block;vertical-align:1px;margin-left:6px;font-weight:500;font-size:11.5px;color:var(--m);background:var(--s2);border-radius:99px;padding:3px 8px;white-space:nowrap}
+    .soon{display:inline-block;vertical-align:1px;margin-left:6px;font-weight:500;font-size:var(--t12);color:var(--m);background:var(--s2);border-radius:99px;padding:3px 8px;white-space:nowrap}
     .sw[disabled]{opacity:.4;cursor:default}
     .cpy{all:unset;flex:none;cursor:pointer;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid var(--b);color:var(--t)}
     .cpy:hover{background:var(--s2)}
@@ -51,41 +51,41 @@
     .pquick button:hover{background:var(--s2)}
     .pquick button[aria-pressed=true]{background:var(--abg);border-color:transparent;color:var(--at);font-weight:600}
     /* Оценка серверов, как на телефоне */
-    .big{font-size:16px}
+    .big{font-size:var(--t16)}
     .mcards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
     .mcard{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px;border-radius:14px;background:var(--s2);border:1px solid var(--b)}
     .mcard:hover{border-color:#3A3F4A}
     .mcard[aria-pressed=true]{background:var(--abg);border:2px solid var(--a);padding:11px}
-    .mcard b{font-size:14px}
-    .smp{font-size:13px;font-weight:700}
+    .mcard b{font-size:var(--t14)}
+    .smp{font-size:var(--t13);font-weight:700}
     .smp.g{color:var(--at)}
     .smp.pill{background:var(--a);color:var(--bg);border-radius:8px;padding:2px 8px}
     .smp.pill.w{background:var(--w)}.smp.pill.r{background:var(--e)}
     .wbox{background:var(--s2);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
     .wbox.row{flex-direction:row;align-items:center;gap:10px}
-    .wrow{display:flex;align-items:center;gap:10px;font-size:13px}
+    .wrow{display:flex;align-items:center;gap:10px;font-size:var(--t13)}
     .wrow span{width:100px}
     .wrow i{flex:1;height:6px;border-radius:99px;background:var(--b);overflow:hidden}
     .wrow i b{display:block;height:100%;border-radius:99px}
     .wrow em{font-style:normal;color:var(--m);width:60px;text-align:right}
     .g{--c:var(--a)}.b{--c:var(--bl)}.b2{--c:#6EA8FE66}.p{--c:#B794F6}
     .wrow i b,.lbar{background:var(--c)}
-    .dim{color:#6B7280;font-size:12px}
+    .dim{color:#6B7280;font-size:var(--t12)}
     .hrow{display:flex;align-items:center;margin:4px 0 -6px}
     .hrow h2{flex:1;margin:0 0 0 4px}
     .lim{min-height:56px;padding:10px 14px}
     .lbar{flex:none;width:8px;height:28px;border-radius:4px}
-    .lv{min-width:64px;text-align:center;font-size:15px;font-variant-numeric:tabular-nums}
-    .lv small{font-size:11px;color:var(--m);font-weight:400}
+    .lv{min-width:64px;text-align:center;font-size:var(--t16);font-variant-numeric:tabular-nums}
+    .lv small{font-size:var(--t11);color:var(--m);font-weight:400}
     .lim .ib2{font-size:18px;border:1px solid #3A3F4A;width:30px;height:30px;color:var(--t)}
     /* Оценка серверов и скорость */
     .list .it.col{flex-direction:column;align-items:stretch;gap:10px}
     .seg.qs{max-width:460px}
-    .stp{display:flex;align-items:center;gap:8px;font-size:13.5px}
+    .stp{display:flex;align-items:center;gap:8px;font-size:var(--t13)}
     .stp b{min-width:92px;text-align:center;font-variant-numeric:tabular-nums}
     .stp .ib2{font-size:18px;border:1px solid #3A3F4A;width:28px;height:28px;color:var(--t)}
     .sw[disabled]{opacity:.4;cursor:default}
-    .how{margin:0;padding:10px 14px 10px 34px;background:var(--s2);border-radius:12px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+    .how{margin:0;padding:10px 14px 10px 34px;background:var(--s2);border-radius:12px;display:flex;flex-direction:column;gap:6px;font-size:var(--t13)}
     .how li::marker{color:var(--at);font-weight:700}
     .how li.w::marker{color:var(--w)}
   }

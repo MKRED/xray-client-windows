@@ -11,20 +11,25 @@
 
 /* Палитра и фон страницы — вне слоёв: стили без слоя всегда сильнее слоёных,
    и чужой CSS (например, у страницы предпросмотра) не перекрасит окно в белое. Тёмная палитра Android-приложения */
+:root{
+  /* Шкала шрифтов окна: только эти семь размеров. Новому тексту — один из них, не свой
+     11 метки капсом · 12 мелкие подписи · 13 вторичный текст · 14 текст · 16 названия
+     20 заголовки экранов и крупные цифры · 26 главная цифра */
+  --t11:11px;--t12:12px;--t13:13px;--t14:14px;--t16:16px;--t20:20px;--t26:26px}
 :root{color-scheme:dark;--bg:#0F1115;--s:#181B21;--s2:#12151A;--b:#262A33;--chip:#232833;--t:#E7E9EE;--m:#9AA1AD;--a:#3DDC84;--at:#7EE2A8;--abg:#1C2A22;--w:#F5B971;--wbg:#2E261A;--e:#FF8A80;--ebg:#2E1C1C;--bl:#6EA8FE}
 html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:var(--bg);color:var(--t);font:var(--t14)/1.45 "Twemoji Country Flags","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
 
 @layer base {
   *{box-sizing:border-box;min-width:0}
-  h2{margin:6px 0 -4px;font-size:13px;font-weight:600;color:var(--m)}
+  h2{margin:6px 0 -4px;font-size:var(--t13);font-weight:600;color:var(--m)}
 }
 
 @layer components {
   /* Каркас: боковое меню и область экрана */
   .app{display:grid;grid-template-columns:92px minmax(0,1fr);height:100%}
   .rail{background:var(--s2);border-right:1px solid var(--b);display:flex;flex-direction:column;justify-content:center;gap:6px;padding:8px}
-  .rail button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;color:var(--m);font-size:12px;border-radius:12px}
+  .rail button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;color:var(--m);font-size:var(--t12);border-radius:12px}
   .rail button i{display:grid;place-items:center;width:56px;height:30px;border-radius:15px}
   .rail button[aria-current=true]{color:var(--at)}
   .rail button[aria-current=true] i{background:var(--abg)}
@@ -34,7 +39,7 @@ body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags",
   main{overflow-y:auto;padding:16px 28px 28px}
   .scr{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
   .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .hd h1{flex:1;margin:0;font-size:20px;font-weight:700}
+  .hd h1{flex:1;margin:0;font-size:var(--t20);font-weight:700}
   .ib{all:unset;cursor:pointer;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:var(--t)}
   .ib:hover{background:#1d2129}
   @media (max-width:600px){
@@ -51,9 +56,9 @@ body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags",
   .col{display:flex;flex-direction:column;gap:10px}
   .row{display:flex;align-items:center;gap:14px}
   .grow{flex:1}
-  .nm{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .n2{font-size:14px;font-weight:600}
-  .mt{font-size:13px;color:var(--m)}
+  .nm{font-size:var(--t16);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .n2{font-size:var(--t14);font-weight:600}
+  .mt{font-size:var(--t13);color:var(--m)}
   .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dim{color:#6B7280}
   .dot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
@@ -83,7 +88,7 @@ body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags",
   .sq.f{background:var(--a);border-color:var(--a);color:var(--bg)}
   .sq[disabled]{opacity:.5;cursor:default}
   .seg{display:flex;background:var(--s2);border:1px solid var(--b);border-radius:12px;padding:3px;gap:3px;flex-wrap:wrap}
-  .seg button{all:unset;cursor:pointer;flex:1;text-align:center;padding:7px 10px;border-radius:9px;color:var(--m);font-size:13px;white-space:nowrap}
+  .seg button{all:unset;cursor:pointer;flex:1;text-align:center;padding:7px 10px;border-radius:9px;color:var(--m);font-size:var(--t13);white-space:nowrap}
   .seg button[aria-pressed=true]{background:var(--abg);color:var(--at);font-weight:600}
   .sw{width:40px;height:22px;border-radius:11px;background:#3A3F4A;position:relative;flex:none;cursor:pointer;border:0;padding:0}
   .sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#cfd3da;transition:left .15s}
@@ -101,19 +106,19 @@ body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags",
   .list .it.sel{background:var(--abg)}
   .rad{width:16px;height:16px;border-radius:50%;border:2px solid #5A6070;flex:none}
   .sel .rad{border-color:var(--a);box-shadow:inset 0 0 0 3px var(--abg),inset 0 0 0 8px var(--a)}
-  .tag{font-size:11.5px;padding:2px 8px;border-radius:6px;background:var(--chip);color:var(--m);white-space:nowrap}
+  .tag{font-size:var(--t12);padding:2px 8px;border-radius:6px;background:var(--chip);color:var(--m);white-space:nowrap}
   /* Программы: кнопки «+ программа» из запущенных и значок программы (маршруты, «Программы через VPN») */
   .psys{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--b)}
   .chips2{display:flex;flex-wrap:wrap;gap:6px}
-  .chips2 .tag{font-size:12.5px;color:var(--t)}
-  .tag.add{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:5px 10px;border-radius:999px;background:var(--chip);color:var(--t)}
+  .chips2 .tag{font-size:var(--t13);color:var(--t)}
+  .tag.add{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font-size:var(--t13);padding:5px 10px;border-radius:999px;background:var(--chip);color:var(--t)}
   .tag.add:hover{background:#2c3240}.tag.add svg{width:14px;height:14px}.tag.add small{color:var(--m)}
   .pico img{width:22px;height:22px}
   .pico:has(img){background:none}
   .aic{width:16px;height:16px;flex:none;vertical-align:-3px;margin-right:4px}
   .tag.add .aic{margin-right:2px}
-  .pico{width:30px;height:30px;border-radius:8px;background:var(--chip);display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
-  .pill{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--m)}
+  .pico{width:30px;height:30px;border-radius:8px;background:var(--chip);display:grid;place-items:center;font-weight:700;font-size:var(--t13);flex:none}
+  .pill{font-size:var(--t11);padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--m)}
   input.f,textarea.f,select.f{font:inherit;background:var(--s2);border:1px solid #5A6070;border-radius:10px;padding:8px 12px;color:var(--t);outline:none;user-select:text}
   input.f,textarea.f{flex:1;width:100%}
   input.f:focus,textarea.f:focus,select.f:focus{border-color:var(--a)}
@@ -122,27 +127,27 @@ body{background:var(--bg);color:var(--t);font:14px/1.45 "Twemoji Country Flags",
   /* Графики (Статистика, Качество) */
   .chart{position:relative;margin-top:6px}
   .chart svg{display:block;width:100%;height:100%;overflow:visible}
-  .chart .ax{position:absolute;right:0;top:-18px;font-size:11px;color:#6B7280;font-variant-numeric:tabular-nums;pointer-events:none}
+  .chart .ax{position:absolute;right:0;top:-18px;font-size:var(--t11);color:#6B7280;font-variant-numeric:tabular-nums;pointer-events:none}
   .chart .fail{position:absolute;bottom:1px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--e)}
 
   /* Пилюля качества 0–100, как QualityPill: полная — залита цветом, неполная «≈» — рамка */
-  .qp{display:inline-block;min-width:40px;padding:2px 8px;border-radius:9px;text-align:center;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+  .qp{display:inline-block;min-width:40px;padding:2px 8px;border-radius:9px;text-align:center;font-weight:700;font-size:var(--t14);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
   .qp.hi{background:var(--a);color:var(--bg)}
   .qp.mid{background:var(--w);color:var(--bg)}
   .qp.lo{background:var(--e);color:var(--bg)}
   .qp.part{border:1px solid #5A6070;color:#B9C3D4;padding:1px 7px}
   .qp.na{background:#22252C;color:#6B7280}
-  .qp.big{font-size:15px;min-width:44px;border-radius:10px}
+  .qp.big{font-size:var(--t16);min-width:44px;border-radius:10px}
   .btn svg.ic{width:16px;height:16px;vertical-align:-3px;margin-right:6px}
   .ib2{all:unset;cursor:pointer;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--m)}
   .ib2:hover{background:var(--chip)}.ib2[disabled]{opacity:.3;cursor:default}
 
   /* Всплывашка и диалог */
-  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#262a33;border:1px solid #3a3f4a;color:var(--t);padding:9px 16px;border-radius:12px;font-size:13px;max-width:80%;box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#262a33;border:1px solid #3a3f4a;color:var(--t);padding:9px 16px;border-radius:12px;font-size:var(--t13);max-width:80%;box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
   .ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:10;padding:16px}
   .ov[hidden]{display:none}
   .dlg{background:var(--s);border:1px solid #3a3f4a;border-radius:18px;padding:20px;width:min(440px,100%);box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
-  .dlg h3{margin:0;font-size:17px}
+  .dlg h3{margin:0;font-size:var(--t16)}
   .dlg .btns{display:flex;justify-content:flex-end;gap:8px}
 }

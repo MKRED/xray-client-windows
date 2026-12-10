@@ -108,7 +108,7 @@ export function makeMock(){
       {id:'k2', type:'subscription', sub:'b2', keywords:[], maxPingMs:150},
       {id:'k3', type:'mostStable', keywords:[], topN:3, maxPingMs:0}],
     routes:[
-      {id:'r1', name:'Мессенджеры', color:'#6EA8FE', apps:['Telegram.exe','WhatsApp.exe'], fallback:'block', blocks:[{id:'rb1', type:'subscription', sub:'a1', keywords:[], maxPingMs:0}]},
+      {id:'r1', name:'Мессенджеры', color:'#6EA8FE', apps:['Telegram.exe','WhatsApp.exe','Viber.exe','Signal.exe','Skype.exe','Zoom.exe','Slack.exe','Teams.exe','Element.exe'], fallback:'block', blocks:[{id:'rb1', type:'subscription', sub:'a1', keywords:[], maxPingMs:0}]},
       {id:'r2', name:'Discord', color:'#C792EA', apps:['Discord.exe'], fallback:'block', blocks:[{id:'rb2', type:'subKeywords', sub:'b2', keywords:['Казахстан'], maxPingMs:0}, {id:'rb3', type:'subscription', sub:'a1', keywords:[], maxPingMs:0}]},
       {id:'r3', name:'Браузеры', color:'#3DDC84', apps:['chrome.exe','msedge.exe','firefox.exe'], fallback:'direct', blocks:[{id:'rb4', type:'mostStable', keywords:[], topN:3, maxPingMs:0}]},
       {id:'r4', name:'Работа', color:'#F5B971', apps:['putty.exe','WinSCP.exe','C:\\Tools\\Remote\\'], fallback:'block', blocks:[{id:'rb5', type:'manual', keywords:[], maxPingMs:0}, {id:'rb6', type:'allKeywords', keywords:['Нидерланды','Финляндия'], maxPingMs:0}]},

@@ -35,7 +35,14 @@
     .rc{display:flex;gap:14px}
     .rc.pick{cursor:pointer}.rc.pick:hover{background:#1c2027}
     .bar2{width:5px;align-self:stretch;border-radius:3px;flex:none}
-    .rcb{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+    .rcb{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+    .rtop{display:flex;align-items:baseline;gap:14px}
+    .rnm{flex:1;font-size:18px;font-weight:700}
+    .rnow{display:flex;max-width:55%;font-size:14px;white-space:nowrap}
+    .rnow > span:last-child{flex:none}
+    .rnow.g{color:var(--at)}.rnow.y{color:var(--w)}.rnow.r{color:var(--e)}
+    .rc .fit{flex-wrap:nowrap;overflow:hidden;margin-top:4px}
+    .rc .fit .tag{flex:none}
     .dotc{all:unset;cursor:pointer;width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
     .dotc.on{outline:2px solid var(--t);outline-offset:3px}
     .dotc:focus-visible{outline:2px solid var(--at);outline-offset:3px}

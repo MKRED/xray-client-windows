@@ -4,6 +4,7 @@ import {fillLog, logs, logsHead} from './screens/logs.js';
 import {servers} from './screens/servers.js';
 import {settings} from './screens/settings.js';
 import {sources} from './screens/sources.js';
+import {fitChips} from './screens/routes.js';
 import {fillStats, stats} from './screens/stats.js';
 import {S} from './state.js';
 import {$, ic, tabs} from './ui.js';
@@ -26,6 +27,7 @@ export function render(force){
   keepDrafts();
   $('main').innerHTML = screens[S.tab]();
   for (const el of $('main').querySelectorAll('[data-draft]')) el.value = S.drafts[el.id] ?? '';
+  fitChips($('main'));
   flipPlay(before);
   if ($('log')) fillLog($('log'));
   if ($('stats')) fillStats($('stats'));

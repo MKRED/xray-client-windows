@@ -68,7 +68,7 @@ document.addEventListener('click', async e => {
 // Слова блока: превью и кнопка «Сохранить» обновляются на каждую букву, поле не перерисовывается
 document.addEventListener('input', e => {
   if (e.target.id==='pxUser' || e.target.id==='pxPass') e.target.closest('label').classList.toggle('bad', !credOK(e.target.value));
-  if (e.target.id==='blkWords' && S.blk){ S.blk.draft.keywords = e.target.value.split(',');
+  if (e.target.id==='blkWords' && S.blk){ S.blk.draft.keywords = e.target.value.split(',').map(w=>w.trim());
     $('blkPrev').innerHTML = blockPrevHtml(S.st, S.blk.draft); $('blkSave').disabled = !blockValid(S.blk.draft) || !!S.busy; }
 });
 // Поиск по запущенным в «Программах через VPN»: меняется только список, поле не перерисовывается
@@ -87,7 +87,7 @@ export function addApps(names){
 }
 document.addEventListener('change', e => {
   if (e.target.id==='blkSub'){ S.blk.draft.sub = e.target.value; S.blk.draft.server = ''; render(true); }
-  if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(','); render(); }
+  if (e.target.id==='blkWords'){ S.blk.draft.keywords = e.target.value.split(',').map(w=>w.trim()).filter(Boolean); render(); } // пробелы вокруг слов не копятся при перерисовке
   if (e.target.id==='subHours') saveSettings({subUpdateHours: +e.target.value});
   if (e.target.id==='pxUser' || e.target.id==='pxPass'){ const k = e.target.id==='pxUser' ? 'proxyUser' : 'proxyPass', v = e.target.value.trim(); if (v !== (S.st.settings[k]||'')) saveSettings({[k]:v}); }
   if (e.target.id==='port'){ const p = +e.target.value; if (p>0 && p<65536 && p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); else e.target.value = S.st.settings.proxyPort; }

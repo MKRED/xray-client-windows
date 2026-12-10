@@ -72,13 +72,13 @@ export function blockValid(b){
   return (!needSub || b.sub) && (b.type!=='server' || b.server) && (!['subKeywords','allKeywords'].includes(b.type) || kwOf(b).length>0);
 }
 export function blockView(st, v){
-  if (v.pick) return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button><h1 class="grow">Новый блок</h1></div>
+  if (v.pick) return `<div class="scr"><div class="hd"><button class="ib" data-act="blkBack" aria-label="Назад">${ic('back')}</button><h1 class="grow">Новый блок</h1></div>
     <div class="mt">${v.route ? 'Добавится в конец маршрута' : 'Добавится в конец, перед «Любой рабочий»'}. Потом его можно переместить.</div>
     <div class="card list types">${Object.entries(blockTypes).map(([k,[t,d]])=>`<div class="it pick" data-newblk="${k}"><div class="grow"><div class="n2">${t}</div><div class="mt">${d}</div></div>${ic('chevron')}</div>`).join('')}</div></div>`;
   const b = v.draft, subs = st.settings.subscriptions, needSub = ['subKeywords','subscription','server'].includes(b.type);
   const valid = blockValid(b);
   const subServers = st.servers.filter(p=>p.source===b.sub);
-  return `<div class="scr"><div class="hd"><button class="sq" data-act="blkBack" title="Назад">${ic('back')}</button>
+  return `<div class="scr"><div class="hd"><button class="ib" data-act="blkBack" aria-label="Назад">${ic('back')}</button>
     <div class="grow"><div class="lbl g">${esc(blockTypes[b.type][0].toUpperCase())}</div><h1 style="margin:0">${v.isNew?'Новый блок':'Настройка блока'}</h1></div>
     <button class="btn" id="blkSave" data-act="saveBlk" ${valid&&!S.busy?'':'disabled'}>Сохранить</button></div>
   ${needSub ? `<div class="card col"><div class="n2">Подписка</div><select class="f" id="blkSub">${subs.length?'':'<option value="">Подписок нет</option>'}${subs.map(x=>`<option value="${esc(x.id)}" ${x.id===b.sub?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}

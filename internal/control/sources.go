@@ -182,10 +182,21 @@ func (c *Controller) refreshOne(ctx context.Context, id string) (engine.Diff, er
 	c.tried[id] = time.Now()
 	if err != nil {
 		s.Error = err.Error()
-		slog.Warn("подписка не обновилась", "name", name, "err", err)
+		if offline(err) {
+			// Повтор как только появится сеть, а не через SubUpdateHours (offline.go)
+			step := backoff(c.retryStep[id])
+			c.retryStep[id], c.retryAt[id] = step, time.Now().Add(step)
+			slog.Log(context.Background(), offlineLevel(step), "подписка не обновилась: нет сети, повтор", "name", name, "через", step, "err", err)
+		} else {
+			delete(c.retryStep, id)
+			delete(c.retryAt, id)
+			slog.Warn("подписка не обновилась", "name", name, "err", err)
+		}
 		c.saveLocked()
 		return engine.Diff{}, fmt.Errorf("«%s»: %w", name, err)
 	}
+	delete(c.retryStep, id)
+	delete(c.retryAt, id)
 	c.lists[id] = ps
 	s.UpdatedAt, s.Info, s.Error = time.Now(), info, ""
 	c.saveCacheLocked()
@@ -255,13 +266,14 @@ func (c *Controller) refreshDue() {
 		if t := c.tried[s.ID]; t.After(last) {
 			last = t
 		}
-		if h > 0 && time.Since(last) >= h {
+		retry, ok := c.retryAt[s.ID]
+		if h > 0 && time.Since(last) >= h || ok && !time.Now().Before(retry) {
 			ids = append(ids, s.ID)
 		}
 	}
 	c.mu.Unlock()
 	for _, id := range ids {
-		if _, err := c.refreshOne(context.Background(), id); err != nil {
+		if _, err := c.refreshOne(context.Background(), id); err != nil && !offline(err) {
 			slog.Warn("автообновление подписки", "err", err)
 		}
 	}

@@ -48,8 +48,12 @@ type Controller struct {
 	err   string
 	lists map[string][]links.Profile // серверы подписок по id подписки (кэш в servers.json)
 	tried map[string]time.Time       // последняя попытка обновить подписку
-	pings map[string]int             // по ключу профиля, чтобы не терять после обновления подписки
-	stop  chan struct{}
+	// Без сети (offline.go): когда повторить подписку и с каким шагом
+	retryAt   map[string]time.Time
+	retryStep map[string]time.Duration
+	updStep   time.Duration  // то же для проверки обновлений
+	pings     map[string]int // по ключу профиля, чтобы не терять после обновления подписки
+	stop      chan struct{}
 
 	// Автовыбор сервера
 	mon      chan struct{}   // останавливает фоновую проверку текущего ядра
@@ -90,7 +94,7 @@ type Controller struct {
 func New(dir, version string, elevated bool) *Controller {
 	c := &Controller{Version: version, Elevated: elevated, dir: dir, started: time.Now(),
 		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
-		pends: map[string]pend{}, lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
+		pends: map[string]pend{}, lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, retryAt: map[string]time.Time{}, retryStep: map[string]time.Duration{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
 	// Ядро ищет ext:-файлы (базы российских сайтов) здесь
 	os.Setenv("XRAY_LOCATION_ASSET", dir)
@@ -884,6 +888,9 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
+	if err == nil {
+		c.updStep = 0
+	}
 	switch {
 	case err != nil:
 		if prev.State == "ready" { // уже скачанное не теряем из-за сбоя сети
@@ -892,7 +899,15 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 			c.upd.State, c.upd.Error = "error", err.Error()
 		}
 		c.upd.CheckedAt = now
-		slog.Warn("проверка обновлений", "err", err)
+		if offline(err) {
+			// Следующая проверка не через 6 часов, а как только появится сеть
+			c.updStep = backoff(c.updStep)
+			c.upd.CheckedAt = now.Add(c.updStep - 6*time.Hour)
+			slog.Log(context.Background(), offlineLevel(c.updStep), "проверка обновлений: нет сети, повтор", "через", c.updStep, "err", err)
+		} else {
+			c.updStep = 0
+			slog.Warn("проверка обновлений", "err", err)
+		}
 	case r == nil || r.Version == c.badVersion:
 		c.upd = api.Update{State: "idle", CheckedAt: now, Failed: prev.Failed}
 		c.rel, c.staged = nil, ""

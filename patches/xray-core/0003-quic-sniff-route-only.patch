@@ -1,0 +1,29 @@
+diff --git a/app/dispatcher/default.go b/app/dispatcher/default.go
+index cae9735..e54fb26 100644
+--- a/app/dispatcher/default.go
++++ b/app/dispatcher/default.go
+@@ -304,11 +304,14 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
+ 				if resComp, ok := result.(SnifferResultComposite); ok {
+ 					protocol = resComp.ProtocolForDomainResult()
+ 				}
++				// QUIC is only routed by its name, its address stays: a DPI bypass (zapret) puts a fake QUIC Initial
++				// with a name of another site in front of what goes to any UDP port, Discord voice too, and the flow
++				// would go to that site. From the patch of xray-client-windows (patches/xray-core)
+ 				isFakeIP := false
+ 				if fkr0, ok := d.fdns.(dns.FakeDNSEngineRev0); ok && fkr0.IsIPInIPPool(ob.Target.Address) {
+ 					isFakeIP = true
+ 				}
+-				if sniffingRequest.RouteOnly && protocol != "fakedns" && protocol != "fakedns+others" && !isFakeIP {
++				if (sniffingRequest.RouteOnly || protocol == "quic") && protocol != "fakedns" && protocol != "fakedns+others" && !isFakeIP {
+ 					ob.RouteTarget = destination
+ 				} else {
+ 					ob.Target = destination
+@@ -363,7 +366,7 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
+ 			if fkr0, ok := d.fdns.(dns.FakeDNSEngineRev0); ok && fkr0.IsIPInIPPool(ob.Target.Address) {
+ 				isFakeIP = true
+ 			}
+-			if sniffingRequest.RouteOnly && protocol != "fakedns" && protocol != "fakedns+others" && !isFakeIP {
++			if (sniffingRequest.RouteOnly || protocol == "quic") && protocol != "fakedns" && protocol != "fakedns+others" && !isFakeIP {
+ 				ob.RouteTarget = destination
+ 			} else {
+ 				ob.Target = destination

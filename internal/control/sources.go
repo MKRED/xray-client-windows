@@ -306,17 +306,39 @@ func (c *Controller) AddSubscription(ctx context.Context, url, name string) (str
 type SubPatch struct {
 	ID      string    `json:"id"`
 	Name    *string   `json:"name"`
+	URL     *string   `json:"url"`
 	Enabled *bool     `json:"enabled"`
 	Exclude *[]string `json:"exclude"`
 	NoSpeed *bool     `json:"noSpeedTest"`
 }
 
+// UpdateSubscription меняет подписку. Если поменялась ссылка, вызывающий сразу
+// скачивает её заново (urlChanged): id тот же, поэтому блоки приоритетов, маршруты
+// и исключения по словам остаются при ней, а старые серверы живут до удачного обновления.
 func (c *Controller) UpdateSubscription(p SubPatch) error {
+	_, err := c.updateSubscription(p)
+	return err
+}
+
+func (c *Controller) updateSubscription(p SubPatch) (urlChanged bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.subLocked(p.ID)
 	if s == nil {
-		return errors.New("подписка не найдена")
+		return false, errors.New("подписка не найдена")
+	}
+	if p.URL != nil {
+		u := strings.Join(strings.Fields(*p.URL), "")
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			return false, errors.New("ссылка на подписку должна начинаться с https://")
+		}
+		if u != s.URL {
+			s.URL, urlChanged = u, true
+			// повтор «нет сети» относился к старой ссылке
+			delete(c.retryStep, s.ID)
+			delete(c.retryAt, s.ID)
+			slog.Info("подписка: новая ссылка", "name", s.Name)
+		}
 	}
 	if p.Name != nil {
 		if n := strings.TrimSpace(*p.Name); n != "" {
@@ -341,10 +363,10 @@ func (c *Controller) UpdateSubscription(p SubPatch) error {
 		s.Exclude = append([]string{}, ws...)
 	}
 	if err := c.saveLocked(); err != nil {
-		return err
+		return false, err
 	}
-	_, err := c.applyLocked()
-	return err
+	_, err = c.applyLocked()
+	return urlChanged, err
 }
 
 func (c *Controller) RemoveSubscription(id string) error {

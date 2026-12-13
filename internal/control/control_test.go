@@ -486,3 +486,69 @@ func TestUpdateDialDirectWhenOff(t *testing.T) {
 		t.Fatalf("route %q", r)
 	}
 }
+
+// Новая ссылка у подписки: id тот же, серверы сразу скачиваются по ней. Битая ссылка
+// всё равно сохраняется, а старые серверы остаются до удачного обновления.
+func TestSubscriptionURLChange(t *testing.T) {
+	subs := map[string]string{
+		"/old": "ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:11#Старый\n",
+		"/new": "ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:21#Новый 1\nss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:22#Новый 2\n",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := subs[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, body)
+	}))
+	defer srv.Close()
+	c := New(t.TempDir(), "test", false)
+	defer c.Close()
+	c.s.Tun, c.s.ProxyPort = false, freePort(t)
+	ctx := context.Background()
+	id, err := c.AddSubscription(ctx, srv.URL+"/old", "Моя")
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := []string{"слово"}
+	c.UpdateSubscription(SubPatch{ID: id, Exclude: &words})
+	upd := func(url, name string) map[string]string {
+		raw, _ := json.Marshal(map[string]string{"id": id, "url": url, "name": name})
+		r, err := c.Handle(ctx, "updateSubscription", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := r.(map[string]string)
+		return m
+	}
+	servers := func() (n []string) {
+		for _, s := range c.Status().Servers {
+			if s.Source == id {
+				n = append(n, s.Name)
+			}
+		}
+		return
+	}
+
+	if r := upd("  "+srv.URL+"/n\new ", "Другая"); r["error"] != "" {
+		t.Fatalf("new url: %v", r)
+	}
+	b := c.Status().Settings.Subscriptions[0]
+	if b.ID != id || b.URL != srv.URL+"/new" || b.Name != "Другая" || len(b.Exclude) != 1 || len(servers()) != 2 {
+		t.Fatalf("after change: %+v %v", b, servers())
+	}
+
+	if r := upd(srv.URL+"/broken", "Другая"); r["error"] == "" {
+		t.Fatal("broken url gave no error")
+	}
+	b = c.Status().Settings.Subscriptions[0]
+	if b.URL != srv.URL+"/broken" || b.Error == "" || len(servers()) != 2 {
+		t.Fatalf("broken url: %+v %v", b, servers())
+	}
+
+	raw, _ := json.Marshal(map[string]string{"id": id, "url": "ftp://x"})
+	if _, err := c.Handle(ctx, "updateSubscription", raw); err == nil {
+		t.Fatal("ftp url accepted")
+	}
+}

@@ -28,8 +28,8 @@ export const actions = {
   async refreshOne(){ await busy('refreshOne', async ()=>{ const d = await call('refresh', {id:S.src.sub}); toast(S.st?.state==='on' ? `Обновлена: +${d.Added} −${d.Removed}, без переподключения` : 'Подписка обновлена'); }); },
   menu(){ S.menu = !S.menu; render(); },
   back(){ if (S.tab==='settings'){ S.set = null; render(true); return; } S.src = S.src?.srv && S.src.from ? {sub:S.src.from} : null; render(); },
-  addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…'},{ph:'Название (необязательно)'}]}, async ([url,name]) => { toast('Загружаю подписку…');
-    const r = await call('addSubscription', {url:url.trim(), name}); toast(r?.error ? 'Добавлена, но не загрузилась: '+r.error : 'Подписка добавлена'); }); },
+  addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…', area:true, cls:'url'},{ph:'Название (необязательно)'}]}, async ([url,name]) => { toast('Загружаю подписку…');
+    const r = await call('addSubscription', {url:url.replace(/\s+/g,''), name}); toast(r?.error ? 'Добавлена, но не загрузилась: '+r.error : 'Подписка добавлена'); }); },
   addLink(){ S.menu=false; render(); dialog({title:'Добавить сервер', ok:'Добавить', fields:[{ph:'vless://, vmess://, trojan://, ss://', area:true, hint:'Можно несколько ссылок, каждую с новой строки'}]}, async ([text]) => {
     const r = await call('addLinks', {text}); toast(r.added ? 'Добавлено: '+plural(r.added,'сервер','сервера','серверов',1) : 'Эти серверы уже есть'); }); },
   async paste(){ S.menu=false; render(); const t = (await clip()).trim();
@@ -39,7 +39,22 @@ export const actions = {
       else { const r = await call('addLinks', {text:t}); toast(r.added ? 'Добавлено: '+plural(r.added,'сервер','сервера','серверов',1) : 'Эти серверы уже есть'); }
     } catch {}
     refresh(); },
-  renameSub(){ const b = curSub(); dialog({title:'Название подписки', fields:[{ph:'Название', v:b.name}]}, ([n]) => { if (!n.trim()) return; b.name = n.trim(); render(true); return call('updateSubscription', {id:b.id, name:n}); }); },
+  // Ссылка и название. Новая ссылка видна сразу, серверы по ней качаются тут же; id тот же,
+  // поэтому блоки, маршруты и слова остаются при подписке. Не скачалось — старые серверы остаются
+  editSub(){ const b = curSub();
+    dialog({title:'Изменить подписку', fields:[{ph:'Ссылка https://…', v:b.url, area:true, cls:'url'},{ph:'Название', v:b.name}]}, async ([u,n]) => {
+      const url = u.replace(/\s+/g,''), name = n.trim(), changed = url!==b.url;
+      b.url = url; if (name) b.name = name;
+      if (!changed){ render(true); return call('updateSubscription', {id:b.id, name}); }
+      b.error = ''; S.busy = 'refreshOne'; render(true); toast('Загружаю серверы по новой ссылке…');
+      try { const r = await call('updateSubscription', {id:b.id, url, name});
+        toast(r?.error ? 'Ссылка сохранена, но не загрузилась: '+r.error+'. Пока остаются старые серверы' : 'Ссылка изменена, серверы обновлены'); }
+      catch {} finally { if (S.busy==='refreshOne') S.busy = ''; }
+      await refresh(); });
+    // кнопка сразу говорит, что будет: новая ссылка — сохранить и скачать серверы
+    const f = $('df0'), ok = $('ov').querySelector('[data-dlg="1"]');
+    f.oninput = () => { const v = f.value.replace(/\s+/g,''); ok.textContent = v!==b.url ? 'Сохранить и обновить' : 'Сохранить'; ok.disabled = !/^https?:\/\/./i.test(v); };
+    f.setSelectionRange(f.value.length, f.value.length); },
   copySub(){ copy(curSub().url, 'Ссылка на подписку скопирована'); },
   addWord(){ const b = curSub(); dialog({title:'Исключать серверы, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Россия или осталось. Регистр не важен.'}]}, ([w]) => { if (!w.trim()) return; const ex = [...b.exclude, w.trim()]; b.exclude = ex; render(true); return call('updateSubscription', {id:b.id, exclude:ex}); }); },
   delSub(){ const b = curSub(); dialog({title:`Удалить подписку «${b.name}»?`, text:'Её серверы пропадут из списка. Это нельзя отменить.', ok:'Удалить', danger:true}, async () => { S.src = null; S.st.settings.subscriptions = S.st.settings.subscriptions.filter(x=>x.id!==b.id); S.st.servers = S.st.servers.filter(x=>x.source!==b.id); render(true); await call('removeSubscription', {id:b.id}); toast('Подписка удалена'); }); },

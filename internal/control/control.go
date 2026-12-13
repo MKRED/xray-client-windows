@@ -795,7 +795,16 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
-		return nil, c.UpdateSubscription(p)
+		changed, err := c.updateSubscription(p)
+		if err != nil || !changed {
+			return nil, err
+		}
+		// новая ссылка: серверы сразу скачиваются по ней. Не скачалась — ссылка
+		// всё равно сохранена, старые серверы остаются, окно покажет ошибку
+		if _, err := c.refreshOne(ctx, p.ID); err != nil {
+			return map[string]string{"error": err.Error()}, nil
+		}
+		return map[string]string{}, nil
 	case "removeSubscription":
 		var p struct{ ID string }
 		if err := json.Unmarshal(params, &p); err != nil {

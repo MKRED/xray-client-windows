@@ -47,7 +47,7 @@ export function subView(st, id){
   ${inf?`<div class="card"><div class="row"><div class="grow n2">Трафик</div><div class="mt">${size(used)} из ${size(inf.total)}${daysLeft(inf.expire)}</div></div><div class="bar"><i style="width:${Math.min(100,used/inf.total*100)}%"></i></div></div>`:''}
   ${b.error?`<div class="mt r">Последнее обновление не удалось: ${esc(b.error)}</div>`:''}
   <div class="acts"><button class="act" data-act="refreshOne" ${S.busy?'disabled':''}>${S.busy==='refreshOne'?'<span class="spin"></span>':ic('refresh')}Обновить</button>
-    <button class="act" data-act="renameSub">${ic('pencil')}Переименовать</button>
+    <button class="act" data-act="editSub">${ic('pencil')}Изменить</button>
     <button class="act" data-act="copySub">${ic('copy')}Копировать ссылку</button></div>
   <div class="card row"><div class="grow"><div class="n2">Тест скорости</div><div class="mt">${b.noSpeedTest ? 'Запрещён: серверы этой подписки не качают тест ни вручную, ни автоматически. Для тарифов с лимитом трафика' : 'Разрешён: скорость серверов меряется вручную и автоматически (≈ '+st.settings.speedTestMb+' МБ за замер)'}</div></div>
     <button class="sw" role="switch" data-nospeed="${esc(id)}" aria-checked="${!b.noSpeedTest}" aria-label="Тест скорости разрешён"></button></div>

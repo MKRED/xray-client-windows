@@ -123,7 +123,8 @@ body{background:var(--bg);color:var(--t);font:var(--t14)/1.45 "Twemoji Country F
   input.f,textarea.f,select.f{font:inherit;background:var(--s2);border:1px solid #5A6070;border-radius:10px;padding:8px 12px;color:var(--t);outline:none;user-select:text}
   input.f,textarea.f{flex:1;width:100%}
   input.f:focus,textarea.f:focus,select.f:focus{border-color:var(--a)}
-  textarea.f{min-height:96px;resize:vertical;font:12.5px/1.5 Consolas,monospace}
+  textarea.f{min-height:96px;resize:vertical;font:var(--t13)/1.5 Consolas,monospace}
+  textarea.f.url{min-height:0;height:76px;word-break:break-all}
 
   /* Графики (Статистика, Качество) */
   .chart{position:relative;margin-top:6px}

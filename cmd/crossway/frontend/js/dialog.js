@@ -6,7 +6,7 @@ export let dlgOk = null;
 export function dialog({title, fields=[], text='', ok='Сохранить', danger=false}, onOk){
   dlgOk = onOk;
   $('ov').innerHTML = `<div class="dlg" role="dialog" aria-modal="true"><h3>${esc(title)}</h3>${text?`<div class="mt">${esc(text)}</div>`:''}
-    ${fields.map((f,i)=>f.area?`<textarea class="f" id="df${i}" placeholder="${esc(f.ph)}" spellcheck="false">${esc(f.v||'')}</textarea>`:`<input class="f" id="df${i}" placeholder="${esc(f.ph)}" value="${esc(f.v||'')}" spellcheck="false">`).join('')}
+    ${fields.map((f,i)=>f.area?`<textarea class="f ${f.cls||''}" id="df${i}" placeholder="${esc(f.ph)}" spellcheck="false">${esc(f.v||'')}</textarea>`:`<input class="f" id="df${i}" placeholder="${esc(f.ph)}" value="${esc(f.v||'')}" spellcheck="false">`).join('')}
     ${fields.some(f=>f.hint)?`<div class="mt">${esc(fields.find(f=>f.hint).hint)}</div>`:''}
     <div class="btns"><button class="btn o" data-dlg="0">Отмена</button><button class="btn ${danger?'dd':''}" data-dlg="1">${esc(ok)}</button></div></div>`;
   $('ov').hidden = false;

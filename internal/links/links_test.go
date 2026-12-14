@@ -72,3 +72,20 @@ func TestKeyIgnoresName(t *testing.T) {
 		t.Fatal("key")
 	}
 }
+
+func TestHysteriaSubscription(t *testing.T) {
+	body := "hy2://user:p%40ss%2B@[::1]:8443/?sni=host.test&obfs=salamander&obfs-password=a%26b#Test%202\nhysteria2://pass@example.org"
+	ps := ParseMany(base64.StdEncoding.EncodeToString([]byte(body)))
+	if len(ps) != 2 {
+		t.Fatal(len(ps))
+	}
+	p := ps[0]
+	if p.Protocol != Hysteria2 || p.Name != "Test 2" || p.Secret != "user:p@ss+" || p.Address != "::1" || p.Port != 8443 || p.SNI != "host.test" || p.SalamanderPassword != "a&b" || ps[1].Port != 443 {
+		t.Fatal(ps)
+	}
+	for _, s := range []string{"hy2://", "hy2://host:65536", "hy2://host?obfs=salamander", "hy2://host?obfs=unknown", "hy2://host?pinSHA256=bad"} {
+		if _, err := Parse(s); err == nil {
+			t.Error(s)
+		}
+	}
+}

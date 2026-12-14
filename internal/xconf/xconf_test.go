@@ -17,6 +17,7 @@ func TestFullConfigBuilds(t *testing.T) {
 	src := []string{
 		"vless://11111111-2222-3333-4444-555555555555@nl.example.com:443?type=tcp&security=reality&pbk=Z6Hkc0SUw5xKe8ZuT-Ndv1vLMHOGNxV8jmKSqiZBAgk&sid=ab12&sni=www.microsoft.com&fp=chrome&flow=xtls-rprx-vision#reality",
 		"vless://11111111-2222-3333-4444-555555555555@de.example.com:443?type=xhttp&security=tls&sni=de.example.com&path=%2Fx&mode=auto#xhttp",
+		"hy2://abc@example.org?obfs=salamander&obfs-password=password#HY2",
 		"trojan://pass@us.example.com:443?type=grpc&serviceName=svc#grpc",
 		"trojan://pass@us.example.com:443?type=ws&path=%2Fws&host=cdn.example.com#ws",
 		"ss://YWVzLTEyOC1nY206cGFzcw@1.2.3.4:8388#ss",

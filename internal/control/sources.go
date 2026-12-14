@@ -391,7 +391,7 @@ func (c *Controller) RemoveSubscription(id string) error {
 func (c *Controller) AddLinks(text string) (int, error) {
 	ps := links.ParseMany(text)
 	if len(ps) == 0 {
-		return 0, errors.New("не нашёл ссылок vless://, vmess://, trojan:// или ss://")
+		return 0, errors.New("не нашёл ссылок vless://, vmess://, trojan://, ss://, hy2:// или hysteria2://")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

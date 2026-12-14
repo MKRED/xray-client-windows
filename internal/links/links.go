@@ -1,4 +1,4 @@
-// Package links разбирает ссылки vless://, vmess://, trojan://, ss:// и текст подписок.
+// Package links разбирает ссылки vless://, vmess://, trojan://, ss://, hy2://, hysteria2:// и текст подписок.
 // Перенос LinkParser.kt из Android-клиента: поведение должно совпадать.
 package links
 
@@ -19,6 +19,7 @@ const (
 	VLESS       Protocol = "vless"
 	VMess       Protocol = "vmess"
 	Trojan      Protocol = "trojan"
+	Hysteria2   Protocol = "hysteria"
 	Shadowsocks Protocol = "shadowsocks"
 )
 
@@ -47,10 +48,11 @@ type Profile struct {
 	Mode        string `json:"mode,omitempty"`
 	HeaderType  string `json:"headerType,omitempty"`
 	// allowInsecure=1 в ссылке. В ядро не передаётся: Xray не запускается с этим параметром.
-	AllowInsecure    bool   `json:"allowInsecure,omitempty"`
-	PinnedCertSHA256 string `json:"pinnedCertSha256,omitempty"`
-	VerifyCertByName string `json:"verifyCertByName,omitempty"`
-	Link             string `json:"link"`
+	AllowInsecure      bool   `json:"allowInsecure,omitempty"`
+	SalamanderPassword string `json:"salamanderPassword,omitempty"`
+	PinnedCertSHA256   string `json:"pinnedCertSha256,omitempty"`
+	VerifyCertByName   string `json:"verifyCertByName,omitempty"`
+	Link               string `json:"link"`
 }
 
 // Key — отпечаток сервера для сравнения списков при обновлении подписки:
@@ -100,6 +102,8 @@ func Parse(link string) (p Profile, err error) {
 	switch strings.ToLower(scheme) {
 	case "vless":
 		return parseStandard(link, VLESS)
+	case "hy2", "hysteria2":
+		return parseHysteria(link)
 	case "trojan":
 		return parseStandard(link, Trojan)
 	case "vmess":
@@ -354,4 +358,44 @@ func or(a, b string) string {
 func (p Profile) ID() string {
 	h := sha1.Sum([]byte(p.Key()))
 	return hex.EncodeToString(h[:8])
+}
+
+func parseHysteria(link string) (Profile, error) {
+	u, err := url.Parse(link)
+	if err != nil || u.Hostname() == "" || (u.Path != "" && u.Path != "/") {
+		return Profile{}, fmt.Errorf("invalid Hysteria 2 endpoint")
+	}
+	port, err := strconv.Atoi(or(u.Port(), "443"))
+	if err != nil || port < 1 || port > 65535 {
+		return Profile{}, fmt.Errorf("invalid Hysteria 2 port")
+	}
+	auth := u.User.Username()
+	if password, ok := u.User.Password(); ok {
+		auth += ":" + password
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return Profile{}, fmt.Errorf("invalid Hysteria 2 parameters")
+	}
+	p := Profile{Protocol: Hysteria2, Name: or(u.Fragment, u.Hostname()), Address: u.Hostname(), Port: port, Secret: auth, Network: "hysteria", Security: "tls", SNI: q.Get("sni"), ALPN: "h3", Link: link}
+	p.AllowInsecure, _ = strconv.ParseBool(or(q.Get("insecure"), q.Get("allowInsecure")))
+	p.PinnedCertSHA256 = or(q.Get("pinSHA256"), q.Get("pcs"))
+	if p.PinnedCertSHA256 != "" {
+		hash, err := hex.DecodeString(strings.ReplaceAll(p.PinnedCertSHA256, ":", ""))
+		if err != nil || len(hash) != 32 {
+			return Profile{}, fmt.Errorf("invalid Hysteria 2 certificate pin")
+		}
+		p.PinnedCertSHA256 = hex.EncodeToString(hash)
+	}
+	switch strings.ToLower(q.Get("obfs")) {
+	case "":
+	case "salamander":
+		p.SalamanderPassword = q.Get("obfs-password")
+		if p.SalamanderPassword == "" {
+			return Profile{}, fmt.Errorf("missing Salamander password")
+		}
+	default:
+		return Profile{}, fmt.Errorf("unsupported Hysteria 2 obfuscation")
+	}
+	return p, nil
 }

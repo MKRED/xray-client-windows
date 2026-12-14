@@ -92,3 +92,11 @@ CI (`.github/workflows/build.yml`) собирает установщик `CrossW
 Версии до 0.7 на CrossWay автообновлением не переходят: .msi ставится вручную.
 
 Как тестировать прототип — [docs/PROTOTYPE.md](docs/PROTOTYPE.md).
+
+### Hysteria 2
+
+Добавляйте ссылки `hy2://` или `hysteria2://` вручную либо через подписку.
+Например, `hy2://password@example.org:443/?sni=example.org#My%20VPS`.
+Используется QUIC и TLS. По умолчанию порт 443. Поддерживаются один порт,
+`pinSHA256` (SHA-256 в hex) и `obfs=salamander&obfs-password=...`.
+Ядро не отключает проверку сертификатов при `insecure=1`.

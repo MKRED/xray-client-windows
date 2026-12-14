@@ -11,9 +11,9 @@ import (
 )
 
 func TestMask(t *testing.T) {
-	in := "add vless://11111111-2222-3333-4444-555555555555@h:443?pbk=x#n sub https://sub.example.com/api/v1/client/TOKEN123?flag=1 id 11111111-2222-3333-4444-555555555555"
+	in := "add hy2://secret1@host hysteria2://secret2@host vless://11111111-2222-3333-4444-555555555555@h:443?pbk=x#n sub https://sub.example.com/api/v1/client/TOKEN123?flag=1 id 11111111-2222-3333-4444-555555555555"
 	out := Mask(in)
-	for _, bad := range []string{"TOKEN123", "555555555555", "pbk=x"} {
+	for _, bad := range []string{"secret1", "secret2", "TOKEN123", "555555555555", "pbk=x"} {
 		if strings.Contains(out, bad) {
 			t.Fatalf("leak %q in %q", bad, out)
 		}

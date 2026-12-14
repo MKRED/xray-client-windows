@@ -23,7 +23,7 @@ const (
 )
 
 var (
-	reLink = regexp.MustCompile(`(?i)\b(vless|vmess|trojan|ss)://\S+`)
+	reLink = regexp.MustCompile(`(?i)\b(vless|vmess|trojan|ss|hy2|hysteria2)://\S+`)
 	reUUID = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	reURL  = regexp.MustCompile(`(?i)\bhttps?://[^\s/]+/\S*`)
 )

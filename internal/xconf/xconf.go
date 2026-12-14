@@ -401,6 +401,9 @@ func Outbound(tag string, p links.Profile) M {
 	case links.VMess:
 		settings["id"] = p.Secret
 		settings["security"] = or(p.Method, "auto")
+	case links.Hysteria2:
+		settings["version"] = 2
+		delete(settings, "level")
 	case links.Trojan:
 		settings["password"] = p.Secret
 	case links.Shadowsocks:
@@ -456,6 +459,11 @@ func stream(p links.Profile) M {
 		return m
 	}
 	switch network {
+	case "hysteria":
+		s["hysteriaSettings"] = M{"version": 2, "auth": p.Secret}
+		if p.SalamanderPassword != "" {
+			s["finalmask"] = M{"udp": []M{{"type": "salamander", "settings": M{"password": p.SalamanderPassword}}}}
+		}
 	case "ws":
 		s["wsSettings"] = withHost(M{"path": or(p.Path, "/")})
 	case "grpc":

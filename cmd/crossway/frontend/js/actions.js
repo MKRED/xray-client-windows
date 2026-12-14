@@ -30,7 +30,7 @@ export const actions = {
   back(){ if (S.tab==='settings'){ S.set = null; render(true); return; } S.src = S.src?.srv && S.src.from ? {sub:S.src.from} : null; render(); },
   addSub(){ S.menu=false; render(); dialog({title:'Новая подписка', ok:'Добавить', fields:[{ph:'Ссылка https://…', area:true, cls:'url'},{ph:'Название (необязательно)'}]}, async ([url,name]) => { toast('Загружаю подписку…');
     const r = await call('addSubscription', {url:url.replace(/\s+/g,''), name}); toast(r?.error ? 'Добавлена, но не загрузилась: '+r.error : 'Подписка добавлена'); }); },
-  addLink(){ S.menu=false; render(); dialog({title:'Добавить сервер', ok:'Добавить', fields:[{ph:'vless://, vmess://, trojan://, ss://', area:true, hint:'Можно несколько ссылок, каждую с новой строки'}]}, async ([text]) => {
+  addLink(){ S.menu=false; render(); dialog({title:'Добавить сервер', ok:'Добавить', fields:[{ph:'vless://, vmess://, trojan://, ss://, hy2://, hysteria2://', area:true, hint:'Можно несколько ссылок, каждую с новой строки'}]}, async ([text]) => {
     const r = await call('addLinks', {text}); toast(r.added ? 'Добавлено: '+plural(r.added,'сервер','сервера','серверов',1) : 'Эти серверы уже есть'); }); },
   async paste(){ S.menu=false; render(); const t = (await clip()).trim();
     if (!t) return toast('В буфере обмена пусто');

@@ -118,7 +118,7 @@ export function makeMock(){
     mk('a1','ℹ️ Подписка: осталось 12 дней','vless','reality','tcp',0,'word:осталось'), mk('a1','🇵🇱 Польша','vmess','tls','ws',-1,'manual'),
     mk('b2','🇺🇸 США, Нью-Йорк','trojan','tls','grpc',172), mk('b2','🇰🇿 Казахстан','vless','reality','tcp',88),
     mk('c3','🇹🇷 Турция','vless','reality','tcp',0,'sub'), mk('c3','🇦🇪 ОАЭ','vless','reality','tcp',0,'sub'),
-    mk('','Мой VPS','vless','reality','tcp',57)];
+    mk('','Мой VPS','hysteria','tls','hysteria',57)];
   const apply = () => m.servers.forEach(x => { const b = m.settings.subscriptions.find(y=>y.id===x.source);
     const w = b?.exclude.find(w=>x.name.toLowerCase().includes(w.toLowerCase()));
     x.off = b && !b.enabled ? 'sub' : m.settings.excluded.includes(x.id) ? 'manual' : w ? 'word:'+w : ''; });
@@ -190,7 +190,7 @@ export function makeMock(){
         m.servers.push(mk(id,'🇸🇪 Швеция','vless','reality','tcp',0), mk(id,'🇬🇧 Великобритания','trojan','tls','tcp',0)); apply(); return {id}; }
       case 'updateSubscription': { const b = m.settings.subscriptions.find(x=>x.id===p.id); if (p.name) b.name=p.name; if (p.url && p.url!==b.url){ b.url=p.url; await wait(700); if (!/sub/.test(p.url)){ b.error='HTTP 404'; apply(); return {error:'«'+b.name+'»: HTTP 404'}; } b.error=''; b.updatedAt=new Date().toISOString(); apply(); return {}; } if (p.enabled!==undefined) b.enabled=p.enabled; if (p.exclude) b.exclude=p.exclude; if (p.noSpeedTest!==undefined) b.noSpeedTest=p.noSpeedTest; apply(); return null; }
       case 'removeSubscription': m.settings.subscriptions = m.settings.subscriptions.filter(x=>x.id!==p.id); m.servers = m.servers.filter(x=>x.source!==p.id); return null;
-      case 'addLinks': { const k = p.text.split('\n').filter(l=>/:\/\//.test(l)).length; if (!k) throw new Error('не нашёл ссылок vless://, vmess://, trojan:// или ss://'); for (let i=0;i<k;i++) m.servers.push(mk('','Сервер '+(i+1),'vless','reality','tcp',0)); return {added:k}; }
+      case 'addLinks': { const k = p.text.split('\n').filter(l=>/:\/\//.test(l)).length; if (!k) throw new Error('не нашёл ссылок vless://, vmess://, trojan://, ss://, hy2:// или hysteria2://'); for (let i=0;i<k;i++) m.servers.push(mk('','Сервер '+(i+1),'vless','reality','tcp',0)); return {added:k}; }
       case 'updateServer': { if (p.enabled!==undefined) { m.settings.excluded = m.settings.excluded.filter(x=>x!==p.id); if (!p.enabled) m.settings.excluded.push(p.id); }
         if (p.name) m.servers.find(x=>x.id===p.id).name = p.name; apply(); return null; }
       case 'removeServer': m.servers = m.servers.filter(x=>x.id!==p.id); return null;

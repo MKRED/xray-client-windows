@@ -27,7 +27,7 @@ export function sources(){
   }).join('')}</div>` : `<div class="mt">Подписок пока нет. Нажмите «+», чтобы добавить ссылку на подписку от провайдера или своей панели.</div>`}
   <h2>МОИ СЕРВЕРЫ</h2>
   ${manual.length ? `<div class="card list">${manual.map(p=>`<div class="it pick" data-opensrv="${esc(p.id)}">${badge(p)}<div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}">${esc(p.name)}</div><div class="mt">${esc(proto(p))} · ${pt(p.pingMs)}</div></div>${p.off?'<span class="pill">выкл</span>':''}${ic('chevron')}</div>`).join('')}</div>`
-    : `<div class="mt">Здесь будут серверы, добавленные по ссылке vless://, vmess://, trojan:// или ss://.</div>`}
+    : `<div class="mt">Здесь будут серверы, добавленные по ссылке vless://, vmess://, trojan://, ss://, hy2:// или hysteria2://.</div>`}
   <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Автообновление подписок</div><div class="mt">Список меняется на лету: TUN не пересоздаётся, открытые соединения не рвутся</div></div>
     <select class="f" id="subHours" style="padding:5px 8px">${hours.map(h=>`<option value="${h}" ${s.subUpdateHours===h?'selected':''}>${h?'каждые '+h+' ч':'выключено'}</option>`).join('')}</select></div>
   <div class="mt dim">«+» вверху — добавить подписку или сервер. Нажмите на строку — откроются серверы, исключения, трафик и действия.</div>
@@ -68,8 +68,8 @@ export function srvView(st, id){
   if (!p) { S.src = S.src.from ? {sub:S.src.from} : null; return sources(); }
   const b = st.settings.subscriptions.find(x=>x.id===p.source), own = !p.source;
   const on = st.state==='on', cur = st.current===id;
-  const kv = [['Протокол', (({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks'})[p.protocol]||p.protocol)+(p.flow?' · '+p.flow:'')], ['Адрес', p.address+':'+p.port]];
-  if (p.protocol!=='shadowsocks') kv.push(['Транспорт', p.network]);
+  const kv = [['Протокол', (({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks',hysteria:'Hysteria 2'})[p.protocol]||p.protocol)+(p.flow?' · '+p.flow:'')], ['Адрес', p.address+':'+p.port]];
+  if (p.protocol!=='shadowsocks') kv.push(['Транспорт', p.protocol==='hysteria'?'QUIC':p.network]);
   kv.push(['Безопасность', ({reality:'Reality',tls:'TLS',none:'нет'})[p.security]||p.security]);
   if (p.sni) kv.push(['SNI', p.sni]);
   if (p.fingerprint) kv.push(['Отпечаток', p.fingerprint]);

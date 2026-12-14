@@ -14,6 +14,7 @@ export function dialog({title, fields=[], text='', ok='Сохранить', dang
 }
 export function closeDlg(){ $('ov').hidden = true; $('ov').innerHTML = ''; dlgOk = null; }
 export async function dlgSubmit(){
+  if ($('ov').querySelector('[data-dlg="1"]:disabled')) return;
   const vals = [...$('ov').querySelectorAll('.f')].map(x=>x.value);
   const f = dlgOk; closeDlg();
   // Обработчик уже идёт в очереди действий: внутри него нельзя вызывать act или saveSettings

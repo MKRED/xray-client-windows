@@ -52,8 +52,26 @@ export const actions = {
       catch {} finally { if (S.busy==='refreshOne') S.busy = ''; }
       await refresh(); });
     // кнопка сразу говорит, что будет: новая ссылка — сохранить и скачать серверы
-    const f = $('df0'), ok = $('ov').querySelector('[data-dlg="1"]');
-    f.oninput = () => { const v = f.value.replace(/\s+/g,''); ok.textContent = v!==b.url ? 'Сохранить и обновить' : 'Сохранить'; ok.disabled = !/^https?:\/\/./i.test(v); };
+    const f = $('df0'), nameField = $('df1'), ok = $('ov').querySelector('[data-dlg="1"]');
+    const hint = document.createElement('div');
+    hint.className = 'mt';
+    hint.id = 'subUrlHint';
+    hint.setAttribute('aria-live', 'polite');
+    f.setAttribute('aria-describedby', hint.id);
+    f.after(hint);
+    function validate(){
+      const url = f.value.replace(/\s+/g,''), name = nameField.value.trim();
+      const changed = url!==b.url, valid = /^https?:\/\//i.test(url) && URL.canParse(url);
+      ok.textContent = changed ? 'Сохранить и обновить' : 'Сохранить';
+      ok.disabled = !valid || !name || (!changed && name===b.name);
+      f.setAttribute('aria-invalid', String(!valid));
+      hint.classList.toggle('r', !valid);
+      hint.textContent = !valid ? 'Укажите корректную ссылку с https:// или http://'
+        : changed ? 'После сохранения серверы скачаются по новой ссылке'
+        : 'Блоки и исключения по словам сохранятся';
+    }
+    f.oninput = nameField.oninput = validate;
+    validate();
     f.setSelectionRange(f.value.length, f.value.length); },
   copySub(){ copy(curSub().url, 'Ссылка на подписку скопирована'); },
   addWord(){ const b = curSub(); dialog({title:'Исключать серверы, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Россия или осталось. Регистр не важен.'}]}, ([w]) => { if (!w.trim()) return; const ex = [...b.exclude, w.trim()]; b.exclude = ex; render(true); return call('updateSubscription', {id:b.id, exclude:ex}); }); },

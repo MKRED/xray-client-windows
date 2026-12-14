@@ -2,7 +2,7 @@
 import {serviceCard, updateCard} from '../cards.js';
 import {S} from '../state.js';
 import {appIcon, procChips} from './routes.js';
-import {ago, agoMs, back, esc, ic, isSet, splitNames, sw} from '../ui.js';
+import {ago, agoMs, back, esc, ic, isSet, letter, splitNames, sw} from '../ui.js';
 import {metricPage, metricSub, speedPage, speedSub} from './speedset.js';
 
 // Список разделов, как на телефоне: группы строк, из строки — экран раздела или переключатель
@@ -162,7 +162,7 @@ function updateNetwork(st){
     const detail = state?.fallback ? (r.fallback==='direct' ? 'Напрямую' : 'Без интернета') : server?.name || 'Нет активного сервера';
     const color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : 'var(--m)';
     return `<button class="it pick upd-route" data-update-route="${esc(r.id)}" aria-pressed="${(s.updateRoute||'')===r.id}">
-      <span class="upd-marker" style="color:${color}">●</span>
+      <span class="upd-marker" aria-hidden="true" style="color:${color}">${esc(letter(r.name))}</span>
       <span class="grow">${esc(r.name)}</span><span class="mt">${esc(detail)}</span>
       <span class="upd-choice" aria-hidden="true"></span>
     </button>`;

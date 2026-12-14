@@ -201,7 +201,7 @@ func TestUpdateFlow(t *testing.T) {
 		return errors.New("код 1603")
 	}
 
-	if err := c.ApplyUpdate(context.Background()); err == nil {
+	if _, err := c.Handle(context.Background(), "applyUpdate", nil); err == nil {
 		t.Fatal("apply without check accepted")
 	}
 	c.CheckUpdate(context.Background())
@@ -226,7 +226,7 @@ func TestUpdateFlow(t *testing.T) {
 	if u := c.Status().Update; u.State != "ready" || !u.Dismissed {
 		t.Fatalf("recheck: %+v", u)
 	}
-	if err := c.ApplyUpdate(context.Background()); err != nil {
+	if _, err := c.Handle(context.Background(), "applyUpdate", nil); err != nil {
 		t.Fatal(err)
 	}
 	var path string
@@ -550,5 +550,49 @@ func TestSubscriptionURLChange(t *testing.T) {
 	raw, _ := json.Marshal(map[string]string{"id": id, "url": "ftp://x"})
 	if _, err := c.Handle(ctx, "updateSubscription", raw); err == nil {
 		t.Fatal("ftp url accepted")
+	}
+}
+
+func TestApplyRefreshesReadyUpdate(t *testing.T) {
+	msi := []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 14}
+	sum := sha256.Sum256(msi)
+	var online atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !online.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		switch r.URL.Path {
+		case "/releases":
+			fmt.Fprintf(w, `[{"tag_name":"v0.7.14","assets":[{"name":"CrossWay-0.7.14-windows-amd64.msi","browser_download_url":"http://%[1]s/msi"},{"name":"checksums.txt","browser_download_url":"http://%[1]s/sums"}]}]`, r.Host)
+		case "/msi":
+			w.Write(msi)
+		case "/sums":
+			fmt.Fprintf(w, "%x  CrossWay-0.7.14-windows-amd64.msi\n", sum)
+		}
+	}))
+	defer srv.Close()
+	c := New(t.TempDir(), "0.7.12", false)
+	c.UpdateAPI = srv.URL + "/releases"
+	c.Installer = func(string) error { t.Error("unexpected installation"); return errors.New("unexpected installation") }
+	c.staged = "old.msi"
+	c.rel = &update.Release{Version: "0.7.13"}
+	c.upd.State, c.upd.Version, c.upd.Dismissed = "ready", "0.7.13", true
+	ctx := context.Background()
+	if _, err := c.Handle(ctx, "applyUpdate", nil); err == nil || c.Status().Update.State != "ready" || c.staged != "old.msi" {
+		t.Fatal("failed check must preserve staged update")
+	}
+	online.Store(true)
+	if _, err := c.Handle(ctx, "applyUpdate", nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && c.Status().Update.State == "downloading"; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if u := c.Status().Update; u.State != "ready" || u.Version != "0.7.14" || u.Dismissed {
+		t.Fatalf("new release: %+v", u)
+	}
+	if data, err := os.ReadFile(c.staged); err != nil || !bytes.Equal(data, msi) {
+		t.Fatal("wrong MSI", err)
 	}
 }

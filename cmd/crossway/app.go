@@ -32,7 +32,7 @@ func (a *App) Call(method, params string) (string, error) {
 	}
 	timeout := 10 * time.Second
 	switch method {
-	case "connect", "refresh", "saveSettings", "ping", "setBypassRu", "updateGeo", "setMode", "saveBlock", "exportLogs":
+	case "connect", "refresh", "saveSettings", "ping", "setBypassRu", "updateGeo", "setMode", "saveBlock", "exportLogs", "checkUpdate", "applyUpdate":
 		timeout = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -94,4 +94,8 @@ func (a *App) SetAutostart(on bool) error { return setAutostart(on) }
 // ReleaseNotes — что нового в версии (из релиза на GitHub), пустая строка, если не вышло.
 func (a *App) ReleaseNotes(ver string) []string {
 	return update.Notes(context.Background(), update.ReleaseAPI, ver)
+}
+
+func (a *App) OpenGitHub() error {
+	return a.app.Browser.OpenURL("https://github.com/MKRED/xray-client-windows")
 }

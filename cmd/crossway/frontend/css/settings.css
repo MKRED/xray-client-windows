@@ -90,3 +90,18 @@
     .how li.w::marker{color:var(--w)}
   }
 }
+
+.update-info {container-type:inline-size}
+.update-info .row {flex-wrap:wrap;gap:12px}
+.update-ready {border-top:1px solid var(--b);margin-top:14px;padding-top:14px}
+.update-status {margin-top:12px}
+.update-buttons .later {background:transparent;color:var(--t)}
+@container (max-width:440px) {
+  .update-info .grow {flex-basis:100%}
+  .update-info > .row > .btn,.update-buttons {width:100%;box-sizing:border-box}
+  .update-buttons .btn {flex:1}
+}
+
+.github-link {width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left}
+.github-link .mt {display:block}
+.github-link:focus-visible {outline:2px solid var(--a);outline-offset:-3px}

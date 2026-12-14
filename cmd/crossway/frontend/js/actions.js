@@ -94,9 +94,13 @@ export const actions = {
   },
   async checkUpdate(){ await busy('checkUpdate', async ()=>{ const u = await call('checkUpdate'); toast(u?.state==='ready' ? 'Версия ' + u.version + ' скачана' : u?.state==='downloading' ? 'Найдена версия ' + u.version + ', скачиваю' : 'Установлена последняя версия'); }); },
   async applyUpdate(){
-    // служба возвращается сразу, ход установки приходит в status
     S.busy = 'applyUpdate'; render();
-    try { await call('applyUpdate'); S.st.update = {...S.st.update, state:'installing', stage:'install'}; }
+    try {
+      const u = await call('applyUpdate');
+      if (u) S.st.update = u;
+      if (u?.state==='downloading') toast('Вышла версия ' + u.version + ', скачиваю её');
+      if (u?.state==='idle') toast('Обновление больше недоступно');
+    }
     catch {}
     S.busy = ''; render();
   },
@@ -109,6 +113,7 @@ export const actions = {
     try { await call('dismissUpdate'); S.st.update = {...S.st.update, dismissed:true}; toast('Установить можно позже: Настройки → «О программе и обновления»'); } catch {}
     render();
   },
+  async openGitHub(){ try { await backend.openGitHub(); } catch { toast('Не удалось открыть GitHub в браузере'); } },
   async openLogs(){ try { await backend.openLogs(); } catch(e){ toast(String(e?.message??e)); } },
   async saveLogs(){ S.busy='saveLogs'; render(); try { const p = await backend.saveLogs(); toast('Сохранено в «Загрузки»: ' + String(p).split(/[\\/]/).pop()); } catch(e){ toast(String(e?.message??e)); } S.busy=''; render(); },
   clearStats(){ dialog({title:'Очистить статистику?', text:'Сотрутся трафик, время на серверах, история пинга и переключений. Блок «Самые стабильные» начнёт считать заново.', ok:'Очистить', danger:true}, async () => {

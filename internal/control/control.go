@@ -859,16 +859,8 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return c.Logs(p.N)
 	case "logDir":
 		return c.LogDir(), nil
-	case "checkUpdate":
-		c.CheckUpdate(ctx)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.upd.State == "error" {
-			return nil, errors.New(c.upd.Error)
-		}
-		return c.upd, nil
-	case "applyUpdate":
-		return nil, c.ApplyUpdate(ctx)
+	case "checkUpdate", "applyUpdate":
+		return c.checkUpdate(ctx, method == "applyUpdate")
 	case "cancelUpdate":
 		c.CancelUpdate()
 		return nil, nil
@@ -880,12 +872,22 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 }
 
 // CheckUpdate ищет новую версию на GitHub и, если она есть, сразу скачивает
-// её в фоне. Ставится она только по кнопке «Обновить» (ApplyUpdate).
+// её в фоне. Ставится она только по кнопке «Обновить».
 func (c *Controller) CheckUpdate(ctx context.Context) {
+	c.checkUpdate(ctx, false)
+}
+
+// Устанавливаем только ту версию, которую пользователь уже подтвердил.
+// Если за это время появился новый релиз, он сначала скачивается.
+func (c *Controller) checkUpdate(ctx context.Context, apply bool) (api.Update, error) {
 	c.mu.Lock()
 	if c.Installer == nil || c.busyUpdate() {
 		c.mu.Unlock()
-		return
+		return api.Update{}, errors.New("проверка обновлений сейчас недоступна")
+	}
+	if apply && (c.upd.State != "ready" || c.staged == "") {
+		c.mu.Unlock()
+		return api.Update{}, errors.New("обновление ещё не скачано")
 	}
 	prev := c.upd
 	c.upd.State, c.upd.Error = "checking", ""
@@ -923,6 +925,10 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 	case prev.State == "ready" && prev.Version == r.Version && c.staged != "":
 		c.upd = prev
 		c.upd.CheckedAt = now
+		if apply {
+			c.upd.State, c.upd.Stage, c.upd.Error = "installing", "install", ""
+			go c.install(r.Version, c.staged)
+		}
 	default:
 		if c.rel == nil || c.rel.Version != r.Version {
 			slog.Info("найдено обновление", "version", r.Version)
@@ -938,6 +944,7 @@ func (c *Controller) CheckUpdate(ctx context.Context) {
 			Dismissed: dismissed, CheckedAt: now}
 		go c.download(r)
 	}
+	return c.upd, err
 }
 
 // busyUpdate: идёт проверка, скачивание или установка. Вызывать под c.mu.
@@ -1045,19 +1052,6 @@ func (c *Controller) DismissUpdate() {
 	c.mu.Lock()
 	c.upd.Dismissed = true
 	c.mu.Unlock()
-}
-
-// ApplyUpdate ставит скачанную версию в фоне и сразу возвращается;
-// ход виден в Status().Update (stage). VPN на время перезапуска отключается.
-func (c *Controller) ApplyUpdate(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.upd.State != "ready" || c.staged == "" {
-		return errors.New("обновление ещё не скачано")
-	}
-	c.upd.State, c.upd.Stage, c.upd.Error = "installing", "install", ""
-	go c.install(c.rel.Version, c.staged)
-	return nil
 }
 
 func (c *Controller) install(version, msi string) {

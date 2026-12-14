@@ -141,16 +141,37 @@ function appsPage(st){
 
 function aboutPage(st){
   const u = st.update;
+  const ready = u.state==='ready' && !S.updating;
+  const checking = u.state==='checking' || S.busy==='checkUpdate';
+  const canCheck = !S.updating && !['installing','downloading'].includes(u.state);
   return `${u.state==='downloading' ? updateCard(st) : ''}
-  <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Версия ${esc(st.version)} · Xray-core 26.11.9</div>
-    <div class="mt">${updLine(u)}</div></div>
-    ${['installing','downloading'].includes(u.state)||S.updating ? '' : u.state==='ready' ? `${u.dismissed ? '' : `<button class="btn o" data-act="dismissUpdate" ${S.busy?'disabled':''}>Отменить</button>`}<button class="btn" data-act="applyUpdate" ${S.busy||S.updating?'disabled':''}>Обновить до v${esc(u.version)}</button>`
-      : `<button class="btn o" data-act="checkUpdate" ${S.busy||u.state==='checking'?'disabled':''}>${S.busy==='checkUpdate'||u.state==='checking'?'Проверяю…':'Проверить'}</button>`}
+  <div class="card update-info">
+    <div class="row">
+      <div class="grow">
+        <div class="n2">CrossWay ${esc(st.version)}</div>
+        <div class="mt">Xray-core 26.11.9</div>
+      </div>
+      ${canCheck ? `<button class="btn o" data-act="checkUpdate" ${S.busy||checking?'disabled':''}>${checking?'Проверяю…':'Проверить обновления'}</button>` : ''}
+    </div>
+    ${ready ? `<div class="row update-ready">
+      <div class="n2 g grow">Готова к установке версия ${esc(u.version)}</div>
+      <div class="row update-buttons">
+        ${u.dismissed ? '' : `<button class="btn later" data-act="dismissUpdate" ${S.busy?'disabled':''}>Позже</button>`}
+        <button class="btn" data-act="applyUpdate" ${S.busy?'disabled':''}>${S.busy==='applyUpdate'?'Проверяю…':'Обновить'}</button>
+      </div>
+    </div>` : checking || u.state==='downloading' ? '' : `<div class="mt update-status">${updLine(u)}</div>`}
   </div>
   <div class="card list">
    ${row({icon:['shield','b'], t:'Скачивать обновления через VPN', sub:st.settings.updateViaVpn ? 'Через текущий сервер, когда VPN включён' : 'Напрямую, мимо VPN', swKey:'updateViaVpn', swOn:st.settings.updateViaVpn})}
   </div>
-  <div class="mt">Обновления проверяются при запуске и раз в 6 часов, скачиваются сами, а ставятся только по кнопке. Когда VPN выключен, скачиваются напрямую.</div>`;
+  <div class="mt">Проверяем обновления при запуске, каждые 6 часов и перед установкой.</div>
+  <div class="card list">
+    <button class="it srow pick github-link" data-act="openGitHub">
+      <span class="sic n"><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.14c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.35.96.11-.75.41-1.25.73-1.54-2.55-.29-5.23-1.27-5.23-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.16 1.18a11 11 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.38-5.25 5.67.42.36.78 1.06.78 2.14v3.14c0 .31.21.67.79.56A11.5 11.5 0 0 0 12 .7Z"/></svg></span>
+      <span class="grow"><span class="n2">CrossWay на GitHub</span><span class="mt">Исходный код и релизы</span></span>
+      <svg class="ic chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6m0-6L10 14m0-9H5v14h14v-5"/></svg>
+    </button>
+  </div>`;
 }
 
 // Короткая строка о базах для списка

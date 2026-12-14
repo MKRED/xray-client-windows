@@ -222,7 +222,8 @@ export function makeMock(){
       case 'stopSpeed': m.run = null; return null;
       case 'clearStats': m.hist = {cleared:true}; return null;
       case 'checkUpdate': { await wait(700); clearInterval(m.dl);
-        m.update = {state:'downloading', version:'0.6.6', stage:'download', progress:0, checkedAt:new Date().toISOString()};
+        if (m.update.state==='ready' && m.update.version==='0.7.14') return m.update;
+        m.update = {state:'downloading', version:'0.7.14', stage:'download', progress:0, checkedAt:new Date().toISOString()};
         m.dl = setInterval(()=>{ const u = m.update; if (u.state!=='downloading') return clearInterval(m.dl);
           if (u.stage==='download' && u.progress<100) m.update = {...u, progress:Math.min(100, u.progress+4)};
           else if (u.stage==='download') m.update = {...u, stage:'verify'};
@@ -231,15 +232,17 @@ export function makeMock(){
       case 'cancelUpdate': clearInterval(m.dl); if (m.update.state==='downloading') m.update = {...m.update, state:'cancelled', stage:'', progress:0}; return null;
       case 'dismissUpdate': m.update = {...m.update, dismissed:true}; return null;
       case 'applyUpdate': {
+        if (m.update.version!=='0.7.14') return this.call('checkUpdate');
         m.update = {...m.update, state:'installing', stage:'install'};
         const t = setInterval(()=>{ const u = m.update;
           if (u.stage==='install') u.stage='restart';
           else { clearInterval(t); m.version = u.version; m.update = {state:'idle', checkedAt:new Date().toISOString()}; } }, 400);
-        return null; }
+        return m.update; }
       }
     },
     async installService(){},
     async openLogs(){ toast('В программе откроется папка логов'); },
+    openGitHub(){ window.open('https://github.com/MKRED/xray-client-windows', '_blank', 'noopener,noreferrer'); },
     async saveLogs(){ await new Promise(r=>setTimeout(r,700)); return 'C:\\Users\\Mikhail\\Downloads\\xray-logs-2026-11-30-1042.zip'; },
     async processes(){ return ['1cv8.exe','AggregatorHost.exe','AmneziaVPN-service.exe','ApplicationFrameHost.exe','chrome.exe','Code.exe','ctfmon.exe','Discord.exe','dllhost.exe','Docker Desktop.exe','explorer.exe','igfxEM.exe','mongod.exe','msedgewebview2.exe','obs64.exe','OneDrive.Sync.Service.exe','openvpnserv.exe','putty.exe','rundll32.exe','SearchApp.exe','sihost.exe','Spotify.exe','spoolsv.exe','steam.exe','taskhostw.exe','Telegram.exe','vmcompute.exe','WinSCP.exe','wireguard.exe']; },
     async apps(){ return ['1cv8.exe','chrome.exe','Code.exe','Discord.exe','Docker Desktop.exe','msedgewebview2.exe','obs64.exe','putty.exe','Spotify.exe','steam.exe','Telegram.exe','WinSCP.exe','wireguard.exe']; },

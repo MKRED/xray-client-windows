@@ -9,6 +9,7 @@ export async function initBackend(){
     Object.assign(backend, {
       call: async (method, params) => JSON.parse(await fn('Call', method, params === undefined ? '' : JSON.stringify(params)) || 'null'),
       installService: () => fn('InstallService'),
+      openGitHub: () => fn('OpenGitHub'),
       openLogs: () => fn('OpenLogs'),
       saveLogs: () => fn('SaveLogs'),
       processes: () => fn('Processes'),

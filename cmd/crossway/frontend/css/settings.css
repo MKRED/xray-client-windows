@@ -105,3 +105,14 @@
 .github-link {width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left}
 .github-link .mt {display:block}
 .github-link:focus-visible {outline:2px solid var(--a);outline-offset:-3px}
+
+.sw:disabled {cursor:default;opacity:.65}
+.upd-route {width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left}
+.upd-route .grow,.upd-route .mt {min-width:0;overflow-wrap:anywhere}
+.upd-route .mt {max-width:48%;text-align:right}
+.upd-marker {width:36px;flex:none;display:grid;place-items:center}
+.upd-marker .ic {width:16px;height:16px}
+.upd-choice {width:16px;height:16px;flex:none;border-radius:50%;border:1px solid var(--m)}
+.upd-route[aria-pressed=true] .upd-choice {border:5px solid var(--a)}
+.upd-route[aria-pressed=true] .grow {font-weight:600;color:var(--a)}
+.upd-route:focus-visible {outline:2px solid var(--a);outline-offset:-3px}

@@ -11,7 +11,7 @@ import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-rmkw],[data-addkw],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
+  const t = e.target.closest('[data-update-route],[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-rmkw],[data-addkw],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
@@ -31,6 +31,10 @@ document.addEventListener('click', async e => {
   // «+ слово», как «Исключать по словам» в подписке: слово вводится в окне, запятая внутри слова не мешает
   if (d.addkw!=null && S.blk){ dialog({title:'Сервер подходит, если в названии есть', ok:'Добавить', fields:[{ph:'Введите слово', hint:'Например: Нидерланды или Германия. Регистр не важен.'}]}, ([w]) => { if (S.blk) addKw([w]); }); return; }
   if (d.setpage){ const tab = S.tab; S.set = d.setpage; S.tab = 'settings'; render(true); $('main').scrollTop = 0; if (tab!=='settings') onTab(); else if (d.setpage==='apps') loadProcs(); return; }
+  if (d.updateRoute!==undefined) {
+    if (d.updateRoute!==(S.st.settings.updateRoute||'')) return saveSettings({updateRoute:d.updateRoute});
+    return;
+  }
   if (d.rowsw){ t.querySelector('.sw')?.click(); return; }
   if (d.pport){ const p = +d.pport; if (p!==S.st.settings.proxyPort) saveSettings({proxyPort:p}); return; }
   if (d.tab){ if (d.tab==='settings') S.set = null; if (d.tab!==S.tab || d.tab==='sources') S.src = null; if (d.tab!==S.tab) S.blk = null; if (d.tab!=='servers' || d.tab===S.tab) S.route = null; S.tab = d.tab; render(); onTab(); return; }

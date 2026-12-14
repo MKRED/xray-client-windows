@@ -139,8 +139,39 @@ function appsPage(st){
   ${s.mode==='routes' ? '<div class="mt y">Сейчас режим «Маршруты»: программы выбираются в маршрутах на вкладке «Режим». Этот список действует в остальных режимах.</div>' : ''}`;
 }
 
+function needsUpdateRoute(st){
+  const s = st.settings;
+  return st.state==='on' && s.updateViaVpn && s.mode==='routes' && !s.routes?.some(r=>r.id===s.updateRoute);
+}
+
+function updateNetwork(st){
+  const s = st.settings, on = st.state==='on', via = on && s.updateViaVpn;
+  const title = 'Скачивать обновления через VPN';
+  if (!on) return row({icon:['shield','n'], t:title, sub:'VPN выключен · Обновления идут напрямую',
+    extra:`<button class="sw" role="switch" aria-label="${title}" aria-checked="false" disabled></button>`});
+  const routes = via && s.mode==='routes';
+  const hint = needsUpdateRoute(st)
+    ? (s.routes?.length ? 'Выберите маршрут для проверки и загрузки' : 'Сначала создайте маршрут в разделе «Маршруты»')
+    : 'Проверка и загрузка по правилам выбранного маршрута';
+  const header = row({icon:['shield','b'], t:title, swKey:'updateViaVpn', swOn:via,
+    sub:!via ? 'Напрямую, мимо VPN' : routes ? hint : 'Через текущий сервер VPN'});
+  if (!routes) return header;
+  return header + (s.routes || []).map(r=>{
+    const state = st.routes?.find(x=>x.id===r.id);
+    const server = state?.current && st.servers.find(x=>x.id===state.current);
+    const detail = state?.fallback ? (r.fallback==='direct' ? 'Напрямую' : 'Без интернета') : server?.name || 'Нет активного сервера';
+    const color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : 'var(--m)';
+    return `<button class="it pick upd-route" data-update-route="${esc(r.id)}" aria-pressed="${(s.updateRoute||'')===r.id}">
+      <span class="upd-marker" style="color:${color}">●</span>
+      <span class="grow">${esc(r.name)}</span><span class="mt">${esc(detail)}</span>
+      <span class="upd-choice" aria-hidden="true"></span>
+    </button>`;
+  }).join('');
+}
+
 function aboutPage(st){
   const u = st.update;
+  const missingRoute = needsUpdateRoute(st);
   const ready = u.state==='ready' && !S.updating;
   const checking = u.state==='checking' || S.busy==='checkUpdate';
   const canCheck = !S.updating && !['installing','downloading'].includes(u.state);
@@ -151,18 +182,18 @@ function aboutPage(st){
         <div class="n2">CrossWay ${esc(st.version)}</div>
         <div class="mt">Xray-core 26.11.9</div>
       </div>
-      ${canCheck ? `<button class="btn o" data-act="checkUpdate" ${S.busy||checking?'disabled':''}>${checking?'Проверяю…':'Проверить обновления'}</button>` : ''}
+      ${canCheck ? `<button class="btn o" data-act="checkUpdate" ${S.busy||checking||missingRoute?'disabled':''}>${checking?'Проверяю…':'Проверить обновления'}</button>` : ''}
     </div>
     ${ready ? `<div class="row update-ready">
       <div class="n2 g grow">Готова к установке версия ${esc(u.version)}</div>
       <div class="row update-buttons">
         ${u.dismissed ? '' : `<button class="btn later" data-act="dismissUpdate" ${S.busy?'disabled':''}>Позже</button>`}
-        <button class="btn" data-act="applyUpdate" ${S.busy?'disabled':''}>${S.busy==='applyUpdate'?'Проверяю…':'Обновить'}</button>
+        <button class="btn" data-act="applyUpdate" ${S.busy||missingRoute?'disabled':''}>${S.busy==='applyUpdate'?'Проверяю…':'Обновить'}</button>
       </div>
     </div>` : checking || u.state==='downloading' ? '' : `<div class="mt update-status">${updLine(u)}</div>`}
   </div>
   <div class="card list">
-   ${row({icon:['shield','b'], t:'Скачивать обновления через VPN', sub:st.settings.updateViaVpn ? 'Через текущий сервер, когда VPN включён' : 'Напрямую, мимо VPN', swKey:'updateViaVpn', swOn:st.settings.updateViaVpn})}
+   ${updateNetwork(st)}
   </div>
   <div class="mt">Проверяем обновления при запуске, каждые 6 часов и перед установкой.</div>
   <div class="card list">

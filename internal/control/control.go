@@ -1017,20 +1017,29 @@ func (c *Controller) updateDial(ctx context.Context, network, addr string) (net.
 	if e == nil {
 		return (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, network, addr)
 	}
+	if tag == "" {
+		return nil, errors.New("выберите доступный маршрут для обновлений")
+	}
+	if tag == xconf.BlockTag {
+		return nil, errors.New("выбранный маршрут блокирует обновления без активного сервера")
+	}
 	return e.Dial(ctx, tag, network, addr)
 }
 
 // updateTagLocked — исходящий ядра для обновлений.
 func (c *Controller) updateTagLocked(e *engine.Engine) string {
-	if c.s.UpdateViaVPN {
-		for _, t := range c.activeTagsLocked(e) {
-			if _, ok := e.Profile(t); ok {
-				return t
-			}
+	if !c.s.UpdateViaVPN {
+		return xconf.DirectTag
+	}
+	if c.s.Mode == api.ModeRoutes {
+		if c.s.UpdateRoute == "" {
+			return ""
 		}
-		if t := e.Current(); t != "" {
-			return t
-		}
+		// Тот же сервер или запасное действие, что и у приложений маршрута.
+		return e.RouteTarget(xconf.RouteTag(c.s.UpdateRoute))
+	}
+	if t := e.Current(); t != "" {
+		return t
 	}
 	return xconf.DirectTag
 }
@@ -1040,7 +1049,14 @@ func (c *Controller) updateRouteLocked() string {
 	if c.e == nil {
 		return "напрямую (VPN выключен)"
 	}
-	if t := c.updateTagLocked(c.e); t != xconf.DirectTag {
+	t := c.updateTagLocked(c.e)
+	if t == "" {
+		return "маршрут обновлений не выбран или недоступен"
+	}
+	if t == xconf.BlockTag {
+		return "заблокировано маршрутом"
+	}
+	if t != xconf.DirectTag {
 		return "через VPN: " + c.nameLocked(t)
 	}
 	return "напрямую, мимо VPN"

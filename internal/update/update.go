@@ -56,7 +56,7 @@ var client = &http.Client{Timeout: 5 * time.Minute, Transport: &http.Transport{
 		return (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, network, addr)
 	},
 	TLSHandshakeTimeout: 30 * time.Second,
-	IdleConnTimeout:     30 * time.Second,
+	DisableKeepAlives:   true, // Каждый запрос учитывает текущий маршрут и состояние VPN.
 }}
 
 // Latest возвращает самую новую версию новее current или nil, если обновлений нет.

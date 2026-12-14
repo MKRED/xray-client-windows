@@ -76,6 +76,25 @@ func TestRoutes(t *testing.T) {
 		t.Fatalf("%+v", b)
 	}
 
+	settings := c.Status().Settings
+	settings.UpdateViaVPN = true
+	if _, err := c.SaveSettings(context.Background(), settings); err != nil {
+		t.Fatal(err)
+	}
+	if cn, err := c.updateDial(context.Background(), "tcp", echo); err == nil {
+		cn.Close()
+		t.Fatal("без выбора использован другой маршрут")
+	}
+	settings.UpdateRoute = web
+	if restarted, err := c.SaveSettings(context.Background(), settings); err != nil || restarted {
+		t.Fatalf("update route: restart=%v err=%v", restarted, err)
+	}
+	c.mu.Lock()
+	target := c.nameLocked(c.updateTagLocked(c.e))
+	c.mu.Unlock()
+	if target != "A-nl" {
+		t.Fatalf("update route: %s", target)
+	}
 	putty := socks(t, s.ProxyPort, echo)
 	defer putty.Close()
 	rd := bufio.NewReader(putty)
@@ -100,6 +119,21 @@ func TestRoutes(t *testing.T) {
 	// A упал: «Работа» — без интернета, «Браузеры» — напрямую
 	slowA.Store(-1)
 	waitFor(t, "запасные варианты", func() bool { return route(work).Fallback && route(web).Fallback })
+	c.mu.Lock()
+	direct := c.updateTagLocked(c.e)
+	c.mu.Unlock()
+	if direct != xconf.DirectTag {
+		t.Fatalf("ожидался прямой выход маршрута, получен %q", direct)
+	}
+	settings = c.Status().Settings
+	settings.UpdateRoute = work
+	if _, err := c.SaveSettings(context.Background(), settings); err != nil {
+		t.Fatal(err)
+	}
+	if cn, err := c.updateDial(context.Background(), "tcp", echo); err == nil {
+		cn.Close()
+		t.Fatal("обновление пошло напрямую вместо выбранного VPN-маршрута")
+	}
 	if tryEcho(s.ProxyPort, echo) == nil {
 		t.Fatal("маршрут без интернета пропустил соединение")
 	}

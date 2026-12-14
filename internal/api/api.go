@@ -37,7 +37,8 @@ type Settings struct {
 	// Проверять и скачивать обновления через VPN (текущий сервер). Выключено — напрямую,
 	// мимо VPN, даже если TUN включён.
 	UpdateViaVPN bool   `json:"updateViaVpn"`
-	Selected     string `json:"selected"` // id выбранного вручную сервера
+	UpdateRoute  string `json:"updateRoute,omitempty"` // пусто — маршрут обновлений ещё не выбран
+	Selected     string `json:"selected"`              // id выбранного вручную сервера
 
 	// Выбор сервера, как в Android-версии: fastest — самый быстрый из рабочих,
 	// priority — первый блок с рабочим сервером, manual — Selected. Меняется методом setMode.
@@ -305,6 +306,9 @@ func (s *Settings) Normalize() {
 	}
 	if !ids[s.RestRoute] {
 		s.RestRoute = RouteDirect
+	}
+	if !ids[s.UpdateRoute] {
+		s.UpdateRoute = ""
 	}
 	if !ids[s.ProxyRoute] && s.ProxyRoute != RouteDirect {
 		s.ProxyRoute = "" // как первый маршрут (см. ProxyRouteID)

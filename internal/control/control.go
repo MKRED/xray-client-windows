@@ -217,7 +217,14 @@ func (c *Controller) Connect(ctx context.Context) error {
 	o := xconf.Options{Tun: s.Tun, ProxyPort: port, ProxyUser: user, ProxyPass: pass, Verbose: s.Verbose,
 		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic, BypassRu: s.BypassRu && geo.Have(c.dir), Routes: c.routesLocked()}
 	start := time.Now()
-	e, err := engine.Start(o, profiles)
+	tags := map[string]string{}
+	if s.Mode == api.ModeRoutes {
+		for i, p := range profiles {
+			tags[p.ID()] = xconf.ServerTag(i + 1)
+		}
+	}
+	targets := c.routeTargetsLocked(nil, tags)
+	e, err := engine.StartWithRoutes(o, profiles, targets)
 	if err != nil {
 		if s.Tun && strings.Contains(err.Error(), "failed to start proxy") {
 			slog.Error("TUN не создан", "err", err)
@@ -233,7 +240,11 @@ func (c *Controller) Connect(ctx context.Context) error {
 	if tag := c.tagByIDLocked(s.Selected); tag != "" {
 		e.Use(tag)
 	}
-	c.presetRoutesLocked(e)
+	for _, r := range s.Routes {
+		if target := targets[xconf.RouteTag(r.ID)]; target != "" {
+			slog.Info("маршрут до проверки", "route", r.Name, "server", c.targetNameLocked(target))
+		}
+	}
 	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", port, "proxyAuth", user != "",
 		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "routes", len(o.Routes.Balancers()), "bypassRu", o.BypassRu,
 		"took", logx.Since(start))

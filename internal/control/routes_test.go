@@ -423,3 +423,53 @@ func TestPingShowsChecking(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+// Первый сервер сохранён вручную и имеет лучший пинг, но в блоке прокси только второй.
+func TestProxyFirstConnectionRespectsServerBlock(t *testing.T) {
+	echo := echoServer(t)
+	a, b := freePort(t), freePort(t)
+	srv := ssServers(t, a, b)
+	defer srv.Close()
+	dir := looseTempDir(t)
+	s := Defaults()
+	s.Tun, s.ProxyPort = false, freePort(t)
+	if err := saveSettings(dir+"/settings.json", s); err != nil {
+		t.Fatal(err)
+	}
+	c := New(dir, "test", false)
+	defer c.Close()
+	if _, err := c.AddLinks(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#NL\nss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#Auto3", a, b)); err != nil {
+		t.Fatal(err)
+	}
+	ps := c.usableLocked()
+	c.s.Selected = ps[0].ID()
+	c.pings[ps[0].Key()] = 1
+	_, err := c.SaveRoute(api.Route{Name: "Прокси", Blocks: []api.Block{{Type: api.BlockServer, Server: ps[1].ID()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.SetMode(api.ModeRoutes); err != nil {
+		t.Fatal(err)
+	}
+	// Задерживаем фоновый выбор до конца обмена через SOCKS.
+	c.selMu.Lock()
+	defer c.selMu.Unlock()
+	if err = c.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Status().Routes[0].Current; got != ps[1].ID() {
+		t.Fatalf("неверный стартовый сервер %s", got)
+	}
+	conn := socks(t, s.ProxyPort, echo)
+	defer conn.Close()
+	echoLine(t, conn, bufio.NewReader(conn), "first proxy connection")
+	if traffic(c, "Auto3") == 0 || traffic(c, "NL") != 0 {
+		t.Fatal("трафик должен идти только через Auto3")
+	}
+	if err := c.RemoveServer(ps[1].ID()); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Status().Routes[0]; !got.Fallback || got.Current != "" {
+		t.Fatalf("после удаления выбран чужой сервер: %+v", got)
+	}
+}

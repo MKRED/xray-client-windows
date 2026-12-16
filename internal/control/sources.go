@@ -144,6 +144,7 @@ func (c *Controller) applyLocked() (engine.Diff, error) {
 	}
 	usable := c.usableLocked()
 	if len(usable) == 0 {
+		c.presetRoutesLocked(c.e)
 		slog.Warn("все серверы выключены; ядро оставлено на прежнем списке до появления рабочего")
 		return engine.Diff{}, nil
 	}
@@ -151,6 +152,7 @@ func (c *Controller) applyLocked() (engine.Diff, error) {
 	if err != nil {
 		return d, err
 	}
+	c.presetRoutesLocked(c.e)
 	if d.Added+d.Removed > 0 {
 		slog.Info("список серверов изменён без перезапуска", "added", d.Added, "removed", d.Removed, "kept", d.Kept,
 			"current", c.nameLocked(c.e.Current()))

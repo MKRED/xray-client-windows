@@ -39,8 +39,11 @@ func TestRoutesKeepOpenConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	if got := e.RouteTarget("r-web"); got != "srv-1" {
-		t.Fatalf("маршрут до выбора службы должен идти через первый сервер, а идёт через %q", got)
+	if got := e.RouteTarget("r-web"); got != xconf.BlockTag {
+		t.Fatalf("маршрут до выбора службы должен быть заблокирован, а идёт через %q", got)
+	}
+	if err := e.UseRoute("r-web", "srv-1"); err != nil {
+		t.Fatal(err)
 	}
 	through := func(tag string, f func()) {
 		t.Helper()
@@ -117,14 +120,14 @@ func TestRoutesKeepOpenConnections(t *testing.T) {
 	defer c4.Close()
 	through(e.Current(), func() { roundTrip(t, c4, bufio.NewReader(c4), "plain mode") })
 
-	// 6. Сервер маршрута исчез из подписки — маршрут переходит на оставшийся
+	// 6. Сервер маршрута исчез из подписки — до выбора службы запрещаем выход через чужой сервер
 	e.SetRoutes(routes2)
 	e.UseRoute("r-web", "srv-2")
 	if _, err := e.SyncServers([]links.Profile{ss(portA, "A")}); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.RouteTarget("r-web"); got != "srv-1" {
-		t.Fatalf("маршрут остался на удалённом сервере: %q", got)
+	if got := e.RouteTarget("r-web"); got != xconf.BlockTag {
+		t.Fatalf("ожидалась блокировка до назначения новой цели: %q", got)
 	}
 	if err := e.UseRoute("r-nope", "srv-1"); err == nil {
 		t.Fatal("несуществующий маршрут")

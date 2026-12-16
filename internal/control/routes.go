@@ -285,22 +285,22 @@ func (c *Controller) routesChangedLocked() error {
 	return nil
 }
 
-// presetRoutesLocked сразу, без замеров, ставит каждый маршрут на сервер из его же блоков:
-// лучший по последним известным пингам, иначе первый подходящий. Иначе до конца первой
-// проверки (несколько секунд) маршрут шёл бы через общий текущий сервер, которого может
-// не быть в его блоках. Маршрут, уже стоящий на сервере своих блоков, не трогается.
-func (c *Controller) presetRoutesLocked(e *engine.Engine) {
+// Для запуска и изменений на ходу используем одни и те же блоки.
+// При запуске текущих целей ещё нет. При изменениях сохраняем допустимые.
+func (c *Controller) routeTargetsLocked(e *engine.Engine, tags map[string]string) map[string]string {
 	if c.s.Mode != api.ModeRoutes {
-		return
+		return nil
 	}
+	targets := make(map[string]string)
 	pool := c.poolLocked()
 	pings := c.pingByIDLocked()
 	for _, r := range c.s.Routes {
 		btag := xconf.RouteTag(r.ID)
-		cur := e.RouteTarget(btag)
 		curID := ""
-		if p, ok := e.Profile(cur); ok {
-			curID = p.ID()
+		if e != nil {
+			if p, ok := e.Profile(e.RouteTarget(btag)); ok {
+				curID = p.ID()
+			}
 		}
 		pick, first, inBlocks := "", "", false
 		for _, b := range r.Blocks {
@@ -327,16 +327,30 @@ func (c *Controller) presetRoutesLocked(e *engine.Engine) {
 			pick = first
 		}
 		target := fallbackTag(r)
-		if t := c.tagByIDLocked(pick); t != "" {
+		if t := tags[pick]; t != "" {
 			target = t
 		}
-		if target == cur {
+		targets[btag] = target
+	}
+	return targets
+}
+
+func (c *Controller) presetRoutesLocked(e *engine.Engine) {
+	if c.s.Mode != api.ModeRoutes {
+		return
+	}
+	tags := map[string]string{}
+	for _, t := range e.Tags() {
+		if p, ok := e.Profile(t); ok {
+			tags[p.ID()] = t
+		}
+	}
+	for btag, target := range c.routeTargetsLocked(e, tags) {
+		if e.RouteTarget(btag) == target {
 			continue
 		}
 		if err := e.UseRoute(btag, target); err != nil {
-			slog.Warn("маршрут: сервер до проверки не выбран", "route", r.Name, "err", err)
-			continue
+			slog.Warn("маршрут: сервер до проверки не выбран", "route", btag, "err", err)
 		}
-		slog.Info("маршрут: до проверки — сервер из его блоков", "route", r.Name, "server", c.targetNameLocked(target))
 	}
 }

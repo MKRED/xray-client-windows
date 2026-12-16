@@ -51,6 +51,12 @@ type Engine struct {
 
 // Start запускает ядро со всеми серверами. Первый сервер становится текущим.
 func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
+	return StartWithRoutes(o, profiles, nil)
+}
+
+// StartWithRoutes задаёт цели до открытия входящих соединений.
+// Маршруты без указанной цели закрыты до назначения серверов службой.
+func StartWithRoutes(o xconf.Options, profiles []links.Profile, targets map[string]string) (*Engine, error) {
 	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*selfCount{}, bal: map[string]bool{}}
 	for _, t := range o.Routes.Balancers() {
 		e.bal[t] = true
@@ -71,10 +77,6 @@ func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("создание ядра: %w", err)
 	}
-	if err := inst.Start(); err != nil {
-		inst.Close()
-		return nil, fmt.Errorf("запуск ядра: %w", err)
-	}
 	e.inst = inst
 	e.router = inst.GetFeature(routing.RouterType()).(routing.Router)
 	e.ohm = inst.GetFeature(outbound.ManagerType()).(outbound.Manager)
@@ -85,10 +87,20 @@ func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
 			e.Close()
 			return nil, err
 		}
-		// Пока служба не выбрала серверы маршрутов, они идут через тот же сервер
-		for t := range e.bal {
-			e.UseRoute(t, tags[0])
+	}
+	for t := range e.bal {
+		target := targets[t]
+		if target == "" {
+			target = xconf.BlockTag
 		}
+		if err := e.UseRoute(t, target); err != nil {
+			e.Close()
+			return nil, err
+		}
+	}
+	if err := inst.Start(); err != nil {
+		inst.Close()
+		return nil, fmt.Errorf("запуск ядра: %w", err)
 	}
 	return e, nil
 }
@@ -313,11 +325,10 @@ func (e *Engine) setRoutesLocked(o xconf.Options) error {
 			return err
 		}
 	}
-	cur := e.Current()
 	for _, t := range fresh {
 		e.bal[t] = true
-		if cur != "" {
-			_ = e.router.(routing.BalancerOverrider).SetOverrideTarget(t, cur)
+		if err := e.router.(routing.BalancerOverrider).SetOverrideTarget(t, xconf.BlockTag); err != nil {
+			return err
 		}
 	}
 	for _, t := range e.routes {
@@ -351,7 +362,7 @@ type Diff struct{ Added, Removed, Kept int }
 
 // SyncServers приводит набор серверов к profiles без перезапуска: новые добавляет,
 // исчезнувшие убирает. Текущий сервер, если исчез, убирается последним — после
-// переключения на первый из оставшихся.
+// переключения общей цели. Маршруты ждут назначения своей замены.
 func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
 	var d Diff
 	want := map[string]links.Profile{}
@@ -392,6 +403,13 @@ func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
 		cur, _ := ov.GetOverrideTarget(b)
 		if p, ok := e.Profile(cur); ok {
 			if _, still := want[p.Key()]; !still {
+				if b != xconf.BalancerTag {
+					// Конкретную замену из блоков маршрута выберет контроллер.
+					if err := ov.SetOverrideTarget(b, xconf.BlockTag); err != nil {
+						return d, err
+					}
+					continue
+				}
 				for _, t := range e.Tags() {
 					if q, _ := e.Profile(t); t != cur && hasKey(want, q.Key()) {
 						_ = ov.SetOverrideTarget(b, t)

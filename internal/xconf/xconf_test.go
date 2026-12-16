@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/xtls/xray-core/core"
@@ -125,8 +126,8 @@ func TestRoutesRules(t *testing.T) {
 	if len(r) != 2 || r[0]["balancerTag"] != "r-a" || r[1]["balancerTag"] != "r-a" || r[1]["process"] != nil {
 		t.Fatal(r)
 	}
-	want := []string{"Telegram.exe", "telegram.exe", "C:/Games/"}
-	if p := r[0]["process"].([]string); len(p) != 3 || p[0] != want[0] || p[1] != want[1] || p[2] != want[2] {
+	want := []string{"Telegram.exe", "C:/Games/"}
+	if p := r[0]["process"].([]string); !slices.Equal(p, want) {
 		t.Fatal(p)
 	}
 	if in := r[0]["inboundTag"].([]string); len(in) != 2 {
@@ -138,7 +139,8 @@ func TestRoutesRules(t *testing.T) {
 	if len(r) != 12 || r[11]["balancerTag"] != "r-b" || r[11]["network"] != "tcp,udp" || r[9]["outboundTag"] != DirectTag {
 		t.Fatal(len(r), r)
 	}
-	if got := ProcessNames([]string{"discord", "UPDATE.EXE"}); len(got) != 5 || got[0] != "discord.exe" || got[1] != "Discord.exe" || got[4] != "Update.exe" {
+	got := ProcessNames([]string{"discord", "Discord.EXE", "ChatGPT.exe", "chatgpt", "UPDATE.EXE", "C:/Games/", "c:/games/"})
+	if !slices.Equal(got, []string{"discord.exe", "ChatGPT.exe", "UPDATE.EXE", "C:/Games/"}) {
 		t.Fatal(got)
 	}
 	// Ядро принимает конфиг с маршрутами

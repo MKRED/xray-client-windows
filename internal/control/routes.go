@@ -43,8 +43,7 @@ func (c *Controller) applyRoutesLocked() error {
 	return c.e.SetRoutes(c.routesLocked())
 }
 
-// cleanRouteApps — программы без пустых строк и повторов. Регистр сохраняется: ядро
-// сравнивает имена с учётом регистра, а варианты добавляет xconf.ProcessNames.
+// cleanRouteApps убирает пустые строки и повторы, сохраняя написание для показа.
 func cleanRouteApps(in []string) []string {
 	out := []string{}
 	for _, a := range in {

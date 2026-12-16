@@ -34,6 +34,10 @@ import (
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
+// Сборка со старым vendor/ потеряла бы ранний поиск процесса и сравнение
+// без учёта регистра после удаления вариантов имён из xconf (правка 0005).
+var _ session.Process
+
 type Engine struct {
 	mu      sync.Mutex
 	inst    *core.Instance

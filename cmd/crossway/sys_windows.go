@@ -47,7 +47,7 @@ func processes() []string {
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		// Имя как на диске (Telegram.exe): ядро сравнивает имена процессов с учётом регистра
+		// Для показа сохраняем имя как на диске (Telegram.exe).
 		name := windows.UTF16ToString(e.ExeFile[:])
 		low := strings.ToLower(name)
 		if name != "" && !skip[low] && !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, name) }) {

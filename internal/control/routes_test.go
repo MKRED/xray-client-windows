@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -40,7 +41,10 @@ func TestRoutes(t *testing.T) {
 		ids[sv.Name] = sv.ID
 	}
 	self, _ := os.Executable()
-	me := strings.ToUpper(filepath.Base(self)[:1]) + filepath.Base(self)[1:] // регистр не важен
+	me := filepath.Base(self)
+	if runtime.GOOS == "windows" {
+		me = strings.ToUpper(me) // в том числе .EXE, проверяем реальный локальный прокси
+	}
 
 	// Маршрут «Работа»: эта программа, только серверы «b-», нет рабочих — без интернета
 	work, err := c.SaveRoute(api.Route{Name: "Работа", Apps: []string{me, " ", me}, Fallback: "x",

@@ -1,0 +1,199 @@
+diff --git a/app/dispatcher/default.go b/app/dispatcher/default.go
+index e54fb26..56ac41a 100644
+--- a/app/dispatcher/default.go
++++ b/app/dispatcher/default.go
+@@ -2,6 +2,7 @@ package dispatcher
+ 
+ import (
+ 	"context"
++	"runtime"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -323,6 +324,25 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
+ 	return inbound, nil
+ }
+ 
++// A short-lived socket may disappear while the sniffer reads the first bytes.
++// Leave the normal rule-time lookup in place if Windows has no owner yet.
++func (d *DefaultDispatcher) captureTUNProcess(ctx context.Context, dst net.Destination) {
++	in := session.InboundFromContext(ctx)
++	if in == nil || in.Name != "tun" || !in.Source.IsValid() {
++		return
++	}
++	r, ok := d.router.(interface{ HasProcessRules() bool })
++	if !ok || !r.HasProcessRules() {
++		return
++	}
++	src := in.Source
++	pid, name, path, err := net.FindProcess(src.Network.SystemString(),
++		src.Address.String(), uint16(src.Port), dst.Address.String(), uint16(dst.Port))
++	if err == nil {
++		in.Process = &session.Process{PID: pid, Name: name, Path: path}
++	}
++}
++
+ // DispatchLink implements routing.Dispatcher.
+ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.Destination, outbound *transport.Link) error {
+ 	if !destination.IsValid() {
+@@ -346,6 +366,9 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
+ 	if !sniffingRequest.Enabled {
+ 		d.routedDispatch(ctx, outbound, destination)
+ 	} else {
++		if runtime.GOOS == "windows" {
++			d.captureTUNProcess(ctx, destination)
++		}
+ 		cReader := &cachedReader{
+ 			reader: outbound.Reader.(buf.TimeoutReader),
+ 		}
+diff --git a/app/router/condition.go b/app/router/condition.go
+index 4375a8f..95c9396 100644
+--- a/app/router/condition.go
++++ b/app/router/condition.go
+@@ -14,6 +14,7 @@ import (
+ 	"github.com/xtls/xray-core/common/net"
+ 	"github.com/xtls/xray-core/features/routing"
+ 	"github.com/xtls/xray-core/features/routing/dns"
++	routing_session "github.com/xtls/xray-core/features/routing/session"
+ )
+ 
+ type Condition interface {
+@@ -317,6 +318,9 @@ func NewProcessNameMatcher(names []string) *ProcessNameMatcher {
+ 			name = xrayPath
+ 		}
+ 		name := filepath.ToSlash(name)
++		if runtime.GOOS == "windows" {
++			name = strings.ToLower(name)
++		}
+ 		// /usr/bin/
+ 		if strings.HasSuffix(name, "/") {
+ 			folders = append(folders, name)
+@@ -339,6 +343,15 @@ func NewProcessNameMatcher(names []string) *ProcessNameMatcher {
+ }
+ 
+ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
++	raw := ctx
++	if wrapped, ok := ctx.(*dns.ResolvableContext); ok {
++		raw = wrapped.Context
++	}
++	if sc, ok := raw.(*routing_session.Context); ok && sc.Inbound != nil && sc.Inbound.Process != nil {
++		p := sc.Inbound.Process
++		return m.matchesProcess(p.PID, p.Name, p.Path)
++	}
++
+ 	if len(ctx.GetSourceIPs()) == 0 {
+ 		return false
+ 	}
+@@ -360,10 +373,9 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
+ 	var dstPort uint16 = 0
+ 
+ 	// do not use resolved IP because Android process lookup needs original dst ip
+-	resolvableContext, ok := ctx.(*dns.ResolvableContext)
+-	if ok && len(resolvableContext.Context.GetTargetIPs()) > 0 {
+-		dstIP = resolvableContext.Context.GetTargetIPs()[0].String()
+-		dstPort = uint16(resolvableContext.Context.GetTargetPort())
++	if ips := raw.GetTargetIPs(); len(ips) > 0 {
++		dstIP = ips[0].String()
++		dstPort = uint16(raw.GetTargetPort())
+ 	} else if len(ctx.GetTargetIPs()) > 0 {
+ 		dstIP = ctx.GetTargetIPs()[0].String()
+ 		dstPort = uint16(ctx.GetTargetPort())
+@@ -376,6 +388,14 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
+ 		}
+ 		return false
+ 	}
++	return m.matchesProcess(pid, name, absPath)
++}
++
++func (m *ProcessNameMatcher) matchesProcess(pid int, name, absPath string) bool {
++	if runtime.GOOS == "windows" {
++		name = strings.ToLower(name)
++		absPath = strings.ToLower(absPath)
++	}
+ 	if m.MatchXraySelf {
+ 		if pid == os.Getpid() {
+ 			return true
+diff --git a/app/router/config.go b/app/router/config.go
+index c20e120..22ba78d 100644
+--- a/app/router/config.go
++++ b/app/router/config.go
+@@ -16,6 +16,8 @@ type Rule struct {
+ 	Balancer  *Balancer
+ 	Condition Condition
+ 	Webhook   *WebhookNotifier
++
++	hasProcess bool
+ }
+ 
+ func (r *Rule) GetTag() (string, error) {
+diff --git a/app/router/router.go b/app/router/router.go
+index cd695d8..cccd650 100644
+--- a/app/router/router.go
++++ b/app/router/router.go
+@@ -59,6 +59,16 @@ func (r *Router) Init(ctx context.Context, config *Config, d dns.Client, ohm out
+ 	return r.ReloadRules(config, false)
+ }
+ 
++// HasProcessRules follows additions and removals without restarting the TUN.
++func (r *Router) HasProcessRules() bool {
++	for _, rule := range *r.rules.Load() {
++		if rule.hasProcess {
++			return true
++		}
++	}
++	return false
++}
++
+ // PickRoute implements routing.Router.
+ func (r *Router) PickRoute(ctx routing.Context) (routing.Route, error) {
+ 	if r.script != nil {
+@@ -128,9 +138,10 @@ func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
+ 			return err
+ 		}
+ 		rr := &Rule{
+-			Condition: cond,
+-			Tag:       rule.GetTag(),
+-			RuleTag:   rule.GetRuleTag(),
++			hasProcess: len(rule.Process) != 0,
++			Condition:  cond,
++			Tag:        rule.GetTag(),
++			RuleTag:    rule.GetRuleTag(),
+ 		}
+ 		if rr.RuleTag != "" && existTags[rr.RuleTag] {
+ 			return errors.New("duplicate ruleTag ", rr.RuleTag)
+diff --git a/common/net/find_process_windows.go b/common/net/find_process_windows.go
+index 9542025..6d526e6 100644
+--- a/common/net/find_process_windows.go
++++ b/common/net/find_process_windows.go
+@@ -118,7 +118,9 @@ func FindProcess(network, srcIP string, srcPort uint16, destIP string, destPort
+ 	// drop .exe and path
+ 	nameSplit := strings.Split(NameWithPath, "/")
+ 	procName := nameSplit[len(nameSplit)-1]
+-	procName = strings.TrimSuffix(procName, ".exe")
++	if ext := filepath.Ext(procName); strings.EqualFold(ext, ".exe") {
++		procName = strings.TrimSuffix(procName, ext)
++	}
+ 	return int(pid), procName, NameWithPath, err
+ }
+ 
+diff --git a/common/session/session.go b/common/session/session.go
+index 8d47bd7..20d84b5 100644
+--- a/common/session/session.go
++++ b/common/session/session.go
+@@ -33,8 +33,16 @@ func ExportIDToError(ctx context.Context) errors.ExportOption {
+ 	}
+ }
+ 
++// Process is the owner observed when a local TUN connection arrived.
++type Process struct {
++	PID        int
++	Name, Path string
++}
++
+ // Inbound is the metadata of an inbound connection.
+ type Inbound struct {
++	// A successful lookup belongs only to this connection.
++	Process *Process
+ 	// Source address of the inbound connection.
+ 	Source net.Destination
+ 	// Local address of the inbound connection.

@@ -350,17 +350,10 @@ func cleanApps(apps []string) []string {
 	return out
 }
 
-// ProcessNames — условие process для программ маршрута. Ядро сравнивает имена с учётом
-// регистра (Telegram.exe ≠ telegram.exe), поэтому для имени без пути добавляются варианты
-// «как есть», строчными и с заглавной. Пути и папки — с прямыми слэшами, папка — со слэшем
-// на конце, как ждёт ядро.
+// ProcessNames готовит имена, пути и папки для правила process. Регистр при
+// сравнении игнорирует само ядро Windows-клиента (patches/xray-core/0005).
 func ProcessNames(apps []string) []string {
 	var out []string
-	add := func(s string) {
-		if s != "" && !slices.Contains(out, s) {
-			out = append(out, s)
-		}
-	}
 	for _, a := range apps {
 		a = strings.TrimSpace(strings.ReplaceAll(a, `\`, "/"))
 		if a == "" {
@@ -370,16 +363,12 @@ func ProcessNames(apps []string) []string {
 			if len(a) > 1 && a[1] == ':' {
 				a = strings.ToUpper(a[:1]) + a[1:] // буква диска у Windows заглавная
 			}
-			add(a)
-			continue
-		}
-		if !strings.HasSuffix(strings.ToLower(a), ".exe") {
+		} else if !strings.HasSuffix(strings.ToLower(a), ".exe") {
 			a += ".exe"
 		}
-		low := strings.ToLower(a)
-		add(a)
-		add(low)
-		add(strings.ToUpper(low[:1]) + low[1:])
+		if !slices.ContainsFunc(out, func(s string) bool { return strings.EqualFold(s, a) }) {
+			out = append(out, a)
+		}
 	}
 	return out
 }

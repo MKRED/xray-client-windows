@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"encoding/binary"
 	"io"
 	"net/netip"
@@ -107,7 +106,7 @@ func fold(s uint32) uint16 {
 }
 
 // packet собирает IPv4-пакет TCP от клиента к серверу
-func (s seg) packet() []byte {
+func (s seg) packet(port uint16) []byte {
 	tcpLen := 20 + len(s.options)
 	b := make([]byte, 20+tcpLen+len(s.payload))
 	b[0] = 0x45
@@ -120,7 +119,7 @@ func (s seg) packet() []byte {
 	binary.BigEndian.PutUint16(b[10:], fold(sum16(b[:20], 0)))
 	t := b[20:]
 	binary.BigEndian.PutUint16(t[0:], 50000)
-	binary.BigEndian.PutUint16(t[2:], 443)
+	binary.BigEndian.PutUint16(t[2:], port)
 	binary.BigEndian.PutUint32(t[4:], s.seq)
 	binary.BigEndian.PutUint32(t[8:], s.ack)
 	t[12] = byte(tcpLen/4) << 4
@@ -137,6 +136,76 @@ func (s seg) packet() []byte {
 	}
 	binary.BigEndian.PutUint16(t[16:], c)
 	return b
+}
+
+func testStack(t *testing.T, remote bool) (tun.Stack, *fakeTun, connCatcher) {
+	t.Helper()
+	tn := &fakeTun{out: make(chan []byte, 64)}
+	conns := make(connCatcher, 1)
+	st, err := tun.NewStack(t.Context(), tun.StackOptions{Tun: tn, MTU: 1500, IdleTimeout: time.Minute, Remote: remote}, conns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st, tn, conns
+}
+
+func (conns connCatcher) accept(t *testing.T) io.Reader {
+	t.Helper()
+	select {
+	case c := <-conns:
+		return c
+	case <-time.After(2 * time.Second):
+		t.Fatal("соединение не принято")
+		return nil
+	}
+}
+
+const testTS = 1000000
+
+func openTestTCP(t *testing.T, port uint16, stamps, remote bool) (tun.Stack, io.Reader, uint32) {
+	t.Helper()
+	st, tn, conns := testStack(t, remote)
+	var synOpts, ackOpts []byte
+	if stamps {
+		synOpts, ackOpts = stamp(testTS), stamp(testTS+1)
+	}
+	st.Input(seg{seq: 1000, flags: tcpSYN, ttl: 128, options: synOpts}.packet(port))
+	var synAck []byte
+	select {
+	case synAck = <-tn.out:
+	case <-time.After(2 * time.Second):
+		t.Fatal("нет SYN-ACK")
+	}
+	if synAck[20+13]&(tcpSYN|tcpACK) != tcpSYN|tcpACK {
+		t.Fatalf("ждали SYN-ACK, флаги %#x", synAck[33])
+	}
+	if stamps && !hasStamp(synAck[40:20+int(synAck[32]>>4)*4]) {
+		t.Fatal("SYN-ACK без меток времени: TUN их не принял")
+	}
+	iss := binary.BigEndian.Uint32(synAck[20+4:])
+	st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK, ttl: 128, options: ackOpts}.packet(port))
+	return st, conns.accept(t), iss + 1
+}
+
+func expectPayload(t *testing.T, c io.Reader, want []byte) {
+	t.Helper()
+	got := make([]byte, len(want))
+	done := make(chan error, 1)
+	go func() { _, err := io.ReadFull(c, got); done <- err }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("данные не пришли")
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("TUN изменил байт %d, получили %#x, ожидали %#x", i, got[i], want[i])
+		}
+	}
 }
 
 func TestTunDropsZapretFakes(t *testing.T) {
@@ -159,65 +228,18 @@ func TestTunDropsZapretFakes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			tn := &fakeTun{out: make(chan []byte, 64)}
-			conns := make(connCatcher, 1)
-			st, err := tun.NewStack(ctx, tun.StackOptions{Tun: tn, MTU: 1500, IdleTimeout: time.Minute}, conns)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer st.Close()
-
-			const ts = 1000000
-			var synOpts, ackOpts, realOpts []byte
-			if tc.fake.stamps {
-				synOpts, ackOpts, realOpts = stamp(ts), stamp(ts+1), stamp(ts+2)
-			}
-			st.Input(seg{seq: 1000, flags: tcpSYN, ttl: 128, options: synOpts}.packet())
-			var synAck []byte
-			select {
-			case synAck = <-tn.out:
-			case <-time.After(2 * time.Second):
-				t.Fatal("нет SYN-ACK")
-			}
-			if synAck[20+13]&(tcpSYN|tcpACK) != tcpSYN|tcpACK {
-				t.Fatalf("ждали SYN-ACK, флаги %#x", synAck[33])
-			}
-			if tc.fake.stamps && !hasStamp(synAck[40:20+int(synAck[32]>>4)*4]) {
-				t.Fatal("SYN-ACK без меток времени: TUN их не принял")
-			}
-			iss := binary.BigEndian.Uint32(synAck[20+4:])
-			st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK, ttl: 128, options: ackOpts}.packet())
-			var c io.Reader
-			select {
-			case c = <-conns:
-			case <-time.After(2 * time.Second):
-				t.Fatal("соединение не принято")
-			}
-
+			st, c, ack := openTestTCP(t, 443, tc.fake.stamps, false)
+			var realOpts []byte
 			f := tc.fake
-			f.seq, f.ack, f.flags, f.payload = 1001, iss+1+uint32(f.ackDelta), tcpACK|tcpPSH, fakeData
+			f.seq, f.ack, f.flags, f.payload = 1001, ack+uint32(f.ackDelta), tcpACK|tcpPSH, fakeData
 			if f.stamps {
-				f.options = stamp(uint32(ts + 2 + f.tsDelta))
+				realOpts = stamp(testTS + 2)
+				f.options = stamp(uint32(testTS + 2 + f.tsDelta))
 			}
-			st.Input(f.packet())
-			st.Input(seg{seq: 1001, ack: iss + 1, flags: tcpACK | tcpPSH, ttl: 128, options: realOpts, payload: real}.packet())
+			st.Input(f.packet(443))
+			st.Input(seg{seq: 1001, ack: ack, flags: tcpACK | tcpPSH, ttl: 128, options: realOpts, payload: real}.packet(443))
 
-			got := make([]byte, len(real))
-			done := make(chan error, 1)
-			go func() { _, err := io.ReadFull(c, got); done <- err }()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatal(err)
-				}
-			case <-time.After(2 * time.Second):
-				t.Fatal("данные не пришли")
-			}
-			if string(got) != string(real) {
-				t.Fatalf("в соединение попала обманка: %q", got)
-			}
+			expectPayload(t, c, real)
 		})
 	}
 }

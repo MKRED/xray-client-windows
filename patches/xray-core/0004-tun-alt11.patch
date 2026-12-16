@@ -1,0 +1,118 @@
+diff --git a/proxy/tun/alt11.go b/proxy/tun/alt11.go
+new file mode 100644
+index 0000000..51e1e84
+--- /dev/null
++++ b/proxy/tun/alt11.go
+@@ -0,0 +1,46 @@
++package tun
++
++import (
++	"crypto/sha256"
++	"encoding/hex"
++)
++
++// ALT11Filter marks builds with the local TUN fallback for zapret2.
++const ALT11Filter = true
++
++// Flowseal/zapret-discord-youtube, general (ALT11).bat, revision 71c60a9.
++// Match the entire fixed payload, never a hostname or a TLS/QUIC header alone.
++// Check lengths and a few bytes first to avoid hashing normal traffic.
++func matchesBlob(data []byte, digest string) bool {
++	sum := sha256.Sum256(data)
++	var encoded [2 * sha256.Size]byte
++	hex.Encode(encoded[:], sum[:])
++	return string(encoded[:]) == digest
++}
++
++// Without a TCP timestamp, tcp_ts cannot mark either of these copies as old.
++// The real first segment has a sequence overlap followed by actual data and
++// must still reach receive, which trims just the overlap.
++func alt11TCP(data []byte) bool {
++	switch {
++	case len(data) == 120 && data[0] == 0: // stun2
++		return matchesBlob(data, "b7c2497496039c541f7337ac8536813f0a1cf52363ab2faa5213b7816d458813")
++	case len(data) == 661 && data[0] == 0x16: // tls_sferum
++		return matchesBlob(data, "e6dd8d724eecc6a7340bf64e2ebec81c60bc4e078c6f702b4b6ba9bf184180ad")
++	}
++	return false
++}
++
++// The first datagram determines the sniffed domain of the UDP flow. Drop
++// copies before a connection is created, leaving the real datagram untouched.
++func alt11QUIC(data []byte) bool {
++	switch {
++	case len(data) == 1200 && data[0] == 0xc3 && data[6] == 0x78: // quic_google
++		return matchesBlob(data, "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a")
++	case len(data) == 1250 && data[0] == 0xc3 && data[6] == 0x78: // quic_google2
++		return matchesBlob(data, "0a396c1cc4114927e543a708cb674cffcf8d88147df5f4871fd7d83d4a3fc1cd")
++	case len(data) == 1200 && data[0] == 0xdb && data[6] == 0xe5: // quic_google3
++		return matchesBlob(data, "790ebc8b60f2cf0c84ba6ed3c8ab2573353e4771fb44cb43185b7ef9ba372ce8")
++	}
++	return false
++}
+diff --git a/proxy/tun/stack.go b/proxy/tun/stack.go
+index e1fb1ab..899c8b4 100644
+--- a/proxy/tun/stack.go
++++ b/proxy/tun/stack.go
+@@ -68,6 +68,8 @@ type stack struct {
+ 	stamps bool
+ 	// fakes is set if TCP segments that a DPI bypass sends ahead of the real ones are dropped, see fake
+ 	fakes bool
++	// Log the first match of each kind once per local stack, without packet contents.
++	alt11TCPLog, alt11UDPLog sync.Once
+ 	// handle is given every new connection that the other side opens. Without it those are refused
+ 	handle func(conn net.Conn, destination net.Destination)
+ 	udp    *udpConnectionHandler
+@@ -346,6 +348,7 @@ func (s *stack) handleTCP(p packet) {
+ 		return
+ 	}
+ 	c = newTCPConn(s, f)
++	c.checkInitial = s.fakes && f.dst.Port() == 443
+ 	c.synchronize(seg)
+ 	s.mu.Lock()
+ 	if s.closed {
+@@ -406,6 +409,10 @@ func (s *stack) handleUDP(p packet) {
+ 	if size < udpHeaderSize || size > len(u) {
+ 		return
+ 	}
++	if s.fakes && s.handle != nil && binary.BigEndian.Uint16(u[2:]) == 443 && alt11QUIC(u[udpHeaderSize:size]) {
++		s.alt11UDPLog.Do(func() { errors.LogDebug(s.ctx, "[tun] filtered zapret QUIC template") })
++		return
++	}
+ 	var socket *udpSocket
+ 	if s.handle == nil {
+ 		// only for a port that was opened from here
+diff --git a/proxy/tun/tcp_lightweight.go b/proxy/tun/tcp_lightweight.go
+index 036c8de..1c579de 100644
+--- a/proxy/tun/tcp_lightweight.go
++++ b/proxy/tun/tcp_lightweight.go
+@@ -152,7 +152,9 @@ type tcpConn struct {
+ 	// err is why the connection is gone
+ 	err error
+ 
+-	rcvNxt uint32
++	// checkInitial is set on local HTTPS flows until the first in-order data arrives.
++	checkInitial bool
++	rcvNxt       uint32
+ 	// rcvAcked is the last acknowledgment number sent
+ 	rcvAcked uint32
+ 	// rcvAdvertised is the last window sent, in bytes
+@@ -509,6 +511,10 @@ func (c *tcpConn) input(s segment) bool {
+ 		// a fake, see fake.go
+ 		return true
+ 	}
++	if c.checkInitial && s.seq == c.rcvNxt && s.rest == 0 && alt11TCP(s.payload) {
++		c.stack.alt11TCPLog.Do(func() { errors.LogDebug(c.stack.ctx, "[tun] filtered zapret TCP template") })
++		return true
++	}
+ 	if c.stamps {
+ 		c.stamped(s)
+ 	}
+@@ -819,6 +825,7 @@ func (c *tcpConn) receive(s segment) {
+ 		c.rcvQueue = buf.MergeBytes(c.rcvQueue, payload)
+ 	}
+ 	c.rcvLen += int32(size)
++	c.checkInitial = false
+ 	c.rcvNxt += uint32(size)
+ 	for !fin && len(c.rcvHeld) > 0 && int32(c.rcvNxt-c.rcvHeld[0].seq) >= 0 {
+ 		h := c.rcvHeld[0]

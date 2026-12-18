@@ -32,6 +32,7 @@ import (
 // одного теста могут доработать во время следующего.
 func TestMain(m *testing.M) {
 	fullCheck, checkEvery = 300*time.Millisecond, func(int) time.Duration { return 100 * time.Millisecond }
+	probeEvery, autoTick = 300*time.Millisecond, 100*time.Millisecond
 	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	engine.PingURL = hs.URL
 	code := m.Run()

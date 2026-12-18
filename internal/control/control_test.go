@@ -421,7 +421,7 @@ func TestCancelUpdate(t *testing.T) {
 		case "/sums":
 			fmt.Fprintf(w, "%064x  CrossWay-0.2.0-windows-amd64.msi\n", 0)
 		case "/msi":
-			w.Header().Set("Content-Length", "1000000")
+			w.Header().Set("Content-Length", "100000")
 			w.Write(make([]byte, 1000))
 			w.(http.Flusher).Flush()
 			select { // висит, пока клиент не оборвёт
@@ -435,24 +435,23 @@ func TestCancelUpdate(t *testing.T) {
 
 	c := New(t.TempDir(), "0.1.1", false)
 	c.Installer, c.UpdateAPI = func(string) error { return nil }, srv.URL+"/releases"
-	c.CheckUpdate(context.Background())
-	for i := 0; i < 200 && c.Status().Update.Progress == 0; i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
-	c.CancelUpdate()
-	if u := c.Status().Update; u.State != "cancelled" || u.Version != "0.2.0" {
-		t.Fatalf("cancel: %+v", u)
-	}
-	// горутина скачивания завершилась и состояние не перетёрла
-	for i := 0; i < 200; i++ {
-		c.mu.Lock()
-		done := c.dlCancel == nil
-		c.mu.Unlock()
-		if done {
-			break
+	// Дожидаемся начала и конца обеих загрузок: следующий тест меняет update.Dial.
+	cancelDownload := func() {
+		t.Helper()
+		waitFor(t, "начало загрузки", func() bool { return c.Status().Update.Progress > 0 })
+		c.CancelUpdate()
+		if u := c.Status().Update; u.State != "cancelled" || u.Version != "0.2.0" {
+			t.Fatalf("cancel: %+v", u)
 		}
-		time.Sleep(10 * time.Millisecond)
+		waitFor(t, "завершение отменённой загрузки", func() bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return c.dlCancel == nil
+		})
 	}
+	c.CheckUpdate(context.Background())
+	cancelDownload()
+	// горутина скачивания завершилась и состояние не перетёрла
 	if u := c.Status().Update; u.State != "cancelled" || u.Error != "" || c.staged != "" {
 		t.Fatalf("after cancel: %+v", u)
 	}
@@ -460,7 +459,7 @@ func TestCancelUpdate(t *testing.T) {
 	if u := c.Status().Update; u.State != "downloading" {
 		t.Fatalf("recheck: %+v", u)
 	}
-	c.CancelUpdate()
+	cancelDownload()
 }
 
 // Без VPN обновление качается напрямую через update.Dial контроллера.

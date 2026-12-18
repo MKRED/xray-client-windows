@@ -127,9 +127,6 @@ func throttleProxy(t *testing.T, port int, bps *atomic.Int64) int {
 // служба уходит на быстрый, не трогая открытое соединение, а переключение видно в «Статистике».
 func TestSpeedTestAndAutoCheck(t *testing.T) {
 	speedServer(t)
-	oldProbe, oldTick := probeEvery, autoTick
-	probeEvery, autoTick = 300*time.Millisecond, 100*time.Millisecond
-	t.Cleanup(func() { probeEvery, autoTick = oldProbe, oldTick })
 
 	echo := echoServer(t)
 	portA, portB := freePort(t), freePort(t)

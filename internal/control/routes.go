@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,12 +59,31 @@ func cleanRouteApps(in []string) []string {
 // targetNameLocked — название цели маршрута для журнала: сервер или запасной вариант.
 func (c *Controller) targetNameLocked(tag string) string {
 	switch tag {
+	case "":
+		return "не назначено"
 	case xconf.DirectTag:
 		return "напрямую"
 	case xconf.BlockTag:
 		return "без интернета"
 	}
 	return c.nameLocked(tag)
+}
+
+// routeSummaryLocked читает фактические цели в порядке маршрутов, в том числе
+// когда несколько маршрутов используют один сервер. Общий балансировщик не участвует.
+func (c *Controller) routeSummaryLocked() string {
+	name := func(s string) string {
+		if strings.ContainsAny(s, ",=[]\"\r\n") {
+			return strconv.Quote(s)
+		}
+		return s
+	}
+	pairs := make([]string, 0, len(c.s.Routes))
+	for _, r := range c.s.Routes {
+		target := c.e.RouteTarget(xconf.RouteTag(r.ID))
+		pairs = append(pairs, name(r.Name)+"="+name(c.targetNameLocked(target)))
+	}
+	return "[" + strings.Join(pairs, ", ") + "]"
 }
 
 func fallbackTag(r api.Route) string {
@@ -110,7 +130,7 @@ func (c *Controller) selectRoutes(e *engine.Engine, cause string, first bool) {
 					kind = api.SwitchFail
 				}
 				c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: from, To: to, Kind: kind, Reason: "«" + r.Name + "» · " + reason})
-				slog.Info("маршрут: новые соединения идут через другой сервер, открытые и TUN не тронуты",
+				slog.Info("маршрут: изменено направление новых соединений, открытые и TUN не тронуты",
 					"route", r.Name, "from", from, "to", to, "reason", reason)
 			}
 		}
@@ -278,8 +298,8 @@ func (c *Controller) routesChangedLocked() error {
 	if err := c.applyRoutesLocked(); err != nil {
 		return fmt.Errorf("маршруты не применились: %w", err)
 	}
-	slog.Info("маршруты применены без переподключения", "routes", len(c.s.Routes))
 	c.presetRoutesLocked(c.e)
+	slog.Info("маршруты применены без переподключения", "routes", c.routeSummaryLocked())
 	go c.reselect(c.e, "изменены маршруты", false)
 	return nil
 }

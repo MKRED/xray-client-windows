@@ -240,16 +240,18 @@ func (c *Controller) Connect(ctx context.Context) error {
 	if tag := c.tagByIDLocked(s.Selected); tag != "" {
 		e.Use(tag)
 	}
-	for _, r := range s.Routes {
-		if target := targets[xconf.RouteTag(r.ID)]; target != "" {
-			slog.Info("маршрут до проверки", "route", r.Name, "server", c.targetNameLocked(target))
-		}
+	started := slog.With("servers", len(profiles), "tun", s.Tun, "proxy", port, "proxyAuth", user != "",
+		"mode", s.Mode, "bypassRu", o.BypassRu, "took", logx.Since(start))
+	var to string
+	if s.Mode == api.ModeRoutes {
+		to = c.routeSummaryLocked()
+		started.Info("ядро запущено", "routes", to)
+	} else {
+		to = c.nameLocked(e.Current())
+		started.Info("ядро запущено", "split", s.Split, "apps", strings.Join(s.Apps, ","))
+		slog.Info("текущий сервер", "server", to)
 	}
-	slog.Info("ядро запущено", "servers", len(profiles), "tun", s.Tun, "proxy", port, "proxyAuth", user != "",
-		"split", s.Split, "apps", strings.Join(s.Apps, ","), "mode", s.Mode, "routes", len(o.Routes.Balancers()), "bypassRu", o.BypassRu,
-		"took", logx.Since(start))
-	slog.Info("текущий сервер", "server", c.nameLocked(e.Current()))
-	c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), To: c.nameLocked(e.Current()), Kind: api.SwitchConnect, Reason: "подключение"})
+	c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), To: to, Kind: api.SwitchConnect, Reason: "подключение"})
 	if s.BypassRu && !o.BypassRu {
 		// Баз нет (первый запуск или удалены): качаем и включаем обход на ходу
 		go func() {
@@ -393,16 +395,20 @@ func (c *Controller) Use(id string) error {
 		return errors.New("сервер выключен; включите его во вкладке «Источники»")
 	}
 	// Выбор сервера вручную переводит в режим «Вручную», как в Android-версии
+	var fromRoutes string
 	if c.s.Mode != api.ModeManual {
 		was := c.s.Mode
+		if was == api.ModeRoutes && c.e != nil {
+			fromRoutes = c.routeSummaryLocked()
+		}
 		c.s.Mode = api.ModeManual
-		slog.Info("режим выбора сервера", "mode", api.ModeManual)
 		if was == api.ModeRoutes {
 			if err := c.applyRoutesLocked(); err != nil {
 				c.s.Mode = was
 				return err
 			}
 		}
+		slog.Info("режим выбора сервера", "mode", api.ModeManual)
 	}
 	if c.e == nil {
 		c.s.Selected = id
@@ -417,10 +423,11 @@ func (c *Controller) Use(id string) error {
 	if err := c.e.Use(tag); err != nil {
 		return err
 	}
-	slog.Info("переключение: новые соединения идут через другой сервер, открытые и TUN не тронуты",
-		"from", c.nameLocked(from), "to", p.Name)
-	if from != tag {
-		c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: c.nameLocked(from), To: p.Name, Kind: api.SwitchManual, Reason: "выбран вручную"})
+	if fromRoutes != "" || from != tag {
+		fromName := cmp.Or(fromRoutes, c.nameLocked(from))
+		slog.Info("переключение: выбран сервер для новых соединений, открытые и TUN не тронуты",
+			"from", fromName, "to", p.Name)
+		c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: fromName, To: p.Name, Kind: api.SwitchManual, Reason: "выбран вручную"})
 	}
 	c.s.Selected = p.ID()
 	c.sw = nil
@@ -441,7 +448,11 @@ func (c *Controller) SetSplit(mode xconf.SplitMode, apps []string) error {
 		if err := c.e.SetSplit(mode, apps); err != nil {
 			return err
 		}
-		slog.Info("раздельное туннелирование изменено без переподключения", "mode", mode, "apps", strings.Join(apps, ","))
+		if c.s.Mode == api.ModeRoutes {
+			slog.Info("параметры раздельного туннелирования изменены, в режиме «Маршруты» они не действуют", "mode", mode)
+		} else {
+			slog.Info("раздельное туннелирование изменено без переподключения", "mode", mode, "apps", strings.Join(apps, ","))
+		}
 	}
 	c.s.Split, c.s.Apps = mode, apps
 	return saveSettings(c.settingsPath(), c.s)

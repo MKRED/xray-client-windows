@@ -154,8 +154,13 @@ func (c *Controller) applyLocked() (engine.Diff, error) {
 	}
 	c.presetRoutesLocked(c.e)
 	if d.Added+d.Removed > 0 {
-		slog.Info("список серверов изменён без перезапуска", "added", d.Added, "removed", d.Removed, "kept", d.Kept,
-			"current", c.nameLocked(c.e.Current()))
+		var targets slog.Attr
+		if c.s.Mode == api.ModeRoutes {
+			targets = slog.String("routes", c.routeSummaryLocked())
+		} else {
+			targets = slog.String("current", c.nameLocked(c.e.Current()))
+		}
+		slog.Info("список серверов изменён без перезапуска", "added", d.Added, "removed", d.Removed, "kept", d.Kept, targets)
 	}
 	return d, nil
 }

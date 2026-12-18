@@ -5,7 +5,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,8 +18,83 @@ import (
 	"time"
 
 	"github.com/mkred/xray-client-windows/internal/api"
+	"github.com/mkred/xray-client-windows/internal/links"
+	"github.com/mkred/xray-client-windows/internal/logx"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
+
+// Общий сервер FI не входит ни в один маршрут. При обновлении подписки
+// один сервер переименован, другой заменён, два маршрута делят один сервер.
+func TestRouteLogsOnRefresh(t *testing.T) {
+	const ss = "ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:"
+	sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, ss+"1#FI\n"+ss+"2#DE-new\n"+ss+"4#Web-CH")
+	}))
+	defer sub.Close()
+	c := New(t.TempDir(), "test", false)
+	old := slog.Default()
+	rot, err := logx.Setup(c.logPath, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		slog.SetDefault(old)
+		logx.CaptureXray()
+		rot.Close()
+	}()
+	// Не даём фоновому выбору заменить цели до проверки журнала.
+	c.selMu.Lock()
+	defer c.selMu.Unlock()
+	defer c.Close()
+	c.s.Tun, c.s.ProxyPort, c.s.Mode = false, freePort(t), api.ModeRoutes
+	c.s.Subscriptions = []api.Subscription{{ID: "sub", URL: sub.URL, Enabled: true}}
+	ps := links.ParseMany(ss + "1#FI\n" + ss + "2#DE\n" + ss + "3#Web-NL")
+	c.lists["sub"] = ps
+	de := []api.Block{{Type: api.BlockServer, Server: ps[1].ID()}}
+	c.s.Routes = []api.Route{
+		{ID: "work", Name: "Работа", Blocks: de},
+		{ID: "web", Name: "Браузеры", Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"Web-"}}}},
+		{ID: "chat", Name: "Чат", Blocks: de},
+		{ID: "direct", Name: "Игры", Fallback: api.FallbackDirect},
+		{ID: "block", Name: "Почта", Fallback: api.FallbackBlock},
+	}
+	if err := c.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const before = "[Работа=DE, Браузеры=Web-NL, Чат=DE, Игры=напрямую, Почта=без интернета]"
+	const after = "[Работа=DE-new, Браузеры=Web-CH, Чат=DE-new, Игры=напрямую, Почта=без интернета]"
+	if ev := c.Stats().Switch; len(ev) != 1 || ev[0].To != before {
+		t.Fatalf("подключение: %+v", ev)
+	}
+	if _, err := c.Refresh(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	logs := func() string {
+		t.Helper()
+		lines, err := c.Logs(100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(lines, "\n")
+	}
+	const changed = "список серверов изменён без перезапуска"
+	got := logs()
+	if !strings.Contains(got, "routes="+before) || !strings.Contains(got, changed+" added=1 removed=1 kept=2 routes="+after) ||
+		strings.Contains(got, "current=") || strings.Contains(got, "текущий сервер") || strings.Contains(got, "server=FI") {
+		t.Fatalf("журнал маршрутов:\n%s", got)
+	}
+	// Выбор FI вручную выводит из «Маршрутов», хотя общий сервер и так FI.
+	if err := c.Use(ps[0].ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AddLinks(ss + "5#ES"); err != nil {
+		t.Fatal(err)
+	}
+	got = logs()
+	if !strings.Contains(got, "from="+after+" to=FI") || !strings.Contains(got, changed+" added=1 removed=0 kept=3 current=FI") {
+		t.Fatalf("журнал ручного режима:\n%s", got)
+	}
+}
 
 // Режим «Маршруты» в службе: у маршрута свой сервер по его блокам, запасной вариант,
 // правка маршрута и смена режима на ходу. Открытое соединение («PuTTY») при этом живёт.

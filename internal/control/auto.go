@@ -85,7 +85,7 @@ func (c *Controller) monitor(e *engine.Engine, stop chan struct{}) {
 				continue
 			}
 			if d := c.measure(e, cur); d <= 0 && mode != api.ModeManual {
-				slog.Info("текущий сервер не ответил — проверяю все серверы", "server", c.name(e, cur))
+				slog.Info("сервер не ответил — повторяю выбор", "mode", mode, "server", c.name(e, cur))
 				lastFull = time.Now()
 				c.reselect(e, "", false)
 				break
@@ -307,7 +307,6 @@ func (c *Controller) SetMode(mode string) error {
 	}
 	was := c.s.Mode
 	c.s.Mode = mode
-	slog.Info("режим выбора сервера", "mode", mode)
 	if was == api.ModeRoutes || mode == api.ModeRoutes {
 		// Правила меняются на ходу, TUN и открытые соединения не трогаются
 		if err := c.applyRoutesLocked(); err != nil {
@@ -317,6 +316,11 @@ func (c *Controller) SetMode(mode string) error {
 		if c.e != nil {
 			c.presetRoutesLocked(c.e)
 		}
+	}
+	if mode == api.ModeRoutes && c.e != nil {
+		slog.Info("режим выбора сервера", "mode", mode, "routes", c.routeSummaryLocked())
+	} else {
+		slog.Info("режим выбора сервера", "mode", mode)
 	}
 	if err := c.saveLocked(); err != nil {
 		return err

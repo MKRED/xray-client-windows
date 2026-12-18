@@ -379,9 +379,13 @@ func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
 		have[p.Key()] = t
 	}
 
-	// Добавить новые
+	// У сохранённых серверов может измениться название в подписке. Обновляем
+	// профиль для журнала, не пересоздавая исходящее соединение.
 	for k, p := range want {
-		if _, ok := have[k]; ok {
+		if tag, ok := have[k]; ok {
+			e.mu.Lock()
+			e.servers[tag] = p
+			e.mu.Unlock()
 			d.Kept++
 			continue
 		}

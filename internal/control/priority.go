@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/mkred/xray-client-windows/internal/api"
-	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
@@ -192,11 +191,11 @@ func (c *Controller) blockStatesOfLocked(blocks []api.Block, current string) []a
 
 // priority — выбор режима «Приоритет». cur — тег текущего сервера (пусто при подключении
 // first), immediate — без ожидания подтверждения (смена настроек).
-func (c *Controller) priority(e *engine.Engine, cur string, first, immediate bool, sc scorer) *choice {
+func (c *Controller) priority(sel selection, cur string, first, immediate bool, sc scorer) *choice {
 	c.mu.Lock()
 	blocks := c.blocksLocked()
 	c.mu.Unlock()
-	ch, _ := c.pickBlocks(e, blocks, cur, first, immediate, sc, "", map[string]int{})
+	ch, _ := c.pickBlocks(sel, blocks, cur, first, immediate, sc, "", map[string]int{})
 	return ch
 }
 
@@ -205,8 +204,13 @@ func (c *Controller) priority(e *engine.Engine, cur string, first, immediate boo
 // проверок подряд. key — чьё ожидание подтверждения ("" — «Приоритет», id маршрута).
 // delays — уже сделанные в этом выборе замеры по id сервера (дополняется), чтобы маршруты
 // с общими серверами не проверяли их по нескольку раз. none — ни одного рабочего сервера.
-func (c *Controller) pickBlocks(e *engine.Engine, blocks []api.Block, cur string, first, immediate bool, sc scorer, key string, delays map[string]int) (_ *choice, none bool) {
+func (c *Controller) pickBlocks(sel selection, blocks []api.Block, cur string, first, immediate bool, sc scorer, key string, delays map[string]int) (_ *choice, none bool) {
+	e := sel.e
 	c.mu.Lock()
+	if sel != c.selectionLocked() {
+		c.mu.Unlock()
+		return nil, false
+	}
 	pool := c.poolLocked()
 	cands := make([][]cand, len(blocks))
 	for i, b := range blocks {
@@ -304,6 +308,10 @@ func (c *Controller) pickBlocks(e *engine.Engine, blocks []api.Block, cur string
 			return &choice{tagOf[target], name + " выше по приоритету"}, false
 		}
 		c.mu.Lock()
+		if sel != c.selectionLocked() {
+			c.mu.Unlock()
+			return nil, false
+		}
 		p := c.pends[key]
 		if p.up == blocks[targetIdx].ID {
 			p.n++
@@ -413,7 +421,8 @@ func (c *Controller) blocksChangedLocked() error {
 		return err
 	}
 	if c.e != nil && c.s.Mode == api.ModePriority {
-		go c.reselect(c.e, "изменены блоки", false)
+		c.resetSelectionLocked()
+		go c.reselect(c.selectionLocked(), "изменены блоки", false)
 	}
 	return nil
 }

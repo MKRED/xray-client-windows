@@ -37,6 +37,24 @@ type choice struct {
 	tag, reason string
 }
 
+// selection фиксирует правила до запуска проверки. Поколение отличает и
+// быстрый возврат в тот же режим, когда ядро и текущий сервер не поменялись.
+type selection struct {
+	e    *engine.Engine
+	mode string
+	gen  uint64
+}
+
+func (c *Controller) selectionLocked() selection {
+	return selection{c.e, c.s.Mode, c.selGen}
+}
+
+func (c *Controller) resetSelectionLocked() {
+	c.selGen++
+	clear(c.pends)
+	c.auto = nil
+}
+
 // startMonitorLocked запускает фоновую проверку для только что запущенного ядра.
 func (c *Controller) startMonitorLocked(e *engine.Engine) {
 	c.mon = make(chan struct{})
@@ -47,8 +65,9 @@ func (c *Controller) startMonitorLocked(e *engine.Engine) {
 		// Как pick(current = null) в Android-версии: при подключении сразу лучший по режиму.
 		// Ядро уже работает на прошлом сервере, так что интернет есть всё время проверки.
 		c.checking++ // окно сразу видит «Проверяю», ещё до запуска горутины
+		sel := c.selectionLocked()
 		go func() {
-			c.reselect(e, "", true)
+			c.reselect(sel, "", true)
 			c.mu.Lock()
 			c.checking--
 			c.mu.Unlock()
@@ -69,25 +88,33 @@ func (c *Controller) monitor(e *engine.Engine, stop chan struct{}) {
 		case <-time.After(interval):
 		}
 		c.mu.Lock()
-		mode := c.s.Mode
+		sel := c.selectionLocked()
+		if sel.e != e {
+			c.mu.Unlock()
+			return
+		}
+		tags := c.activeTagsLocked(e)
 		c.mu.Unlock()
-		if mode != api.ModeManual && time.Since(lastFull) >= max(fullCheck, interval) {
+		if sel.mode != api.ModeManual && time.Since(lastFull) >= max(fullCheck, interval) {
 			lastFull = time.Now()
-			c.reselect(e, "", false)
+			c.reselect(sel, "", false)
 			continue
 		}
 		// Текущий сервер, а в «Маршрутах» — серверы всех маршрутов
-		c.mu.Lock()
-		tags := c.activeTagsLocked(e)
-		c.mu.Unlock()
 		for _, cur := range tags {
 			if cur == "" {
 				continue
 			}
-			if d := c.measure(e, cur); d <= 0 && mode != api.ModeManual {
-				slog.Info("сервер не ответил — повторяю выбор", "mode", mode, "server", c.name(e, cur))
+			if d := c.measure(e, cur); d <= 0 && sel.mode != api.ModeManual {
+				c.mu.Lock()
+				if sel != c.selectionLocked() {
+					c.mu.Unlock()
+					break
+				}
+				slog.Info("сервер не ответил — повторяю выбор", "mode", sel.mode, "server", c.nameLocked(cur))
+				c.mu.Unlock()
 				lastFull = time.Now()
-				c.reselect(e, "", false)
+				c.reselect(sel, "", false)
 				break
 			}
 		}
@@ -220,15 +247,15 @@ func betterInGroup(cur, best string, delays map[string]int, sc scorer) *choice {
 
 // reselect выбирает сервер по режиму и переключает на него новые соединения.
 // cause — внеплановая причина (смена режима); first — сразу после подключения.
-func (c *Controller) reselect(e *engine.Engine, cause string, first bool) {
+func (c *Controller) reselect(sel selection, cause string, first bool) {
 	c.selMu.Lock()
 	defer c.selMu.Unlock()
 	c.mu.Lock()
-	if c.e != e {
+	if sel != c.selectionLocked() || sel.mode == api.ModeManual {
 		c.mu.Unlock()
 		return
 	}
-	mode, selected := c.s.Mode, c.s.Selected
+	e := sel.e
 	// «Проверяю» в окне — пока не принято решение, а не только пока идут замеры
 	c.checking++
 	c.mu.Unlock()
@@ -237,55 +264,40 @@ func (c *Controller) reselect(e *engine.Engine, cause string, first bool) {
 		c.checking--
 		c.mu.Unlock()
 	}()
+	defer c.saveStats()
 
-	if mode == api.ModeRoutes {
-		defer c.saveStats()
-		c.selectRoutes(e, cause, first)
+	if sel.mode == api.ModeRoutes {
+		c.selectRoutes(sel, cause, first)
 		return
 	}
 	cur := e.Current()
 	var ch *choice
-	switch mode {
-	case api.ModeManual:
-		c.mu.Lock()
-		tag := c.tagByIDLocked(selected)
-		c.mu.Unlock()
-		if tag == "" {
-			if tags := e.Tags(); len(tags) > 0 {
-				tag = tags[0]
-			}
-		}
-		if tag != "" {
-			ch = &choice{tag, "ручной выбор"}
-		}
-	case api.ModePriority:
-		ch = c.priority(e, cur, first, cause != "", c.scorer(e))
-	default:
+	if sel.mode == api.ModePriority {
+		ch = c.priority(sel, cur, first, cause != "", c.scorer(e))
+	} else {
 		tags := e.Tags()
 		ch = fastest(cur, tags, c.measureAll(e, tags), first, c.scorer(e))
 	}
-	defer c.saveStats()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if sel != c.selectionLocked() || e.Current() != cur {
+		return // за время проверки изменились правила, сервер или ядро
+	}
 	if ch == nil || ch.tag == cur {
-		slog.Debug("автовыбор: остаёмся", "mode", mode, "server", c.name(e, cur))
+		slog.Debug("автовыбор: остаёмся", "mode", sel.mode, "server", c.nameLocked(cur))
 		return
 	}
 	reason := ch.reason
 	if cause != "" {
 		reason = cause + " · " + reason
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.e != e || e.Current() != cur {
-		return // за время проверки отключились или выбрали сервер вручную
-	}
 	if err := e.Use(ch.tag); err != nil {
 		slog.Warn("автовыбор: не переключился", "err", err)
 		return
 	}
-	c.sw = &api.Switch{At: time.Now(), From: c.nameLocked(cur), To: c.nameLocked(ch.tag), Reason: reason}
-	c.recordSwitchLocked(api.SwitchEvent{At: c.sw.At, From: c.sw.From, To: c.sw.To, Kind: switchKind(ch.reason, cause), Reason: reason})
+	c.recordServerSwitchLocked(c.nameLocked(cur), c.nameLocked(ch.tag), switchKind(ch.reason, cause), reason)
 	slog.Info("автовыбор: новые соединения идут через другой сервер, открытые и TUN не тронуты",
-		"mode", mode, "from", c.sw.From, "to", c.sw.To, "reason", reason)
+		"mode", sel.mode, "from", c.sw.From, "to", c.sw.To, "reason", reason)
 }
 
 func (c *Controller) name(e *engine.Engine, tag string) string {
@@ -305,30 +317,64 @@ func (c *Controller) SetMode(mode string) error {
 	if c.s.Mode == mode {
 		return nil
 	}
+	fromRoutes, err := c.changeModeLocked(mode)
+	if err != nil {
+		return err
+	}
+	if c.e != nil && mode == api.ModeManual {
+		tag := c.tagByIDLocked(c.s.Selected)
+		kind, reason := api.SwitchManual, "восстановлен ручной выбор"
+		if tag == "" {
+			// Как при подключении: берём первый доступный, сохраняя прежний выбор.
+			if tags := c.e.Tags(); len(tags) > 0 {
+				tag = tags[0]
+			}
+			kind, reason = api.SwitchSettings, "первый доступный сервер в ручном режиме"
+		}
+		if tag != "" {
+			if err := c.useManualLocked(tag, fromRoutes, kind, reason); err != nil {
+				return err
+			}
+		}
+	}
+	if err := c.saveLocked(); err != nil {
+		return err
+	}
+	if c.e != nil && mode != api.ModeManual {
+		go c.reselect(c.selectionLocked(), "изменены настройки", false)
+	}
+	return nil
+}
+
+// changeModeLocked общий для смены режима и выбора сервера вручную.
+// При выходе из «Маршрутов» запоминаем реальные цели до замены правил.
+func (c *Controller) changeModeLocked(mode string) (string, error) {
 	was := c.s.Mode
+	if mode == was {
+		return "", nil
+	}
+	var fromRoutes string
+	if was == api.ModeRoutes && mode == api.ModeManual && c.e != nil {
+		fromRoutes = c.routeSummaryLocked()
+	}
 	c.s.Mode = mode
 	if was == api.ModeRoutes || mode == api.ModeRoutes {
-		// Правила меняются на ходу, TUN и открытые соединения не трогаются
 		if err := c.applyRoutesLocked(); err != nil {
 			c.s.Mode = was
-			return fmt.Errorf("режим не сменился: %w", err)
+			return "", fmt.Errorf("режим не сменился: %w", err)
 		}
 		if c.e != nil {
 			c.presetRoutesLocked(c.e)
 		}
 	}
+	c.resetSelectionLocked()
+	c.sw = nil
 	if mode == api.ModeRoutes && c.e != nil {
 		slog.Info("режим выбора сервера", "mode", mode, "routes", c.routeSummaryLocked())
 	} else {
 		slog.Info("режим выбора сервера", "mode", mode)
 	}
-	if err := c.saveLocked(); err != nil {
-		return err
-	}
-	if c.e != nil {
-		go c.reselect(c.e, "изменены настройки", false)
-	}
-	return nil
+	return fromRoutes, nil
 }
 
 // SetBypassRu включает обход российских сайтов на лету. Базы при необходимости

@@ -96,7 +96,8 @@ func fallbackTag(r api.Route) string {
 // selectRoutes — выбор сервера для каждого маршрута, как reselect для одного «Приоритета».
 // Маршрут без рабочих серверов уходит на запасной вариант; как только рабочий появился —
 // сразу на него.
-func (c *Controller) selectRoutes(e *engine.Engine, cause string, first bool) {
+func (c *Controller) selectRoutes(sel selection, cause string, first bool) {
+	e := sel.e
 	c.mu.Lock()
 	routes := slices.Clone(c.s.Routes)
 	c.mu.Unlock()
@@ -105,37 +106,42 @@ func (c *Controller) selectRoutes(e *engine.Engine, cause string, first bool) {
 	for _, r := range routes {
 		btag := xconf.RouteTag(r.ID)
 		cur := e.RouteTarget(btag)
-		ch, none := c.pickBlocks(e, r.Blocks, cur, first, cause != "", sc, r.ID, delays)
+		ch, none := c.pickBlocks(sel, r.Blocks, cur, first, cause != "", sc, r.ID, delays)
 		if none {
 			if fb := fallbackTag(r); cur != fb {
 				ch = &choice{fb, "нет рабочих серверов"}
 			}
 		}
-		if ch == nil || ch.tag == cur {
+		c.mu.Lock()
+		if sel != c.selectionLocked() {
+			c.mu.Unlock()
+			return
+		}
+		if ch == nil || ch.tag == cur || e.RouteTarget(btag) != cur {
+			c.mu.Unlock()
 			continue
 		}
 		reason := ch.reason
 		if cause != "" {
 			reason = cause + " · " + reason
 		}
-		c.mu.Lock()
-		gone := c.e != e || e.RouteTarget(btag) != cur || !slices.ContainsFunc(c.s.Routes, func(x api.Route) bool { return x.ID == r.ID })
-		if !gone {
-			if err := e.UseRoute(btag, ch.tag); err != nil {
-				slog.Warn("маршрут: не переключился", "route", r.Name, "err", err)
-			} else {
-				from, to := c.targetNameLocked(cur), c.targetNameLocked(ch.tag)
-				kind := switchKind(ch.reason, cause)
-				if none {
-					kind = api.SwitchFail
-				}
-				c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: from, To: to, Kind: kind, Reason: "«" + r.Name + "» · " + reason})
-				slog.Info("маршрут: изменено направление новых соединений, открытые и TUN не тронуты",
-					"route", r.Name, "from", from, "to", to, "reason", reason)
+		if err := e.UseRoute(btag, ch.tag); err != nil {
+			slog.Warn("маршрут: не переключился", "route", r.Name, "err", err)
+		} else {
+			kind := switchKind(ch.reason, cause)
+			if none {
+				kind = api.SwitchFail
 			}
+			c.recordRouteSwitchLocked(r.Name, c.targetNameLocked(cur), c.targetNameLocked(ch.tag), kind, reason)
 		}
 		c.mu.Unlock()
 	}
+}
+
+func (c *Controller) recordRouteSwitchLocked(route, from, to, kind, reason string) {
+	c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: from, To: to, Kind: kind, Reason: "«" + route + "» · " + reason})
+	slog.Info("маршрут: изменено направление новых соединений, открытые и TUN не тронуты",
+		"route", route, "from", from, "to", to, "reason", reason)
 }
 
 // routeTagsLocked — серверы, на которых сейчас стоят маршруты (без запасных вариантов).
@@ -300,7 +306,8 @@ func (c *Controller) routesChangedLocked() error {
 	}
 	c.presetRoutesLocked(c.e)
 	slog.Info("маршруты применены без переподключения", "routes", c.routeSummaryLocked())
-	go c.reselect(c.e, "изменены маршруты", false)
+	c.resetSelectionLocked()
+	go c.reselect(c.selectionLocked(), "изменены маршруты", false)
 	return nil
 }
 

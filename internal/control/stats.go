@@ -168,6 +168,12 @@ func (c *Controller) recordSwitchLocked(ev api.SwitchEvent) {
 	c.statsDirty = true
 }
 
+// recordServerSwitchLocked обновляет последнее переключение службой и историю вместе.
+func (c *Controller) recordServerSwitchLocked(from, to, kind, reason string) {
+	c.sw = &api.Switch{At: time.Now(), From: from, To: to, Reason: reason}
+	c.recordSwitchLocked(api.SwitchEvent{At: c.sw.At, From: from, To: to, Kind: kind, Reason: reason})
+}
+
 // switchKind — вид переключения по причине, которую дал селектор.
 func switchKind(reason, cause string) string {
 	switch {
@@ -178,8 +184,6 @@ func switchKind(reason, cause string) string {
 	case reason == "самый быстрый" || strings.HasPrefix(reason, "быстрее") ||
 		reason == "лучшее качество" || strings.HasPrefix(reason, "качество"):
 		return api.SwitchFaster
-	case reason == "ручной выбор":
-		return api.SwitchManual
 	}
 	return api.SwitchPriority
 }

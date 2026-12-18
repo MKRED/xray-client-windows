@@ -23,6 +23,28 @@ import (
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
+func captureServiceLog(t *testing.T, c *Controller) func() string {
+	t.Helper()
+	old := slog.Default()
+	rot, err := logx.Setup(c.logPath, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		slog.SetDefault(old)
+		logx.CaptureXray()
+		rot.Close()
+	})
+	return func() string {
+		t.Helper()
+		lines, err := c.Logs(100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(lines, "\n")
+	}
+}
+
 // Общий сервер FI не входит ни в один маршрут. При обновлении подписки
 // один сервер переименован, другой заменён, два маршрута делят один сервер.
 func TestRouteLogsOnRefresh(t *testing.T) {
@@ -32,16 +54,7 @@ func TestRouteLogsOnRefresh(t *testing.T) {
 	}))
 	defer sub.Close()
 	c := New(t.TempDir(), "test", false)
-	old := slog.Default()
-	rot, err := logx.Setup(c.logPath, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		slog.SetDefault(old)
-		logx.CaptureXray()
-		rot.Close()
-	}()
+	logs := captureServiceLog(t, c)
 	// Не даём фоновому выбору заменить цели до проверки журнала.
 	c.selMu.Lock()
 	defer c.selMu.Unlock()
@@ -69,13 +82,9 @@ func TestRouteLogsOnRefresh(t *testing.T) {
 	if _, err := c.Refresh(t.Context(), "sub"); err != nil {
 		t.Fatal(err)
 	}
-	logs := func() string {
-		t.Helper()
-		lines, err := c.Logs(100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Join(lines, "\n")
+	if ev := c.Stats().Switch; len(ev) != 2 || ev[0].From != "Web-NL" || ev[0].To != "Web-CH" ||
+		ev[0].Kind != api.SwitchSettings || !strings.Contains(ev[0].Reason, "Браузеры") {
+		t.Errorf("ждём одно переключение маршрута без промежуточных целей и переименований: %+v", ev)
 	}
 	const changed = "список серверов изменён без перезапуска"
 	got := logs()
@@ -553,5 +562,9 @@ func TestProxyFirstConnectionRespectsServerBlock(t *testing.T) {
 	}
 	if got := c.Status().Routes[0]; !got.Fallback || got.Current != "" {
 		t.Fatalf("после удаления выбран чужой сервер: %+v", got)
+	}
+	if ev := c.Stats().Switch; len(ev) != 2 || ev[0].From != "Auto3" || ev[0].To != "без интернета" ||
+		!strings.Contains(ev[0].Reason, "Прокси") {
+		t.Fatalf("переход маршрута на запасной вариант: %+v", ev)
 	}
 }

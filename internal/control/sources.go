@@ -17,6 +17,7 @@ import (
 	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/links"
 	"github.com/mkred/xray-client-windows/internal/sub"
+	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
 // Источники серверов: подписки и серверы по ссылке, как вкладка «Источники»
@@ -137,22 +138,58 @@ func (c *Controller) usableLocked() []links.Profile {
 	return out
 }
 
+// До SyncServers запоминаем и тег, и имя: у удалённого сервера профиль исчезнет,
+// а изменение только имени при прежнем теге не считается переключением.
+type sourceTarget struct {
+	balancer, route string // пусты для общего сервера
+	tag, name       string
+}
+
+func (c *Controller) sourceTargetsLocked() []sourceTarget {
+	if c.s.Mode != api.ModeRoutes {
+		tag := c.e.Current()
+		return []sourceTarget{{tag: tag, name: c.nameLocked(tag)}}
+	}
+	targets := make([]sourceTarget, 0, len(c.s.Routes))
+	for _, r := range c.s.Routes {
+		b := xconf.RouteTag(r.ID)
+		tag := c.e.RouteTarget(b)
+		targets = append(targets, sourceTarget{b, r.Name, tag, c.targetNameLocked(tag)})
+	}
+	return targets
+}
+
 // applyLocked приводит серверы в ядре к текущим источникам без перезапуска.
 func (c *Controller) applyLocked() (engine.Diff, error) {
 	if c.e == nil {
 		return engine.Diff{}, nil
 	}
+	before := c.sourceTargetsLocked()
 	usable := c.usableLocked()
+	var d engine.Diff
 	if len(usable) == 0 {
-		c.presetRoutesLocked(c.e)
 		slog.Warn("все серверы выключены; ядро оставлено на прежнем списке до появления рабочего")
-		return engine.Diff{}, nil
+	} else {
+		var err error
+		d, err = c.e.SyncServers(usable)
+		if err != nil {
+			return d, err
+		}
 	}
-	d, err := c.e.SyncServers(usable)
-	if err != nil {
-		return d, err
-	}
+	// Учитываем только окончательную цель маршрута, без временной блокировки в SyncServers.
 	c.presetRoutesLocked(c.e)
+	const reason = "изменился список серверов"
+	for _, old := range before {
+		if old.balancer != "" {
+			if tag := c.e.RouteTarget(old.balancer); tag != old.tag {
+				c.recordRouteSwitchLocked(old.route, old.name, c.targetNameLocked(tag), api.SwitchSettings, reason)
+			}
+		} else if tag := c.e.Current(); tag != old.tag {
+			to := c.nameLocked(tag)
+			c.recordServerSwitchLocked(old.name, to, api.SwitchSettings, reason)
+			slog.Info("переключение: прежний сервер удалён из списка", "from", old.name, "to", to)
+		}
+	}
 	if d.Added+d.Removed > 0 {
 		var targets slog.Attr
 		if c.s.Mode == api.ModeRoutes {

@@ -58,6 +58,7 @@ type Controller struct {
 	// Автовыбор сервера
 	mon      chan struct{}   // останавливает фоновую проверку текущего ядра
 	selMu    sync.Mutex      // один выбор сервера за раз
+	selGen   uint64          // версия правил выбора под mu, включая смену режима
 	checking int             // сколько проверок всех серверов идёт сейчас
 	probing  map[string]bool // ключи серверов, которых ещё ждёт проверка по кнопке «Пинг»
 	sw       *api.Switch
@@ -395,43 +396,37 @@ func (c *Controller) Use(id string) error {
 		return errors.New("сервер выключен; включите его во вкладке «Источники»")
 	}
 	// Выбор сервера вручную переводит в режим «Вручную», как в Android-версии
-	var fromRoutes string
-	if c.s.Mode != api.ModeManual {
-		was := c.s.Mode
-		if was == api.ModeRoutes && c.e != nil {
-			fromRoutes = c.routeSummaryLocked()
+	fromRoutes, err := c.changeModeLocked(api.ModeManual)
+	if err != nil {
+		return err
+	}
+	if c.e != nil {
+		tag := c.tagByIDLocked(id)
+		if tag == "" {
+			return errors.New("сервер ещё не в ядре, попробуйте через секунду")
 		}
-		c.s.Mode = api.ModeManual
-		if was == api.ModeRoutes {
-			if err := c.applyRoutesLocked(); err != nil {
-				c.s.Mode = was
-				return err
-			}
+		if err := c.useManualLocked(tag, fromRoutes, api.SwitchManual, "выбран вручную"); err != nil {
+			return err
 		}
-		slog.Info("режим выбора сервера", "mode", api.ModeManual)
 	}
-	if c.e == nil {
-		c.s.Selected = id
-		return c.saveLocked()
-	}
-	tag := c.tagByIDLocked(id)
-	p, ok := c.e.Profile(tag)
-	if !ok {
-		return errors.New("сервер ещё не в ядре, попробуйте через секунду")
-	}
+	c.s.Selected = id
+	return c.saveLocked()
+}
+
+// useManualLocked применяет ручной выбор сразу, в том числе при возврате из другого режима.
+func (c *Controller) useManualLocked(tag, fromRoutes, kind, reason string) error {
 	from := c.e.Current()
 	if err := c.e.Use(tag); err != nil {
 		return err
 	}
-	if fromRoutes != "" || from != tag {
-		fromName := cmp.Or(fromRoutes, c.nameLocked(from))
-		slog.Info("переключение: выбран сервер для новых соединений, открытые и TUN не тронуты",
-			"from", fromName, "to", p.Name)
-		c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: fromName, To: p.Name, Kind: api.SwitchManual, Reason: "выбран вручную"})
-	}
-	c.s.Selected = p.ID()
 	c.sw = nil
-	return c.saveLocked()
+	if fromRoutes != "" || from != tag {
+		fromName, to := cmp.Or(fromRoutes, c.nameLocked(from)), c.nameLocked(tag)
+		slog.Info("переключение: выбран сервер для новых соединений, открытые и TUN не тронуты",
+			"from", fromName, "to", to, "reason", reason)
+		c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: fromName, To: to, Kind: kind, Reason: reason})
+	}
+	return nil
 }
 
 // SetSplit меняет раздельное туннелирование без переподключения.
@@ -642,7 +637,8 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	// Сменилась оценка или её шкала — сразу выбор заново (только новые соединения)
 	if on && n.Mode != api.ModeManual && (old.Metric != n.Metric ||
 		n.Metric == api.MetricQuality && (old.QSpeedMax != n.QSpeedMax || old.QPingFull != n.QPingFull || old.QPingZero != n.QPingZero)) {
-		go c.reselect(c.e, "изменены настройки", false)
+		c.resetSelectionLocked()
+		go c.reselect(c.selectionLocked(), "изменены настройки", false)
 	}
 	c.mu.Unlock()
 	if old.Split != n.Split || !slices.Equal(old.Apps, n.Apps) {

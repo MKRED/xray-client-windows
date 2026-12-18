@@ -313,10 +313,25 @@ func (c *Controller) feedAutoLocked(cur string, down, up int64) {
 	}
 }
 
-func (c *Controller) setAuto(kind, text string) {
+// autoCheck привязывает поиск по скорости к серверу и правилам на момент замера.
+type autoCheck struct {
+	selection
+	cur string
+}
+
+func (c *Controller) autoCheckValidLocked(check autoCheck) bool {
+	return check.selection == c.selectionLocked() && c.qualityOn() && c.s.AutoCheck && c.run == nil &&
+		check.mode != api.ModeManual && check.mode != api.ModeRoutes && check.e.Current() == check.cur
+}
+
+func (c *Controller) setAuto(check autoCheck, kind, text string) bool {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.autoCheckValidLocked(check) {
+		return false
+	}
 	c.auto = &api.AutoStatus{Kind: kind, Text: text, At: time.Now()}
-	c.mu.Unlock()
+	return true
 }
 
 // autoLoop — автопроверка текущего сервера и плановая проверка всех, пока ядро e работает.
@@ -333,10 +348,12 @@ func (c *Controller) autoLoop(e *engine.Engine, stop chan struct{}) {
 		case <-t.C:
 		}
 		c.mu.Lock()
-		s := c.s
-		running := c.run != nil
-		on := s.Metric == api.MetricQuality
-		if !(on && s.AutoCheck) {
+		if c.e != e {
+			c.mu.Unlock()
+			return
+		}
+		on, auto := c.qualityOn(), c.s.AutoCheck
+		if !on || !auto {
 			c.auto = nil
 		}
 		c.mu.Unlock()
@@ -344,11 +361,9 @@ func (c *Controller) autoLoop(e *engine.Engine, stop chan struct{}) {
 			nextSweep = time.Now().Add(sweepPeriod)
 			c.sweepTick(e)
 		}
-		// В «Маршрутах» серверов несколько, автопроверка одного текущего не подходит
-		if !on || !s.AutoCheck || s.Mode == api.ModeManual || s.Mode == api.ModeRoutes || running {
-			continue
+		if on && auto {
+			c.autoTick(e, &nextProbe, &lastSearch)
 		}
-		c.autoTick(e, &nextProbe, &lastSearch)
 	}
 }
 
@@ -396,7 +411,16 @@ func (c *Controller) sweepTick(e *engine.Engine) {
 func (c *Controller) autoTick(e *engine.Engine, nextProbe *time.Time, lastSearch *time.Time) {
 	now := time.Now()
 	c.mu.Lock()
+	if c.e != e {
+		c.mu.Unlock()
+		return
+	}
 	cur := e.Current()
+	check := autoCheck{c.selectionLocked(), cur}
+	if !c.autoCheckValidLocked(check) {
+		c.mu.Unlock()
+		return
+	}
 	win := slices.Clone(c.acWin)
 	if c.acTag != cur {
 		win = nil
@@ -443,7 +467,7 @@ func (c *Controller) autoTick(e *engine.Engine, nextProbe *time.Time, lastSearch
 				sum += x[0]
 			}
 			if mbps := float64(sum) * 8 / 1e6 / 5; mbps >= slow {
-				c.setAuto("ok", "Скорость в норме · "+fmtMbps(mbps))
+				c.setAuto(check, "ok", "Скорость в норме · "+fmtMbps(mbps))
 				*nextProbe = now.Add(probeEvery)
 				return
 			}
@@ -456,6 +480,12 @@ func (c *Controller) autoTick(e *engine.Engine, nextProbe *time.Time, lastSearch
 	}
 	*nextProbe = now.Add(probeEvery)
 	probe, _ := e.Download(context.Background(), cur, probeBytes, probeLimit, nil)
+	c.mu.Lock()
+	valid := c.autoCheckValidLocked(check)
+	c.mu.Unlock()
+	if !valid {
+		return
+	}
 	slog.Debug("автопроверка: лёгкая проверка", "server", curName, "mbps", fmt.Sprintf("%.1f", probe))
 	if freeze && probe > 0 {
 		slog.Info("автопроверка: заморозка не подтвердилась", "server", curName, "mbps", fmt.Sprintf("%.1f", probe))
@@ -475,7 +505,7 @@ func (c *Controller) autoTick(e *engine.Engine, nextProbe *time.Time, lastSearch
 			return
 		}
 		*lastSearch = now
-		c.search(e, cur, curID, curName, 0, kind, why)
+		c.search(check, curID, curName, 0, kind, why)
 	case probe < slow && allowed:
 		// Маленький пакет занижает скорость — подтверждаем полным замером
 		c.mu.Lock()
@@ -489,19 +519,19 @@ func (c *Controller) autoTick(e *engine.Engine, nextProbe *time.Time, lastSearch
 		}
 		if full < slow {
 			*lastSearch = now
-			c.search(e, cur, curID, curName, full, api.SwitchSlow, "медленно: "+fmtMbps(full))
+			c.search(check, curID, curName, full, api.SwitchSlow, "медленно: "+fmtMbps(full))
 		} else {
-			c.setAuto("ok", "Скорость в норме · "+fmtMbps(full))
+			c.setAuto(check, "ok", "Скорость в норме · "+fmtMbps(full))
 		}
 	default:
-		c.setAuto("ok", "Сервер отвечает · проверено")
+		c.setAuto(check, "ok", "Сервер отвечает · проверено")
 	}
 	*nextProbe = time.Now().Add(probeEvery)
 }
 
 // autoCand — кандидат на замену при поиске.
 type autoCand struct {
-	id, tag, name string
+	id, tag string
 }
 
 // candidatesLocked для автопроверки: рабочие по последнему пингу, с разрешённым тестом, лучшие
@@ -551,15 +581,19 @@ func (c *Controller) autoCandsLocked(curID string, dead bool) []autoCand {
 	for _, p := range picked {
 		if !seen[p.id] {
 			seen[p.id] = true
-			out = append(out, autoCand{p.id, c.tagByIDLocked(p.id), p.name})
+			out = append(out, autoCand{p.id, c.tagByIDLocked(p.id)})
 		}
 	}
 	return out
 }
 
 // search ищет сервер быстрее порога и переключает на него новые соединения.
-func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbps float64, kind, why string) {
+func (c *Controller) search(check autoCheck, curID, curName string, curMbps float64, kind, why string) {
 	c.mu.Lock()
+	if !c.autoCheckValidLocked(check) {
+		c.mu.Unlock()
+		return
+	}
 	slow := float64(c.s.SlowMbps)
 	mb := c.s.SpeedTestMb
 	cands := c.autoCandsLocked(curID, curMbps < 1)
@@ -588,13 +622,10 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 	// switchTo вызывается под selMu: иначе выбор по качеству успеет переключить первым
 	// по только что записанному замеру, и в «Статистике» не будет видно, что ушли из-за медленного.
 	switchTo := func(b best, note string) {
-		if c.autoSwitchSelLocked(e, cur, b.c.tag, kind, why+" → "+fmtMbps(b.mbps)+note) {
-			c.setAuto("ok", "Переключились · "+fmtMbps(b.mbps))
-		}
+		c.autoSwitchSelLocked(check, b.c.tag, kind, why+" → "+fmtMbps(b.mbps)+note, b.mbps)
 	}
 	// 1. Уже знаем быстрый сервер по свежему замеру — переходим без тестов
 	if known != nil && known.mbps >= slow {
-		slog.Info("автопроверка: переход по свежему замеру", "server", curName, "why", why, "to", known.c.name)
 		c.selMu.Lock()
 		switchTo(*known, " (замер за 10 мин)")
 		c.selMu.Unlock()
@@ -604,14 +635,10 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 	slog.Info("автопроверка: ищу сервер быстрее", "server", curName, "why", why, "candidates", len(todo))
 	top := known
 	for i, a := range todo {
-		c.setAuto("searching", fmt.Sprintf("%s — ищем сервер быстрее · %d из %d", title, i+1, len(todo)))
-		c.mu.Lock()
-		gone := c.e != e || e.Current() != cur || c.run != nil
-		c.mu.Unlock()
-		if gone {
-			return // сервер сменили или начали тест скорости — поиск больше не нужен
+		if !c.setAuto(check, "searching", fmt.Sprintf("%s — ищем сервер быстрее · %d из %d", title, i+1, len(todo))) {
+			return
 		}
-		m, _ := e.Download(context.Background(), a.tag, int64(mb)*1_000_000, speedLimit, nil)
+		m, _ := check.e.Download(context.Background(), a.tag, int64(mb)*1_000_000, speedLimit, nil)
 		c.selMu.Lock()
 		c.mu.Lock()
 		c.recordSpeedLocked(a.id, m, mb, time.Now())
@@ -634,11 +661,15 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 		return
 	}
 	if len(todo) == 0 {
-		c.setAuto("network", fmt.Sprintf("Медленно (%s) · быстрее нет среди проверенных за 10 мин", fmtMbps(curMbps)))
+		c.setAuto(check, "network", fmt.Sprintf("Медленно (%s) · быстрее нет среди проверенных за 10 мин", fmtMbps(curMbps)))
 		return
 	}
-	c.setAuto("network", fmt.Sprintf("Проверено %d — все не быстрее. Похоже, проблема в сети", len(todo)))
 	c.mu.Lock()
+	if !c.autoCheckValidLocked(check) {
+		c.mu.Unlock()
+		return
+	}
+	c.auto = &api.AutoStatus{Kind: "network", At: time.Now(), Text: fmt.Sprintf("Проверено %d — все не быстрее. Похоже, проблема в сети", len(todo))}
 	c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), To: fmt.Sprintf("Проверено %d · остаёмся на «%s»", len(todo), curName),
 		Kind: api.SwitchNetwork, Reason: "похоже, проблема в сети"})
 	c.mu.Unlock()
@@ -648,22 +679,21 @@ func (c *Controller) search(e *engine.Engine, cur, curID, curName string, curMbp
 // autoSwitchSelLocked переключает новые соединения с cur на tag, если за время поиска ничего не поменялось.
 // Как и любое переключение, меняет только цель балансировщика: TUN и открытые соединения живут.
 // Вызывается под selMu, чтобы не столкнуться с выбором по режиму.
-func (c *Controller) autoSwitchSelLocked(e *engine.Engine, cur, tag, kind, reason string) bool {
+func (c *Controller) autoSwitchSelLocked(check autoCheck, tag, kind, reason string, mbps float64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.e != e || e.Current() != cur || c.s.Mode == api.ModeManual {
-		return false
+	if !c.autoCheckValidLocked(check) {
+		return
 	}
-	if err := e.Use(tag); err != nil {
+	if err := check.e.Use(tag); err != nil {
 		slog.Warn("автопроверка: не переключился", "err", err)
-		return false
+		return
 	}
-	c.sw = &api.Switch{At: time.Now(), From: c.nameLocked(cur), To: c.nameLocked(tag), Reason: reason}
-	c.recordSwitchLocked(api.SwitchEvent{At: c.sw.At, From: c.sw.From, To: c.sw.To, Kind: kind, Reason: reason})
+	c.recordServerSwitchLocked(c.nameLocked(check.cur), c.nameLocked(tag), kind, reason)
+	c.auto = &api.AutoStatus{Kind: "ok", Text: "Переключились · " + fmtMbps(mbps), At: c.sw.At}
 	slog.Info("автопроверка: новые соединения идут через другой сервер, открытые и TUN не тронуты",
 		"from", c.sw.From, "to", c.sw.To, "reason", reason)
 	go c.saveStats()
-	return true
 }
 
 func fmtMbps(v float64) string {

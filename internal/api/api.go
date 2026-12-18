@@ -499,7 +499,7 @@ const (
 	SwitchFail     = "fail"     // текущий не отвечал
 	SwitchFaster   = "faster"   // нашёлся заметно быстрее
 	SwitchPriority = "priority" // правило блоков «Приоритета»
-	SwitchSettings = "settings" // сменили режим или блоки
+	SwitchSettings = "settings" // изменились режим, блоки или список серверов
 	SwitchManual   = "manual"   // выбрали сервер сами
 	SwitchSlow     = "slow"     // автопроверка: медленно
 	SwitchFreeze   = "freeze"   // автопроверка: «заморозка», данные не идут

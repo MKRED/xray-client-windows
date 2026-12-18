@@ -117,6 +117,10 @@ func runWindow(args []string) {
 				switch st.State {
 				case "on":
 					tip, label = appName+": подключено", "Отключить"
+					if st.Settings.Mode == api.ModeRoutes {
+						tip += "\nВключён режим «Маршруты»"
+						break
+					}
 					for _, s := range st.Servers {
 						if s.ID == st.Current {
 							tip += "\n" + s.Name

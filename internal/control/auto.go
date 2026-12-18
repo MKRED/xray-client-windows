@@ -11,6 +11,7 @@ import (
 	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/geo"
+	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
 // Пороги и интервалы — как в Android-версии (ServerSelector.kt, XrayVpnService.kt).
@@ -251,7 +252,7 @@ func (c *Controller) reselect(sel selection, cause string, first bool) {
 	c.selMu.Lock()
 	defer c.selMu.Unlock()
 	c.mu.Lock()
-	if sel != c.selectionLocked() || sel.mode == api.ModeManual {
+	if sel != c.selectionLocked() || sel.mode == api.ModeManual || sel.e.Current() == xconf.BlockTag {
 		c.mu.Unlock()
 		return
 	}

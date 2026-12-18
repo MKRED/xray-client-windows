@@ -364,103 +364,149 @@ func (e *Engine) Split() (xconf.SplitMode, []string) {
 // Diff — итог обновления подписки.
 type Diff struct{ Added, Removed, Kept int }
 
-// SyncServers приводит набор серверов к profiles без перезапуска: новые добавляет,
-// исчезнувшие убирает. Текущий сервер, если исчез, убирается последним — после
-// переключения общей цели. Маршруты ждут назначения своей замены.
-func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
-	var d Diff
-	want := map[string]links.Profile{}
-	for _, p := range profiles {
-		want[p.Key()] = p
+// buildOutbound использует тот же разбор Xray и при проверке подписки без VPN,
+// и при добавлении сервера в работающее ядро.
+func buildOutbound(tag string, p links.Profile) (*core.OutboundHandlerConfig, error) {
+	raw, err := json.Marshal(xconf.Outbound(tag, p))
+	if err != nil {
+		return nil, err
 	}
-	have := map[string]string{} // key → tag
-	for _, t := range e.Tags() {
-		p, _ := e.Profile(t)
-		have[p.Key()] = t
+	var oc conf.OutboundDetourConfig
+	if err := json.Unmarshal(raw, &oc); err != nil {
+		return nil, err
 	}
-
-	// У сохранённых серверов может измениться название в подписке. Обновляем
-	// профиль для журнала, не пересоздавая исходящее соединение.
-	for k, p := range want {
-		if tag, ok := have[k]; ok {
-			e.mu.Lock()
-			e.servers[tag] = p
-			e.mu.Unlock()
-			d.Kept++
-			continue
-		}
-		e.mu.Lock()
-		tag := xconf.ServerTag(e.nextID)
-		e.nextID++
-		e.mu.Unlock()
-		if err := e.addOutbound(tag, p); err != nil {
-			return d, fmt.Errorf("%s: %w", p.Name, err)
-		}
-		d.Added++
-	}
-
-	// Если текущий сервер (общий или маршрута) исчез — сначала переключиться
-	ov := e.router.(routing.BalancerOverrider)
-	e.mu.Lock()
-	bals := []string{xconf.BalancerTag}
-	for t := range e.bal {
-		bals = append(bals, t)
-	}
-	e.mu.Unlock()
-	for _, b := range bals {
-		cur, _ := ov.GetOverrideTarget(b)
-		if p, ok := e.Profile(cur); ok {
-			if _, still := want[p.Key()]; !still {
-				if b != xconf.BalancerTag {
-					// Конкретную замену из блоков маршрута выберет контроллер.
-					if err := ov.SetOverrideTarget(b, xconf.BlockTag); err != nil {
-						return d, err
-					}
-					continue
-				}
-				for _, t := range e.Tags() {
-					if q, _ := e.Profile(t); t != cur && hasKey(want, q.Key()) {
-						_ = ov.SetOverrideTarget(b, t)
-						break
-					}
-				}
-			}
-		}
-	}
-
-	// Убрать исчезнувшие. RemoveHandler не закрывает уже открытые через них соединения.
-	for k, tag := range have {
-		if _, ok := want[k]; ok {
-			continue
-		}
-		if err := e.ohm.RemoveHandler(context.Background(), tag); err != nil {
-			return d, err
-		}
-		e.mu.Lock()
-		delete(e.servers, tag)
-		e.mu.Unlock()
-		d.Removed++
-	}
-	return d, nil
+	return oc.Build()
 }
 
-func (e *Engine) addOutbound(tag string, p links.Profile) error {
-	raw, _ := json.Marshal(xconf.Outbound(tag, p))
-	oc := new(conf.OutboundDetourConfig)
-	if err := json.Unmarshal(raw, oc); err != nil {
-		return err
+// ValidateServers проверяет и сборку конфигурации, и создание обработчика:
+// например, ключ Shadowsocks 2022 проверяется только на втором этапе.
+// Если VPN выключен (e == nil), контекст Xray создаётся без запуска и входящих.
+func ValidateServers(e *Engine, profiles []links.Profile) error {
+	var inst *core.Instance
+	if e == nil {
+		var err error
+		inst, err = core.New(&core.Config{})
+		if err != nil {
+			return fmt.Errorf("проверка серверов: %w", err)
+		}
+		defer inst.Close()
+	} else {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		inst = e.inst
 	}
-	built, err := oc.Build()
-	if err != nil {
-		return err
+	for _, p := range profiles {
+		// Без тега не создаём счётчики в рабочем ядре. Пробный обработчик
+		// не регистрируется в менеджере и не принимает соединений.
+		cfg, err := buildOutbound("", p)
+		if err == nil {
+			var obj any
+			obj, err = core.CreateObject(inst, cfg)
+			if err == nil {
+				obj.(outbound.Handler).Close()
+			}
+		}
+		if err != nil {
+			// Текст ошибки Xray может содержать пароль или ключ.
+			return fmt.Errorf("сервер «%s»: Xray отклонил параметры подключения", p.Name)
+		}
 	}
-	if err := core.AddOutboundHandler(e.inst, built); err != nil {
-		return err
-	}
-	e.mu.Lock()
-	e.servers[tag] = p
-	e.mu.Unlock()
 	return nil
+}
+
+// SyncServers сохраняет действующие цели. Если общий сервер исчез, заменой служит
+// первый профиль (порядок определяет контроллер). Без серверов явно блокируем VPN.
+func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	have := make(map[string]string, len(e.servers))
+	for tag, p := range e.servers {
+		have[p.Key()] = tag
+	}
+	next := make(map[string]links.Profile, len(profiles))
+	var d Diff
+	first := xconf.BlockTag
+
+	// Не публикуем даже переименования, пока Xray не принял все новые исходящие.
+	// Новые теги до переключения не используются ни одним балансировщиком.
+	var added []string
+	type previousTarget struct{ balancer, from string }
+	var changed []previousTarget
+	ov := e.router.(routing.BalancerOverrider)
+	rollback := func() {
+		for _, b := range changed {
+			_ = ov.SetOverrideTarget(b.balancer, b.from)
+		}
+		for _, tag := range added {
+			_ = e.ohm.RemoveHandler(context.Background(), tag)
+		}
+	}
+	for _, p := range profiles {
+		key := p.Key()
+		tag, ok := have[key]
+		if !ok {
+			tag = xconf.ServerTag(e.nextID)
+			e.nextID++
+			built, err := buildOutbound(tag, p)
+			if err == nil {
+				added = append(added, tag)
+				err = core.AddOutboundHandler(e.inst, built)
+			}
+			if err != nil {
+				rollback()
+				return Diff{}, fmt.Errorf("%s: %w", p.Name, err)
+			}
+			have[key] = tag
+			d.Added++
+		} else if _, seen := next[tag]; !seen {
+			d.Kept++
+		}
+		if first == xconf.BlockTag {
+			first = tag
+		}
+		next[tag] = p
+	}
+
+	bals := []string{xconf.BalancerTag}
+	for b := range e.bal {
+		bals = append(bals, b)
+	}
+	for _, b := range bals {
+		cur, err := ov.GetOverrideTarget(b)
+		if err != nil {
+			rollback()
+			return Diff{}, err
+		}
+		if _, keep := next[cur]; keep {
+			continue
+		}
+		target := first
+		if b != xconf.BalancerTag {
+			if _, wasServer := e.servers[cur]; !wasServer {
+				continue // сохраняем явное запасное действие маршрута
+			}
+			target = xconf.BlockTag // замену по блокам назначит контроллер
+		}
+		if cur != target {
+			if err := ov.SetOverrideTarget(b, target); err != nil {
+				rollback()
+				return Diff{}, err
+			}
+			changed = append(changed, previousTarget{b, cur})
+		}
+	}
+
+	// В Xray RemoveHandler для непустого тега только удаляет его из менеджера.
+	// У открытых соединений остаются их прежние обработчики.
+	for tag := range e.servers {
+		if _, keep := next[tag]; !keep {
+			_ = e.ohm.RemoveHandler(context.Background(), tag)
+			d.Removed++
+		}
+	}
+	e.servers = next
+	return d, nil
 }
 
 // PingURL — адрес проверки задержки, как в Android-версии отвечает 204.
@@ -631,11 +677,6 @@ func (e *Engine) SelfBytes(tag string) (up, down int64) {
 		return c.up.Load(), c.down.Load()
 	}
 	return 0, 0
-}
-
-func hasKey(m map[string]links.Profile, k string) bool {
-	_, ok := m[k]
-	return ok
 }
 
 // Traffic — байты, отправленные и полученные через исходящий tag с запуска ядра.

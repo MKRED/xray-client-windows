@@ -161,7 +161,10 @@ func (c *Controller) activeTagsLocked(e *engine.Engine) []string {
 	if c.s.Mode == api.ModeRoutes {
 		return c.routeTagsLocked(e)
 	}
-	return []string{e.Current()}
+	if tag := e.Current(); tag != "" && tag != xconf.BlockTag {
+		return []string{tag}
+	}
+	return nil
 }
 
 // routeStatesLocked — маршруты для окна.

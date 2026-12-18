@@ -48,6 +48,9 @@ type Controller struct {
 	err   string
 	lists map[string][]links.Profile // серверы подписок по id подписки (кэш в servers.json)
 	tried map[string]time.Time       // последняя попытка обновить подписку
+
+	refreshSeq uint64
+	refreshing map[string]uint64 // номер последнего запроса каждой подписки
 	// Без сети (offline.go): когда повторить подписку и с каким шагом
 	retryAt   map[string]time.Time
 	retryStep map[string]time.Duration
@@ -95,7 +98,8 @@ type Controller struct {
 func New(dir, version string, elevated bool) *Controller {
 	c := &Controller{Version: version, Elevated: elevated, dir: dir, started: time.Now(),
 		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
-		pends: map[string]pend{}, lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, retryAt: map[string]time.Time{}, retryStep: map[string]time.Duration{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
+		pends: map[string]pend{}, lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, refreshing: map[string]uint64{},
+		retryAt: map[string]time.Time{}, retryStep: map[string]time.Duration{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
 	// Ядро ищет ext:-файлы (базы российских сайтов) здесь
 	os.Setenv("XRAY_LOCATION_ASSET", dir)
@@ -534,6 +538,8 @@ func (c *Controller) Status() Status {
 	st := Status{Version: c.Version, State: c.state, Error: c.err, Settings: c.s, Elevated: c.Elevated, Update: c.upd,
 		Servers: []Server{}, Checking: c.checking > 0, Switch: c.sw, Geo: c.geo, Auto: c.auto,
 		Service: api.Service{StartedAt: c.started, DataDir: c.dir}}
+	// Обновление подписки меняет метаданные на месте, пока окно читает предыдущий снимок.
+	st.Settings.Subscriptions = slices.Clone(c.s.Subscriptions)
 	if r := c.run; r != nil {
 		sr := r.SpeedRun
 		st.Speed = &sr

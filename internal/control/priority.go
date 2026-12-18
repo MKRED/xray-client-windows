@@ -189,6 +189,32 @@ func (c *Controller) blockStatesOfLocked(blocks []api.Block, current string) []a
 	return out
 }
 
+// priorityReplacementLocked выбирает замену до проверки в сети. Новый сервер
+// в верхнем блоке имеет приоритет перед уже измеренными в нижних. Доступность
+// и итоговый выбор по метрике сразу перепроверит reselect.
+func (c *Controller) priorityReplacementLocked() string {
+	pool, pings := c.poolLocked(), c.pingByIDLocked()
+	for _, b := range c.blocksLocked() {
+		var best, unknown string
+		for _, p := range c.candidatesLocked(b, pool) {
+			ms, measured := pings[p.id]
+			if !measured && unknown == "" {
+				unknown = p.id
+			}
+			if passes(b, ms) && (best == "" || ms < pings[best]) {
+				best = p.id
+			}
+		}
+		if best != "" {
+			return best
+		}
+		if unknown != "" {
+			return unknown
+		}
+	}
+	return ""
+}
+
 // priority — выбор режима «Приоритет». cur — тег текущего сервера (пусто при подключении
 // first), immediate — без ожидания подтверждения (смена настроек).
 func (c *Controller) priority(sel selection, cur string, first, immediate bool, sc scorer) *choice {

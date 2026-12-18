@@ -325,3 +325,26 @@ func TestPingAfterClose(t *testing.T) {
 		t.Fatal("ping after close succeeded")
 	}
 }
+
+// Обработчик последнего профиля отклоняется после успешной сборки конфигурации.
+// Не должно остаться частично добавленных серверов и переименований.
+func TestSyncServersRollback(t *testing.T) {
+	const ss = "ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:"
+	old := links.ParseMany(ss + "1#Old")
+	next := links.ParseMany(ss + "1#Renamed\n" + ss + "2#New\nss://2022-blake3-aes-128-gcm:invalid@127.0.0.1:443#Broken")
+	e, err := Start(xconf.Options{ProxyPort: freePort(t)}, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	tag := e.Current()
+	if d, err := e.SyncServers(next); err == nil || d != (Diff{}) {
+		t.Fatalf("некорректный список принят: %+v %v", d, err)
+	}
+	if p, ok := e.Profile(tag); !ok || p.Name != "Old" || e.Current() != tag || len(e.Tags()) != 1 || e.ohm.GetHandler("srv-2") != nil {
+		t.Fatal("после ошибки изменились серверы или цель")
+	}
+	if d, err := e.SyncServers(next[:2]); err != nil || d.Kept != 1 || d.Added != 1 {
+		t.Fatalf("повтор с рабочим списком: %+v %v", d, err)
+	}
+}

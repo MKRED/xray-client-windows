@@ -64,7 +64,12 @@ func (c *Controller) saveCacheLocked() {
 		}
 	}
 	raw, _ := json.Marshal(m)
-	if err := os.WriteFile(c.cachePath(), raw, 0o600); err != nil {
+	tmp := c.cachePath() + ".tmp"
+	err := os.WriteFile(tmp, raw, 0o600)
+	if err == nil {
+		err = os.Rename(tmp, c.cachePath())
+	}
+	if err != nil {
 		slog.Warn("кэш серверов не сохранён", "err", err)
 	}
 }
@@ -148,7 +153,7 @@ type sourceTarget struct {
 func (c *Controller) sourceTargetsLocked() []sourceTarget {
 	if c.s.Mode != api.ModeRoutes {
 		tag := c.e.Current()
-		return []sourceTarget{{tag: tag, name: c.nameLocked(tag)}}
+		return []sourceTarget{{tag: tag, name: c.targetNameLocked(tag)}}
 	}
 	targets := make([]sourceTarget, 0, len(c.s.Routes))
 	for _, r := range c.s.Routes {
@@ -160,21 +165,31 @@ func (c *Controller) sourceTargetsLocked() []sourceTarget {
 }
 
 // applyLocked приводит серверы в ядре к текущим источникам без перезапуска.
-func (c *Controller) applyLocked() (engine.Diff, error) {
+// На принадлежность к блоку могут повлиять и смена названия или источника
+// без изменения параметров подключения.
+func (c *Controller) applyLocked(blocksChanged bool) (engine.Diff, error) {
 	if c.e == nil {
 		return engine.Diff{}, nil
 	}
 	before := c.sourceTargetsLocked()
 	usable := c.usableLocked()
-	var d engine.Diff
-	if len(usable) == 0 {
-		slog.Warn("все серверы выключены; ядро оставлено на прежнем списке до появления рабочего")
-	} else {
-		var err error
-		d, err = c.e.SyncServers(usable)
-		if err != nil {
-			return d, err
+	// Если текущий исчез, ядро сразу направит новые соединения на первый профиль.
+	// Задаём его до синхронизации, чтобы даже временно не попасть на чужой сервер.
+	if len(usable) > 1 && (c.s.Mode == api.ModePriority || c.s.Mode == api.ModeManual) {
+		preferred := c.s.Selected
+		if c.s.Mode == api.ModePriority {
+			preferred = c.priorityReplacementLocked()
 		}
+		for i, p := range usable {
+			if p.ID() == preferred || p.Key() == preferred {
+				usable[0], usable[i] = usable[i], usable[0]
+				break
+			}
+		}
+	}
+	d, err := c.e.SyncServers(usable)
+	if err != nil {
+		return d, err
 	}
 	// Учитываем только окончательную цель маршрута, без временной блокировки в SyncServers.
 	c.presetRoutesLocked(c.e)
@@ -185,9 +200,9 @@ func (c *Controller) applyLocked() (engine.Diff, error) {
 				c.recordRouteSwitchLocked(old.route, old.name, c.targetNameLocked(tag), api.SwitchSettings, reason)
 			}
 		} else if tag := c.e.Current(); tag != old.tag {
-			to := c.nameLocked(tag)
+			to := c.targetNameLocked(tag)
 			c.recordServerSwitchLocked(old.name, to, api.SwitchSettings, reason)
-			slog.Info("переключение: прежний сервер удалён из списка", "from", old.name, "to", to)
+			slog.Info("переключение: изменился список серверов", "from", old.name, "to", to)
 		}
 	}
 	if d.Added+d.Removed > 0 {
@@ -195,9 +210,15 @@ func (c *Controller) applyLocked() (engine.Diff, error) {
 		if c.s.Mode == api.ModeRoutes {
 			targets = slog.String("routes", c.routeSummaryLocked())
 		} else {
-			targets = slog.String("current", c.nameLocked(c.e.Current()))
+			targets = slog.String("current", c.targetNameLocked(c.e.Current()))
 		}
 		slog.Info("список серверов изменён без перезапуска", "added", d.Added, "removed", d.Removed, "kept", d.Kept, targets)
+	}
+	if d.Added+d.Removed > 0 || blocksChanged && (c.s.Mode == api.ModePriority || c.s.Mode == api.ModeRoutes) {
+		c.resetSelectionLocked()
+		if len(usable) > 0 && c.s.Mode != api.ModeManual {
+			go c.reselect(c.selectionLocked(), reason, false)
+		}
 	}
 	return d, nil
 }
@@ -213,6 +234,9 @@ func (c *Controller) refreshOne(ctx context.Context, id string) (engine.Diff, er
 		return engine.Diff{}, errors.New("подписка не найдена")
 	}
 	url, name := s.URL, s.Name
+	c.refreshSeq++
+	request := c.refreshSeq
+	c.refreshing[id] = request
 	c.mu.Unlock()
 
 	ps, info, err := sub.Fetch(ctx, url)
@@ -220,10 +244,33 @@ func (c *Controller) refreshOne(ctx context.Context, id string) (engine.Diff, er
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s = c.subLocked(id)
-	if s == nil { // удалили, пока качали
+	// Поздний ответ, в том числе ошибка, не должен менять даже время повтора.
+	if s == nil || c.refreshing[id] != request {
 		return engine.Diff{}, nil
 	}
+	delete(c.refreshing, id)
 	c.tried[id] = time.Now()
+	if err == nil {
+		err = engine.ValidateServers(c.e, ps)
+	}
+	var d engine.Diff
+	if err == nil {
+		// Под блокировкой проверяем новый список на работающем ядре. До успеха
+		// не меняем кэш, дату обновления и сведения о подписке.
+		prev, existed := c.lists[id]
+		settings := c.s
+		c.lists[id] = ps
+		c.rebindWebSocketsLocked(prev, ps)
+		d, err = c.applyLocked(!slices.Equal(prev, ps))
+		if err != nil {
+			c.s = settings
+			if existed {
+				c.lists[id] = prev
+			} else {
+				delete(c.lists, id)
+			}
+		}
+	}
 	if err != nil {
 		s.Error = err.Error()
 		if offline(err) {
@@ -241,11 +288,9 @@ func (c *Controller) refreshOne(ctx context.Context, id string) (engine.Diff, er
 	}
 	delete(c.retryStep, id)
 	delete(c.retryAt, id)
-	c.lists[id] = ps
 	s.UpdatedAt, s.Info, s.Error = time.Now(), info, ""
 	c.saveCacheLocked()
-	c.saveLocked()
-	return c.applyLocked()
+	return d, c.saveLocked()
 }
 
 // Refresh обновляет одну подписку или все (id == "").
@@ -378,6 +423,7 @@ func (c *Controller) updateSubscription(p SubPatch) (urlChanged bool, err error)
 		}
 		if u != s.URL {
 			s.URL, urlChanged = u, true
+			delete(c.refreshing, s.ID)
 			// повтор «нет сети» относился к старой ссылке
 			delete(c.retryStep, s.ID)
 			delete(c.retryAt, s.ID)
@@ -409,7 +455,7 @@ func (c *Controller) updateSubscription(p SubPatch) (urlChanged bool, err error)
 	if err := c.saveLocked(); err != nil {
 		return false, err
 	}
-	_, err = c.applyLocked()
+	_, err = c.applyLocked(p.Enabled != nil || p.Exclude != nil)
 	return urlChanged, err
 }
 
@@ -422,12 +468,16 @@ func (c *Controller) RemoveSubscription(id string) error {
 	}
 	slog.Info("подписка удалена", "name", c.s.Subscriptions[i].Name)
 	c.s.Subscriptions = slices.Delete(c.s.Subscriptions, i, i+1)
+	delete(c.refreshing, id)
+	delete(c.tried, id)
+	delete(c.retryAt, id)
+	delete(c.retryStep, id)
 	delete(c.lists, id)
 	c.saveCacheLocked()
 	if err := c.saveLocked(); err != nil {
 		return err
 	}
-	_, err := c.applyLocked()
+	_, err := c.applyLocked(true)
 	return err
 }
 
@@ -457,7 +507,7 @@ func (c *Controller) AddLinks(text string) (int, error) {
 	if err := c.saveLocked(); err != nil {
 		return n, err
 	}
-	_, err := c.applyLocked()
+	_, err := c.applyLocked(n > 0)
 	return n, err
 }
 
@@ -487,7 +537,7 @@ func (c *Controller) UpdateServer(p ServerPatch) error {
 	if err := c.saveLocked(); err != nil {
 		return err
 	}
-	_, err := c.applyLocked()
+	_, err := c.applyLocked(true)
 	return err
 }
 
@@ -503,7 +553,7 @@ func (c *Controller) RemoveServer(id string) error {
 	if err := c.saveLocked(); err != nil {
 		return err
 	}
-	_, err := c.applyLocked()
+	_, err := c.applyLocked(true)
 	return err
 }
 

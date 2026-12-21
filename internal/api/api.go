@@ -42,9 +42,10 @@ type Settings struct {
 
 	// Выбор сервера, как в Android-версии: fastest — самый быстрый из рабочих,
 	// priority — первый блок с рабочим сервером, manual — Selected. Меняется методом setMode.
-	Mode     string  `json:"mode"`
-	CheckSec int     `json:"checkSec"` // как часто проверять текущий сервер, с (не меньше 10)
-	Blocks   []Block `json:"blocks"`   // блоки режима «Приоритет» сверху вниз, без «Любой рабочий»
+	Mode             string  `json:"mode"`
+	CheckSec         int     `json:"checkSec"`         // как часто проверять текущий сервер, с (не меньше 10)
+	Blocks           []Block `json:"blocks"`           // блоки режима «Приоритет» сверху вниз
+	PriorityFallback string  `json:"priorityFallback"` // если ни в одном блоке нет рабочего сервера
 
 	// Режим «Маршруты»: у каждой группы программ свои блоки серверов. Остальные программы TUN
 	// идут напрямую (RouteDirect) или как маршрут с id RestRoute, остальные клиенты локального
@@ -126,7 +127,7 @@ const (
 )
 
 // Route — маршрут, как AppRoute в Android-версии: группа программ со своими блоками серверов.
-// Блоки проверяются сверху вниз, как в «Приоритете», но без «Любой рабочий» в конце: если
+// Блоки проверяются сверху вниз, как в «Приоритете». Если
 // рабочих нет — Fallback. Одна программа — только в одном маршруте.
 type Route struct {
 	ID    string `json:"id"`
@@ -166,7 +167,7 @@ type RouteState struct {
 
 // Block — блок режима «Приоритет», как PriorityBlock в Android-версии. Блоки проверяются
 // сверху вниз; берётся первый, где есть рабочий сервер, а внутри блока — самый быстрый.
-// В конце всегда неявно стоит «Любой рабочий» (AnyBlock).
+// Когда подходящих серверов нет, используется запасное действие.
 type Block struct {
 	ID        string   `json:"id"`
 	Type      string   `json:"type"`
@@ -185,7 +186,7 @@ const (
 	BlockAllKeywords  = "allKeywords"  // по словам во всех подписках
 	BlockMostStable   = "mostStable"   // топ-N по доступности за 24 ч
 	BlockManual       = "manual"       // мои серверы (по ссылке)
-	AnyBlock          = "any"          // id закреплённого «Любой рабочий»
+	AnyBlock          = "any"          // зарезервированный id старого служебного блока
 )
 
 // BlockState — блок глазами службы: какие серверы в него входят и какие рабочие.
@@ -267,6 +268,9 @@ func (s *Settings) Normalize() {
 	s.ProxyUser = strings.TrimSpace(s.ProxyUser)
 	if s.SubUpdateHours < 0 {
 		s.SubUpdateHours = 0
+	}
+	if s.PriorityFallback != FallbackDirect {
+		s.PriorityFallback = FallbackBlock
 	}
 	if s.Blocks == nil {
 		s.Blocks = []Block{}
@@ -430,23 +434,24 @@ type SpeedPoint struct {
 
 // Status — состояние для главного экрана.
 type Status struct {
-	Version   string       `json:"version"`
-	State     string       `json:"state"` // off, connecting, on, error
-	Error     string       `json:"error,omitempty"`
-	UptimeSec int64        `json:"uptimeSec"`
-	Service   Service      `json:"service"` // сама служба: для «Настройки → Служба»
-	Current   string       `json:"current"` // id сервера
-	Servers   []Server     `json:"servers"`
-	Up        int64        `json:"up"`
-	Down      int64        `json:"down"`
-	Settings  Settings     `json:"settings"`
-	Elevated  bool         `json:"elevated"`
-	Update    Update       `json:"update"`
-	Checking  bool         `json:"checking"`         // идёт проверка всех серверов
-	Switch    *Switch      `json:"switch,omitempty"` // последнее переключение сервера службой
-	Geo       Geo          `json:"geo"`
-	Blocks    []BlockState `json:"blocks"` // режим «Приоритет», вместе с «Любой рабочий»
-	Routes    []RouteState `json:"routes"` // режим «Маршруты», в порядке Settings.Routes
+	Version          string       `json:"version"`
+	State            string       `json:"state"` // off, connecting, on, error
+	Error            string       `json:"error,omitempty"`
+	UptimeSec        int64        `json:"uptimeSec"`
+	Service          Service      `json:"service"` // сама служба: для «Настройки → Служба»
+	Current          string       `json:"current"` // id сервера
+	Servers          []Server     `json:"servers"`
+	Up               int64        `json:"up"`
+	Down             int64        `json:"down"`
+	Settings         Settings     `json:"settings"`
+	Elevated         bool         `json:"elevated"`
+	Update           Update       `json:"update"`
+	Checking         bool         `json:"checking"`         // идёт проверка всех серверов
+	Switch           *Switch      `json:"switch,omitempty"` // последнее переключение сервера службой
+	Geo              Geo          `json:"geo"`
+	Blocks           []BlockState `json:"blocks"`                     // режим «Приоритет»
+	PriorityFallback string       `json:"priorityFallback,omitempty"` // фактическая цель при отсутствии сервера
+	Routes           []RouteState `json:"routes"`                     // режим «Маршруты», в порядке Settings.Routes
 	// Stable — все включённые серверы с хотя бы 3 проверками за сутки, от самого стабильного.
 	// Окно берёт первые N для превью блока «Самые стабильные» сразу при смене N.
 	Stable []string    `json:"stable"`

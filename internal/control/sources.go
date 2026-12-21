@@ -175,11 +175,8 @@ func (c *Controller) applyLocked(blocksChanged bool) (engine.Diff, error) {
 	usable := c.usableLocked()
 	// Если текущий исчез, ядро сразу направит новые соединения на первый профиль.
 	// Задаём его до синхронизации, чтобы даже временно не попасть на чужой сервер.
-	if len(usable) > 1 && (c.s.Mode == api.ModePriority || c.s.Mode == api.ModeManual) {
+	if len(usable) > 1 && c.s.Mode == api.ModeManual {
 		preferred := c.s.Selected
-		if c.s.Mode == api.ModePriority {
-			preferred = c.priorityReplacementLocked()
-		}
 		for i, p := range usable {
 			if p.ID() == preferred || p.Key() == preferred {
 				usable[0], usable[i] = usable[i], usable[0]
@@ -187,7 +184,14 @@ func (c *Controller) applyLocked(blocksChanged bool) (engine.Diff, error) {
 			}
 		}
 	}
-	d, err := c.e.SyncServers(usable)
+	var d engine.Diff
+	var err error
+	if c.s.Mode == api.ModePriority {
+		preferred := c.priorityReplacementLocked()
+		d, err = c.e.SyncServersWithTarget(usable, preferred, fallbackTarget(c.s.PriorityFallback))
+	} else {
+		d, err = c.e.SyncServers(usable)
+	}
 	if err != nil {
 		return d, err
 	}

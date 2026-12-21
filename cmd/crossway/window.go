@@ -117,6 +117,13 @@ func runWindow(args []string) {
 				switch st.State {
 				case "on":
 					tip, label = appName+": подключено", "Отключить"
+					if st.PriorityFallback != "" {
+						tip = appName + ": без интернета"
+						if st.PriorityFallback == api.FallbackDirect {
+							tip = appName + ": напрямую без VPN"
+						}
+						break
+					}
 					if st.Settings.Mode == api.ModeRoutes {
 						tip += "\nВключён режим «Маршруты»"
 						break

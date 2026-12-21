@@ -95,8 +95,12 @@ func (c *Controller) monitor(e *engine.Engine, stop chan struct{}) {
 			return
 		}
 		tags := c.activeTagsLocked(e)
+		period := max(fullCheck, interval)
+		if sel.mode == api.ModePriority && len(tags) == 0 && len(c.s.Blocks) > 0 {
+			period = min(period, time.Minute)
+		}
 		c.mu.Unlock()
-		if sel.mode != api.ModeManual && time.Since(lastFull) >= max(fullCheck, interval) {
+		if sel.mode != api.ModeManual && time.Since(lastFull) >= period {
 			lastFull = time.Now()
 			c.reselect(sel, "", false)
 			continue
@@ -252,7 +256,7 @@ func (c *Controller) reselect(sel selection, cause string, first bool) {
 	c.selMu.Lock()
 	defer c.selMu.Unlock()
 	c.mu.Lock()
-	if sel != c.selectionLocked() || sel.mode == api.ModeManual || sel.e.Current() == xconf.BlockTag {
+	if sel != c.selectionLocked() || sel.mode == api.ModeManual || sel.e == nil {
 		c.mu.Unlock()
 		return
 	}
@@ -285,7 +289,7 @@ func (c *Controller) reselect(sel selection, cause string, first bool) {
 		return // за время проверки изменились правила, сервер или ядро
 	}
 	if ch == nil || ch.tag == cur {
-		slog.Debug("автовыбор: остаёмся", "mode", sel.mode, "server", c.nameLocked(cur))
+		slog.Debug("автовыбор: остаёмся", "mode", sel.mode, "server", c.targetNameLocked(cur))
 		return
 	}
 	reason := ch.reason
@@ -296,7 +300,7 @@ func (c *Controller) reselect(sel selection, cause string, first bool) {
 		slog.Warn("автовыбор: не переключился", "err", err)
 		return
 	}
-	c.recordServerSwitchLocked(c.nameLocked(cur), c.nameLocked(ch.tag), switchKind(ch.reason, cause), reason)
+	c.recordServerSwitchLocked(c.targetNameLocked(cur), c.targetNameLocked(ch.tag), switchKind(ch.reason, cause), reason)
 	slog.Info("автовыбор: новые соединения идут через другой сервер, открытые и TUN не тронуты",
 		"mode", sel.mode, "from", c.sw.From, "to", c.sw.To, "reason", reason)
 }
@@ -357,6 +361,17 @@ func (c *Controller) changeModeLocked(mode string) (string, error) {
 	var fromRoutes string
 	if was == api.ModeRoutes && mode == api.ModeManual && c.e != nil {
 		fromRoutes = c.routeSummaryLocked()
+	}
+	// До замены правил и проверки в сети у общего балансировщика уже должна
+	// быть допустимая цель. Прямой доступ не переносим в другой режим.
+	if c.e != nil && mode == api.ModePriority {
+		if err := c.presetPriorityLocked(); err != nil {
+			return "", err
+		}
+	} else if c.e != nil && was == api.ModePriority && c.e.Current() == xconf.DirectTag {
+		if err := c.e.Use(xconf.BlockTag); err != nil {
+			return "", err
+		}
 	}
 	c.s.Mode = mode
 	if was == api.ModeRoutes || mode == api.ModeRoutes {

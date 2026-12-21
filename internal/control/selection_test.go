@@ -31,6 +31,9 @@ func TestRefreshSwitchHistory(t *testing.T) {
 			c.s.Tun, c.s.ProxyPort, c.s.Mode = false, freePort(t), mode
 			c.s.Subscriptions = []api.Subscription{{ID: "sub", URL: sub.URL, Enabled: true}}
 			c.lists["sub"] = links.ParseMany(list)
+			if mode == api.ModePriority {
+				c.s.Blocks = []api.Block{{ID: "sub", Type: api.BlockSubscription, Sub: "sub"}}
+			}
 			if err := c.Connect(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -71,12 +74,12 @@ func TestManualModeRestoresServer(t *testing.T) {
 	if err := c.Connect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "приоритет B", func() bool { return c.Status().Current == servers[1].ID })
+	waitFor(t, "приоритет B", func() bool { st := c.Status(); return !st.Checking && st.Current == servers[1].ID })
 	if err := c.SetMode(api.ModeManual); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "возврат на A", func() bool { return c.Status().Current == servers[0].ID })
-	if ev := c.Stats().Switch; len(ev) != 3 || ev[0].Kind != api.SwitchManual || ev[0].From != "B" || ev[0].To != "A" {
+	if ev := c.Stats().Switch; len(ev) != 2 || ev[1].To != "B" || ev[0].Kind != api.SwitchManual || ev[0].From != "B" || ev[0].To != "A" {
 		t.Errorf("история ручного выбора: %+v", ev)
 	}
 	got := logs()

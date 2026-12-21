@@ -207,7 +207,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 		return errors.New("подключение отменено")
 	}
 	profiles := c.usableLocked()
-	if len(profiles) == 0 {
+	if len(profiles) == 0 && c.s.Mode != api.ModePriority {
 		msg := "нет серверов: добавьте подписку или сервер во вкладке «Источники»"
 		for _, sb := range c.s.Subscriptions {
 			if sb.Error != "" {
@@ -223,12 +223,16 @@ func (c *Controller) Connect(ctx context.Context) error {
 		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic, BypassRu: s.BypassRu && geo.Have(c.dir), Routes: c.routesLocked()}
 	start := time.Now()
 	tags := map[string]string{}
-	if s.Mode == api.ModeRoutes {
+	if s.Mode == api.ModeRoutes || s.Mode == api.ModePriority {
 		for i, p := range profiles {
 			tags[p.ID()] = xconf.ServerTag(i + 1)
 		}
 	}
 	targets := c.routeTargetsLocked(nil, tags)
+	if s.Mode == api.ModePriority {
+		target := cmp.Or(tags[c.priorityReplacementLocked()], fallbackTarget(s.PriorityFallback))
+		targets = map[string]string{xconf.BalancerTag: target}
+	}
 	e, err := engine.StartWithRoutes(o, profiles, targets)
 	if err != nil {
 		if s.Tun && strings.Contains(err.Error(), "failed to start proxy") {
@@ -242,7 +246,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 	if s.Tun {
 		c.setLanLocked(s.LanDirect)
 	}
-	if tag := c.tagByIDLocked(s.Selected); tag != "" {
+	if tag := c.tagByIDLocked(s.Selected); s.Mode != api.ModePriority && tag != "" {
 		e.Use(tag)
 	}
 	started := slog.With("servers", len(profiles), "tun", s.Tun, "proxy", port, "proxyAuth", user != "",
@@ -252,7 +256,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 		to = c.routeSummaryLocked()
 		started.Info("ядро запущено", "routes", to)
 	} else {
-		to = c.nameLocked(e.Current())
+		to = c.targetNameLocked(e.Current())
 		started.Info("ядро запущено", "split", s.Split, "apps", strings.Join(s.Apps, ","))
 		slog.Info("текущий сервер", "server", to)
 	}
@@ -425,7 +429,7 @@ func (c *Controller) useManualLocked(tag, fromRoutes, kind, reason string) error
 	}
 	c.sw = nil
 	if fromRoutes != "" || from != tag {
-		fromName, to := cmp.Or(fromRoutes, c.nameLocked(from)), c.nameLocked(tag)
+		fromName, to := cmp.Or(fromRoutes, c.targetNameLocked(from)), c.nameLocked(tag)
 		slog.Info("переключение: выбран сервер для новых соединений, открытые и TUN не тронуты",
 			"from", fromName, "to", to, "reason", reason)
 		c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: fromName, To: to, Kind: kind, Reason: reason})
@@ -575,7 +579,14 @@ func (c *Controller) Status() Status {
 			st.Current = srv.ID
 		}
 	}
-	if st.Current == "" {
+	if c.s.Mode == api.ModePriority {
+		// Во время отказа не показываем произвольный сервер как действующий.
+		if c.e == nil {
+			st.Current = ""
+		} else if st.Current == "" {
+			st.PriorityFallback = c.e.Current()
+		}
+	} else if st.Current == "" {
 		st.Current = firstOn
 	}
 	cur := ""
@@ -611,6 +622,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	// источники и выбор меняются своими методами
 	n.Selected, n.Subscriptions, n.Manual, n.Excluded = old.Selected, old.Subscriptions, old.Manual, old.Excluded
 	n.Mode, n.CheckSec, n.BypassRu, n.GeoUpdatedAt, n.Blocks = old.Mode, old.CheckSec, old.BypassRu, old.GeoUpdatedAt, old.Blocks
+	n.PriorityFallback = old.PriorityFallback
 	n.Routes, n.RestRoute, n.ProxyRoute = old.Routes, old.RestRoute, old.ProxyRoute
 	n.SweepLastAt = old.SweepLastAt
 	c.s = n
@@ -747,6 +759,12 @@ func (c *Controller) Handle(ctx context.Context, method string, params json.RawM
 		return nil, c.UpdateGeo(ctx)
 	case "exportLogs":
 		return c.ExportLogs()
+	case "setPriorityFallback":
+		var p struct{ Fallback string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.SetPriorityFallback(p.Fallback)
 	case "saveBlock":
 		var b api.Block
 		if err := json.Unmarshal(params, &b); err != nil {

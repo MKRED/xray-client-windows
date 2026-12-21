@@ -11,13 +11,17 @@ import {$, isSet, toast} from './ui.js';
 
 document.addEventListener('click', async e => {
   if (e.target.id==='ov') return closeDlg();
-  const t = e.target.closest('[data-update-route],[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-rmkw],[data-addkw],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
+  const t = e.target.closest('[data-update-route],[data-tab],[data-srv],[data-split],[data-sw],[data-lvl],[data-act],[data-rmapp],[data-dlg],[data-opensub],[data-opensrv],[data-subon],[data-srvon],[data-rmword],[data-mode],[data-pfb],[data-openblk],[data-mvblk],[data-newblk],[data-topn],[data-maxping],[data-blksrv],[data-addword],[data-rmkw],[data-addkw],[data-period],[data-sroute],[data-statsall],[data-speed],[data-metric],[data-qset],[data-nospeed],[data-setpage],[data-rowsw],[data-pport],[data-aadd]');
   if (S.menu && t?.dataset.act!=='menu' && !t?.closest('.menu')) { S.menu = false; render(); }
   if (!t || t.disabled) return;
   const d = t.dataset;
   if (d.dlg) return d.dlg==='1' ? dlgSubmit() : closeDlg();
+  if (d.pfb){
+    if (d.pfb===S.st.settings.priorityFallback) return;
+    return act(()=>{ S.st.settings.priorityFallback = d.pfb; }, ()=>call('setPriorityFallback', {fallback:d.pfb}));
+  }
   if (d.mvblk){ e.stopPropagation(); const dir = +d.dir;
-    const mv = a => { const i = a.findIndex(x=>x.id===d.mvblk), j = i+dir; if (i>=0 && j>=0 && j<a.length && a[j].id!=='any') [a[i],a[j]] = [a[j],a[i]]; };
+    const mv = a => { const i = a.findIndex(x=>x.id===d.mvblk), j = i+dir; if (i>=0 && j>=0 && j<a.length) [a[i],a[j]] = [a[j],a[i]]; };
     return act(()=>{ S.moved = {id:d.mvblk, at:Date.now()}; mv(S.st.settings.blocks); if (S.st.blocks) { mv(S.st.blocks); reactivate(S.st); } }, ()=>call('moveBlock', {id:d.mvblk, dir})); }
   if (d.openblk){ const b = S.st.settings.blocks.find(x=>x.id===d.openblk); if (b){ S.blk = {draft:structuredClone(b), isNew:false}; render(); $('main').scrollTop = 0; } return; }
   if (d.newblk){ S.blk = {route:S.blk?.route, draft:{id:'', type:d.newblk, sub:S.st.settings.subscriptions[0]?.id||'', keywords:[], server:'', topN:5, maxPingMs:0}, isNew:true}; render(); return; }

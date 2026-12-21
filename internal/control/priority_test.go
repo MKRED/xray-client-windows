@@ -33,7 +33,7 @@ func TestMostStable(t *testing.T) {
 	}
 }
 
-// Режим «Приоритет»: блок 1 — серверы «A», в конце «Любой рабочий». Упал A — уходим сразу;
+// Режим «Приоритет»: два блока с серверами «A» и «B». Упал A — уходим сразу;
 // A ожил — возвращаемся только после двух проверок подряд. Открытое соединение живо.
 func TestPriorityBlocks(t *testing.T) {
 
@@ -60,15 +60,19 @@ func TestPriorityBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b2, err := c.SaveBlock(api.Block{Type: api.BlockAllKeywords, Keywords: []string{"b-"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := c.SetMode(api.ModePriority); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "подключение на A из блока 1", func() bool { return c.Status().Current == ids["A-nl"] })
+	waitFor(t, "подключение на A из блока 1", func() bool { st := c.Status(); return !st.Checking && st.Current == ids["A-nl"] })
 	st := c.Status()
-	if len(st.Blocks) != 2 || st.Blocks[0].Status != "active" || st.Blocks[1].ID != api.AnyBlock || st.Blocks[0].Title != "Все подписки · a-" {
+	if len(st.Blocks) != 2 || st.Blocks[0].Status != "active" || st.Blocks[1].ID != b2 || st.Blocks[0].Title != "Все подписки · a-" {
 		t.Fatalf("%+v", st.Blocks)
 	}
 
@@ -77,7 +81,7 @@ func TestPriorityBlocks(t *testing.T) {
 	rd := bufio.NewReader(putty)
 	echoLine(t, putty, rd, "start")
 
-	// A упал — сразу на «Любой рабочий»
+	// A упал — сразу на второй блок
 	slowA.Store(-1)
 	waitFor(t, "уход на B", func() bool { return c.Status().Current == ids["B-de"] })
 	if r := c.Status().Switch.Reason; r != "не отвечал" {
@@ -119,7 +123,6 @@ func TestPriorityBlocks(t *testing.T) {
 	}
 
 	// Блоки переживают перезапуск, перемещение и удаление
-	b2, _ := c.SaveBlock(api.Block{Type: api.BlockManual})
 	if err := c.MoveBlock(b2, -1); err != nil || c.Status().Settings.Blocks[0].ID != b2 {
 		t.Fatal(err)
 	}
@@ -134,7 +137,7 @@ func TestPriorityBlocks(t *testing.T) {
 	}
 	c.Disconnect()
 	c2 := New(dir, "test", false)
-	if bs := c2.Status().Settings.Blocks; len(bs) != 1 || bs[0].Type != api.BlockManual || c2.Status().Settings.Mode != api.ModePriority {
+	if bs := c2.Status().Settings.Blocks; len(bs) != 1 || bs[0].Type != api.BlockAllKeywords || c2.Status().Settings.Mode != api.ModePriority {
 		t.Fatalf("%+v", bs)
 	}
 	if len(c2.stats[ids["A-nl"]]) == 0 {
@@ -167,5 +170,109 @@ func TestStatsOldFormat(t *testing.T) {
 		if k := switchKind(reason, ""); k != kind {
 			t.Fatal(reason, k)
 		}
+	}
+}
+
+// Даже если вне списка есть рабочий сервер, берём только сервер из блока.
+// Проверяем через SOCKS обмен с локальным эхо-сервером, что и маршруты.
+func TestPriorityFallback(t *testing.T) {
+	echo := echoServer(t)
+	pa, pb := freePort(t), freePort(t)
+	srv := ssServers(t, pa, pb)
+	defer srv.Close()
+	delay := new(atomic.Int64)
+	proxy := delayProxy(t, pa, delay)
+	dir := looseTempDir(t)
+	c := New(dir, "test", false)
+	defer c.Close()
+	port := freePort(t)
+	c.s.Tun, c.s.ProxyPort, c.s.Mode = false, port, api.ModePriority
+	if _, err := c.AddLinks(fmt.Sprintf("%s%d#outside\n%s%d#allowed", selectionSS, pb, selectionSS, proxy)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback := func(want string) {
+		t.Helper()
+		st := c.Status()
+		if st.Current != "" || st.PriorityFallback != want || st.Settings.PriorityFallback != want {
+			t.Fatalf("current=%q fallback=%q settings=%q", st.Current, st.PriorityFallback, st.Settings.PriorityFallback)
+		}
+		if err := tryEcho(port, echo); (err == nil) != (want == api.FallbackDirect) {
+			t.Fatalf("fallback=%s, echo=%v", want, err)
+		}
+	}
+	if len(c.Status().Blocks) != 0 {
+		t.Fatal("появился неявный блок")
+	}
+	checkFallback(api.FallbackBlock)
+	// При смене режима не оставляем трафик на вручную выбранном сервере.
+	if err := c.Use(c.Status().Servers[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetMode(api.ModePriority); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback(api.FallbackBlock)
+	if c.SetPriorityFallback("unknown") == nil {
+		t.Fatal("принято неизвестное действие")
+	}
+	if _, err := c.Handle(t.Context(), "setPriorityFallback", []byte(`{"fallback":"direct"}`)); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback(api.FallbackDirect)
+	allowed := c.Status().Servers[1].ID
+	id, err := c.SaveBlock(api.Block{Type: api.BlockServer, Server: allowed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	working := func() bool {
+		st := c.Status()
+		return st.Current == allowed && st.PriorityFallback == "" && len(st.Blocks[0].Working) == 1
+	}
+	waitFor(t, "сервер из блока", working)
+	// Синхронизация источников не должна даже временно назначать outside.
+	if err := c.UpdateServer(ServerPatch{ID: allowed, Enabled: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback(api.FallbackDirect)
+	if err := c.UpdateServer(ServerPatch{ID: allowed, Enabled: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "возврат сервера после включения", working)
+	delay.Store(-1)
+	waitFor(t, "прямой доступ после отказа", func() bool { return c.Status().PriorityFallback == api.FallbackDirect })
+	checkFallback(api.FallbackDirect)
+	if err := c.SetPriorityFallback(api.FallbackBlock); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback(api.FallbackBlock)
+	delay.Store(0)
+	waitFor(t, "возврат на сервер из блока", working)
+	if err := c.DeleteBlock(id); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback(api.FallbackBlock)
+	if err := c.SetPriorityFallback(api.FallbackDirect); err != nil {
+		t.Fatal(err)
+	}
+	c.Disconnect()
+	reloaded := New(dir, "test", false)
+	defer reloaded.Close()
+	if got := reloaded.Status().Settings.PriorityFallback; got != api.FallbackDirect {
+		t.Fatalf("после перезапуска %q", got)
+	}
+}
+
+func TestPriorityWithoutSources(t *testing.T) {
+	c := New(looseTempDir(t), "test", false)
+	defer c.Close()
+	c.s.Tun, c.s.ProxyPort, c.s.Mode = false, freePort(t), api.ModePriority
+	if err := c.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Status().PriorityFallback; got != api.FallbackBlock {
+		t.Fatalf("без серверов %q", got)
 	}
 }

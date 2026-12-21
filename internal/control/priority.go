@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,11 +17,6 @@ import (
 
 // upChecks — сколько проверок подряд блок выше должен быть рабочим, чтобы на него вернуться.
 const upChecks = 2
-
-// anyBlock — закреплённый последним «Любой рабочий».
-var anyBlock = api.Block{ID: api.AnyBlock, Type: api.BlockSubscription}
-
-const anyTitle = "Любой рабочий"
 
 // cand — рабочий (не выключенный) сервер для блоков.
 type cand struct {
@@ -41,13 +37,8 @@ func (c *Controller) poolLocked() []cand {
 	return out
 }
 
-func (c *Controller) blocksLocked() []api.Block { return append(slices.Clone(c.s.Blocks), anyBlock) }
-
 // candidatesLocked — серверы блока (только включённые, без проверки пинга).
 func (c *Controller) candidatesLocked(b api.Block, pool []cand) []cand {
-	if b.ID == api.AnyBlock {
-		return pool
-	}
 	filter := func(ok func(cand) bool) []cand {
 		var out []cand
 		for _, p := range pool {
@@ -88,9 +79,6 @@ func (c *Controller) candidatesLocked(b api.Block, pool []cand) []cand {
 func passes(b api.Block, ms int) bool { return ms > 0 && (b.MaxPingMs == 0 || ms < b.MaxPingMs) }
 
 func (c *Controller) blockTitleLocked(b api.Block) string {
-	if b.ID == api.AnyBlock {
-		return anyTitle
-	}
 	sub := "подписка не выбрана"
 	if s := c.subLocked(b.Sub); s != nil {
 		sub = s.Name
@@ -140,7 +128,7 @@ func (c *Controller) pingByIDLocked() map[string]int {
 
 // blockStatesLocked — блоки для окна: подходящие и рабочие серверы, состояние.
 func (c *Controller) blockStatesLocked(current string) []api.BlockState {
-	return c.blockStatesOfLocked(c.blocksLocked(), current)
+	return c.blockStatesOfLocked(c.s.Blocks, current)
 }
 
 // blockStatesOfLocked — то же для любых блоков (у маршрута свои).
@@ -189,15 +177,24 @@ func (c *Controller) blockStatesOfLocked(blocks []api.Block, current string) []a
 	return out
 }
 
-// priorityReplacementLocked выбирает замену до проверки в сети. Новый сервер
-// в верхнем блоке имеет приоритет перед уже измеренными в нижних. Доступность
-// и итоговый выбор по метрике сразу перепроверит reselect.
+// priorityReplacementLocked оставляет подходящий сервер на время проверки.
+// Если он исчез, берём сервер из первого подходящего блока или запасное
+// действие. Доступность и итоговый выбор по метрике перепроверит reselect.
 func (c *Controller) priorityReplacementLocked() string {
+	var current, replacement string
+	if c.e != nil {
+		if p, ok := c.e.Profile(c.e.Current()); ok {
+			current = p.ID()
+		}
+	}
 	pool, pings := c.poolLocked(), c.pingByIDLocked()
-	for _, b := range c.blocksLocked() {
+	for _, b := range c.s.Blocks {
 		var best, unknown string
 		for _, p := range c.candidatesLocked(b, pool) {
 			ms, measured := pings[p.id]
+			if p.id == current && (!measured || passes(b, ms)) {
+				return current
+			}
 			if !measured && unknown == "" {
 				unknown = p.id
 			}
@@ -205,23 +202,27 @@ func (c *Controller) priorityReplacementLocked() string {
 				best = p.id
 			}
 		}
-		if best != "" {
-			return best
+		if replacement == "" {
+			replacement = cmp.Or(best, unknown)
 		}
-		if unknown != "" {
-			return unknown
+		if current == "" && replacement != "" {
+			break
 		}
 	}
-	return ""
+	return replacement
 }
 
 // priority — выбор режима «Приоритет». cur — тег текущего сервера (пусто при подключении
 // first), immediate — без ожидания подтверждения (смена настроек).
 func (c *Controller) priority(sel selection, cur string, first, immediate bool, sc scorer) *choice {
 	c.mu.Lock()
-	blocks := c.blocksLocked()
+	blocks := slices.Clone(c.s.Blocks)
+	fallback := fallbackTarget(c.s.PriorityFallback)
 	c.mu.Unlock()
-	ch, _ := c.pickBlocks(sel, blocks, cur, first, immediate, sc, "", map[string]int{})
+	ch, none := c.pickBlocks(sel, blocks, cur, first, immediate, sc, "", map[string]int{})
+	if none {
+		return &choice{fallback, "нет рабочих серверов"}
+	}
 	return ch
 }
 
@@ -292,13 +293,10 @@ func (c *Controller) pickBlocks(sel selection, blocks []api.Block, cur string, f
 		}
 	}
 	if targetIdx < 0 {
-		// Ни одного рабочего: при работающем VPN «Приоритет» остаётся на текущем
+		c.resetPending(key)
 		return nil, true
 	}
-	name := anyTitle
-	if blocks[targetIdx].ID != api.AnyBlock {
-		name = fmt.Sprintf("блок %d", targetIdx+1)
-	}
+	name := fmt.Sprintf("блок %d", targetIdx+1)
 	if first {
 		c.resetPending(key)
 		return &choice{tagOf[target], name}, false
@@ -381,6 +379,49 @@ func (c *Controller) resetPending(key string) {
 	c.mu.Unlock()
 }
 
+// presetPriorityLocked исключает выбор сервера вне блоков на время проверки.
+func (c *Controller) presetPriorityLocked() error {
+	cur := c.e.Current()
+	target := c.tagByIDLocked(c.priorityReplacementLocked())
+	if target == "" {
+		target = fallbackTarget(c.s.PriorityFallback)
+	}
+	if cur == target {
+		return nil
+	}
+	return c.e.Use(target)
+}
+
+// SetPriorityFallback меняет запасное действие, в том числе при уже наступившем отказе.
+func (c *Controller) SetPriorityFallback(fallback string) error {
+	if fallback != api.FallbackBlock && fallback != api.FallbackDirect {
+		return errors.New("неизвестное запасное действие")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	old := c.s.PriorityFallback
+	if old == fallback {
+		return nil
+	}
+	c.s.PriorityFallback = fallback
+	if err := c.saveLocked(); err != nil {
+		c.s.PriorityFallback = old
+		return err
+	}
+	if c.e != nil && c.s.Mode == api.ModePriority {
+		c.resetSelectionLocked()
+		from, to := c.e.Current(), fallbackTarget(fallback)
+		if (from == xconf.BlockTag || from == xconf.DirectTag) && from != to {
+			if err := c.e.Use(to); err != nil {
+				return err
+			}
+			c.recordServerSwitchLocked(c.targetNameLocked(from), c.targetNameLocked(to), api.SwitchSettings, "изменено запасное действие")
+		}
+		go c.reselect(c.selectionLocked(), "изменено запасное действие", false)
+	}
+	return nil
+}
+
 // SaveBlock добавляет блок (пустой ID) или меняет существующий.
 func (c *Controller) SaveBlock(b api.Block) (string, error) {
 	if err := checkBlock(&b); err != nil {
@@ -448,6 +489,13 @@ func (c *Controller) blocksChangedLocked() error {
 	}
 	if c.e != nil && c.s.Mode == api.ModePriority {
 		c.resetSelectionLocked()
+		from := c.e.Current()
+		if err := c.presetPriorityLocked(); err != nil {
+			return err
+		}
+		if to := c.e.Current(); from != to {
+			c.recordServerSwitchLocked(c.targetNameLocked(from), c.targetNameLocked(to), api.SwitchSettings, "изменены блоки · новый выбор")
+		}
 		go c.reselect(c.selectionLocked(), "изменены блоки", false)
 	}
 	return nil

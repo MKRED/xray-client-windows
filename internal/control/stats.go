@@ -179,7 +179,7 @@ func switchKind(reason, cause string) string {
 	switch {
 	case cause != "":
 		return api.SwitchSettings
-	case reason == "не отвечал":
+	case reason == "не отвечал" || reason == "нет рабочих серверов":
 		return api.SwitchFail
 	case reason == "самый быстрый" || strings.HasPrefix(reason, "быстрее") ||
 		reason == "лучшее качество" || strings.HasPrefix(reason, "качество"):

@@ -5,10 +5,9 @@ import {toast} from './ui.js';
 // В превью блоки считает окно; в программе это делает служба
 export function mockBlocks(m){
   const st = {servers:m.servers, settings:m.settings, blocks:[]};
-  const all = [...m.settings.blocks, {id:'any', type:'any'}];
   let active = -1;
-  return all.map((b,i)=>{
-    let c = b.id==='any' ? m.servers.filter(x=>!x.off) : b.type==='mostStable' ? m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).slice(0,b.topN) : blockPreview(st, b) || [];
+  return m.settings.blocks.map((b,i)=>{
+    let c = b.type==='mostStable' ? m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).slice(0,b.topN) : blockPreview(st, b) || [];
     const work = c.filter(x=>x.pingMs>0 && (!b.maxPingMs || x.pingMs<b.maxPingMs)).sort((a,z)=>a.pingMs-z.pingMs);
     if (active<0 && m.state==='on' && c.some(x=>x.id===m.current)) active = i;
     return {id:b.id, title:blockTitle(m, b), servers:c.map(x=>x.id), working:work.map(x=>x.id), status: i===active?'active':!c.length?'empty':work.length?'ok':c.every(x=>x.pingMs)?'noWorking':'notTested'};
@@ -16,7 +15,7 @@ export function mockBlocks(m){
 }
 function blockTitle(m, b){
   const sub = m.settings.subscriptions.find(x=>x.id===b.sub)?.name || 'подписка не выбрана', ws = (b.keywords||[]).join(', ') || 'слова не заданы';
-  return {any:'Любой рабочий', allKeywords:'Все подписки · '+ws, subKeywords:sub+' · '+ws, subscription:sub, server:m.servers.find(x=>x.id===b.server)?.name||'сервер не найден', mostStable:'Топ-'+b.topN+' по доступности за 24 ч', manual:'Добавленные по ссылке'}[b.type];
+  return {allKeywords:'Все подписки · '+ws, subKeywords:sub+' · '+ws, subscription:sub, server:m.servers.find(x=>x.id===b.server)?.name||'сервер не найден', mostStable:'Топ-'+b.topN+' по доступности за 24 ч', manual:'Добавленные по ссылке'}[b.type];
 }
 // Маршруты глазами службы: у каждого первый блок с рабочим сервером, в нём самый быстрый
 function mockRoutes(m){
@@ -37,7 +36,8 @@ function mockRoutes(m){
 function reselect(m){
   if (m.state!=='on' || m.settings.mode!=='priority') return;
   const b = mockBlocks(m).find(x=>x.working.length);
-  if (!b || b.working.includes(m.current)) return;
+  if (!b) { m.current = ''; return; }
+  if (b.working.includes(m.current)) return;
   const cur = m.servers.find(x=>x.id===m.current), best = m.servers.find(x=>x.id===b.working[0]);
   m.switch = {at:new Date().toISOString(), from:cur?.name, to:best.name, reason:'изменены блоки'}; m.current = best.id;
 }
@@ -102,7 +102,7 @@ export function makeMock(){
       {id:'b2', name:'Своя панель', url:'https://panel.example.org/sub/****', enabled:true, exclude:[], updatedAt:new Date(now-1500000).toISOString()},
       {id:'c3', name:'Запасная', url:'https://reserve.example.net/s/****', enabled:false, exclude:[], updatedAt:new Date(now-86400000*2).toISOString()},
     ], manual:[{link:'vless://…'}], excluded:['s5'], subUpdateHours:6, tun:true, proxyPort:10808, proxyUser:'mikhail', proxyPass:'k7Vq2pLx', split:'only', apps:['putty.exe','chrome.exe','telegram.exe'], blockQuic:true, lanDirect:false, verbose:false, autoConnect:true, updateViaVpn:false,
-    mode:window.XRAY_MODE || 'fastest', checkSec:30, bypassRu:true,
+    mode:window.XRAY_MODE || 'fastest', priorityFallback:'block', checkSec:30, bypassRu:true,
     metric:'quality', qSpeedMax:50, qPingFull:50, qPingZero:500, speedTestMb:5, autoCheck:true, slowMbps:5, sweep:true, sweepHours:6, sweepLastAt:new Date(now-2.3*3600000).toISOString(),
     blocks:[{id:'k1', type:'allKeywords', keywords:['Нидерланды','Финляндия'], topN:0, maxPingMs:0},
       {id:'k2', type:'subscription', sub:'b2', keywords:[], maxPingMs:150},
@@ -164,6 +164,7 @@ export function makeMock(){
     '2026-11-30 11:20:40.517 INFO  svc  переключение: новые соединения идут через другой сервер, открытые и TUN не тронуты from=🇫🇮 Финляндия to=🇳🇱 Нидерланды',
     '2026-11-30 11:21:02.093 ERROR core [Error] proxy/vmess: failed to dial: i/o timeout',
   ];
+  reselect(m);
   const wait = ms => new Promise(r=>setTimeout(r,ms));
   return {
     async call(method, p){
@@ -173,16 +174,17 @@ export function makeMock(){
         tickRun();
         const up = m.state==='on' ? Math.floor((Date.now()-m.start)/1000) : 0;
         const list = m.servers.map(s => m.state==='on' && s.id===m.current ? {...s, up:up*21000, down:up*380000} : {...s});
-        return {version:m.version||'0.5.0', update:m.update, state:m.state, uptimeSec:up, current:m.current, servers:list.map(s=>({...s, q:quality(s), noSpeed:!!m.settings.subscriptions.find(b=>b.id===s.source)?.noSpeedTest})), speed:m.run?{...m.run}:null,
+        return {version:m.version||'0.5.0', update:m.update, state:m.state, uptimeSec:up, priorityFallback:m.state==='on' && m.settings.mode==='priority' && !m.current ? m.settings.priorityFallback : '', current:m.current, servers:list.map(s=>({...s, q:quality(s), noSpeed:!!m.settings.subscriptions.find(b=>b.id===s.source)?.noSpeedTest})), speed:m.run?{...m.run}:null,
           auto:m.state==='on'&&m.settings.autoCheck&&m.settings.metric==='quality'?{kind:'ok', text:'Скорость в норме · 63 Мбит/с', at:new Date(Date.now()-40000).toISOString()}:null, up:up*21000, down:up*380000, settings:structuredClone(m.settings), elevated:true, service:{startedAt:new Date(Date.now()-2*3600e3-17*60e3).toISOString(), dataDir:'C:\\ProgramData\\CrossWay'}, checking:!!m.checking, switch:m.state==='on'?m.switch:null, geo:m.geo, blocks:mockBlocks(m), routes:mockRoutes(m), stable:m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).map(x=>x.id)};
       }
-      case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); return null;
+      case 'connect': m.state='connecting'; await wait(900); m.state='on'; m.start=Date.now(); reselect(m); return null;
       case 'disconnect': m.state='off'; return null;
       case 'use': m.current = p.id; m.settings.mode = 'manual'; return null;
       case 'saveBlock': { const b = {...p}; if (!b.id) { b.id = 'k'+Date.now(); m.settings.blocks.push(b); } else m.settings.blocks = m.settings.blocks.map(x=>x.id===b.id?b:x); reselect(m); return {id:b.id}; }
       case 'deleteBlock': m.settings.blocks = m.settings.blocks.filter(x=>x.id!==p.id); reselect(m); return null;
       case 'moveBlock': { const a = m.settings.blocks, i = a.findIndex(x=>x.id===p.id), j = i+p.dir; if (j>=0 && j<a.length) [a[i],a[j]] = [a[j],a[i]]; reselect(m); return null; }
-      case 'setMode': m.settings.mode = p.mode; if (p.mode==='fastest' && m.state==='on') { m.checking = true; setTimeout(()=>{ m.checking = false; const best = m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,b)=>a.pingMs-b.pingMs)[0];
+      case 'setPriorityFallback': m.settings.priorityFallback = p.fallback; return null;
+      case 'setMode': m.settings.mode = p.mode; reselect(m); if (p.mode==='fastest' && m.state==='on') { m.checking = true; setTimeout(()=>{ m.checking = false; const best = m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,b)=>a.pingMs-b.pingMs)[0];
         if (best && best.id!==m.current) { const cur = m.servers.find(x=>x.id===m.current); if (!(cur?.pingMs>0) || (best.pingMs < cur.pingMs*0.7 && cur.pingMs-best.pingMs>50)) { m.switch = {at:new Date().toISOString(), from:cur?.name, to:best.name, reason:cur?.pingMs>0?'быстрее на '+(cur.pingMs-best.pingMs)+' мс':'не отвечал'}; m.current = best.id; } } }, 1500); } return null;
       case 'updateGeo': m.geo = {busy:true}; await wait(1500); m.geo = {}; m.settings.geoUpdatedAt = new Date().toISOString(); return null;
       case 'setBypassRu': if (p.on && !m.settings.geoUpdatedAt) { m.geo = {busy:true}; await wait(1200); m.geo = {}; m.settings.geoUpdatedAt = new Date().toISOString(); } m.settings.bypassRu = p.on; return null;

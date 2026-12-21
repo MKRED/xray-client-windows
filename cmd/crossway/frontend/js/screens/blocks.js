@@ -18,18 +18,22 @@ export function blkFoot({cur, best, servers, working, status, maxPing}){
 
 export function blockList(st){
   const blocks = st.blocks || [], n = st.settings.blocks.length, srv = id => st.servers.find(x=>x.id===id);
+  const direct = st.settings.priorityFallback==='direct';
   return blocks.map((b,i)=>{
-    const any = b.id==='any', def = st.settings.blocks.find(x=>x.id===b.id), [sl,sc] = blockStatus[b.status]||['',''];
+    const def = st.settings.blocks.find(x=>x.id===b.id), [sl,sc] = blockStatus[b.status]||['',''];
     const best = srv(b.working[0]), on = b.status==='active', live = st.state==='on';
     const cur = on && live && b.working.includes(st.current) ? srv(st.current) : null;
     // Только что перемещённый блок на секунду подсвечен; отрицательная задержка продолжает подсветку после перерисовки
     const moved = S.moved?.id===b.id ? Date.now()-S.moved.at : -1, flash = moved>=0 && moved<1200;
-    return `<div class="card blk ${on?'on':''} ${any?'':'pick'} ${flash?'moved':''}" data-flip="${esc(b.id)}" ${flash?`style="--ago:-${moved}ms"`:''} ${any?'':`data-openblk="${esc(b.id)}"`}>
-      <div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${sc}">${any?'ЗАКРЕПЛЁН':esc(blockTypes[def?.type]?.[0].toUpperCase()||'')} · ${sl}</div><div class="nm">${esc(b.title)}</div></div>
-      ${any?'':`<button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button>`}</div>
+    return `<div class="card blk ${on?'on':''} pick ${flash?'moved':''}" data-flip="${esc(b.id)}" ${flash?`style="--ago:-${moved}ms"`:''} data-openblk="${esc(b.id)}">
+      <div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${sc}">${esc(blockTypes[def?.type]?.[0].toUpperCase()||'')} · ${sl}</div><div class="nm">${esc(b.title)}</div></div>
+      <button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button></div>
       ${blkFoot({cur, best, servers:b.servers.length, working:b.working.length, status:b.status, maxPing:def?.maxPingMs})}</div>`;
   }).join('') + `<button class="btn o" data-act="addBlock" data-flip="add" style="justify-content:center">${ic('plus')} Добавить блок</button>
-  <div class="mt dim" data-flip="addhint">Нажмите на блок, чтобы изменить или удалить его. «Любой рабочий» всегда последний.</div>`;
+  <h2>ЕСЛИ НИ ОДИН СЕРВЕР НЕ РАБОТАЕТ</h2>
+  <div class="seg"><button data-pfb="block" aria-pressed="${!direct}">Без интернета</button><button data-pfb="direct" aria-pressed="${direct}">Пустить напрямую</button></div>
+  <div class="mt">${direct ? 'Программы будут работать без VPN.' : 'По умолчанию. Ничего не уйдёт мимо VPN.'}</div>
+  ${n ? `<div class="mt dim" data-flip="addhint">Нажмите на блок, чтобы изменить или удалить его.${n>1?' Вернёмся выше после двух успешных проверок подряд.':''}</div>` : ''}`;
 }
 // Слова блока плашками, как «Исключать по словам»; «+ слово» открывает окно ввода
 export const kwOf = b => (b.keywords||[]).map(w=>w.trim()).filter(Boolean);
@@ -73,7 +77,7 @@ export function blockValid(b){
 }
 export function blockView(st, v){
   if (v.pick) return `<div class="scr"><div class="hd"><button class="ib" data-act="blkBack" aria-label="Назад">${ic('back')}</button><h1 class="grow">Новый блок</h1></div>
-    <div class="mt">${v.route ? 'Добавится в конец маршрута' : 'Добавится в конец, перед «Любой рабочий»'}. Потом его можно переместить.</div>
+    <div class="mt">${v.route ? 'Добавится в конец маршрута' : 'Добавится в конец списка'}. Потом его можно переместить.</div>
     <div class="card list types">${Object.entries(blockTypes).map(([k,[t,d]])=>`<div class="it pick" data-newblk="${k}"><div class="grow"><div class="n2">${t}</div><div class="mt">${d}</div></div>${ic('chevron')}</div>`).join('')}</div></div>`;
   const b = v.draft, subs = st.settings.subscriptions, needSub = ['subKeywords','subscription','server'].includes(b.type);
   const valid = blockValid(b);

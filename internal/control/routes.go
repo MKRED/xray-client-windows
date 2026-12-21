@@ -86,8 +86,10 @@ func (c *Controller) routeSummaryLocked() string {
 	return "[" + strings.Join(pairs, ", ") + "]"
 }
 
-func fallbackTag(r api.Route) string {
-	if r.Fallback == api.FallbackDirect {
+func fallbackTag(r api.Route) string { return fallbackTarget(r.Fallback) }
+
+func fallbackTarget(fallback string) string {
+	if fallback == api.FallbackDirect {
 		return xconf.DirectTag
 	}
 	return xconf.BlockTag
@@ -161,7 +163,7 @@ func (c *Controller) activeTagsLocked(e *engine.Engine) []string {
 	if c.s.Mode == api.ModeRoutes {
 		return c.routeTagsLocked(e)
 	}
-	if tag := e.Current(); tag != "" && tag != xconf.BlockTag {
+	if tag := e.Current(); tag != "" && tag != xconf.BlockTag && tag != xconf.DirectTag {
 		return []string{tag}
 	}
 	return nil

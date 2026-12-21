@@ -86,8 +86,12 @@ func StartWithRoutes(o xconf.Options, profiles []links.Profile, targets map[stri
 	e.ohm = inst.GetFeature(outbound.ManagerType()).(outbound.Manager)
 	e.started = time.Now()
 	_, e.routes = xconf.TaggedRouteRules(o, 0)
-	if tags := e.Tags(); len(tags) > 0 {
-		if err := e.Use(tags[0]); err != nil {
+	target := targets[xconf.BalancerTag]
+	if target == "" && len(profiles) > 0 {
+		target = xconf.ServerTag(1)
+	}
+	if target != "" {
+		if err := e.Use(target); err != nil {
 			e.Close()
 			return nil, err
 		}
@@ -146,15 +150,15 @@ func (e *Engine) Profile(tag string) (links.Profile, bool) {
 	return p, ok
 }
 
-// Current — сервер, на который сейчас идут новые соединения.
+// Current — цель новых соединений: сервер или запасное действие.
 func (e *Engine) Current() string {
 	t, _ := e.router.(routing.BalancerOverrider).GetOverrideTarget(xconf.BalancerTag)
 	return t
 }
 
-// Use переключает новые соединения на сервер tag. Открытые соединения не трогаются.
+// Use переключает новые соединения на сервер, BlockTag или DirectTag.
 func (e *Engine) Use(tag string) error {
-	if _, ok := e.Profile(tag); !ok {
+	if _, ok := e.Profile(tag); !ok && tag != xconf.BlockTag && tag != xconf.DirectTag {
 		return fmt.Errorf("нет сервера %s", tag)
 	}
 	return e.router.(routing.BalancerOverrider).SetOverrideTarget(xconf.BalancerTag, tag)
@@ -417,6 +421,15 @@ func ValidateServers(e *Engine, profiles []links.Profile) error {
 // SyncServers сохраняет действующие цели. Если общий сервер исчез, заменой служит
 // первый профиль (порядок определяет контроллер). Без серверов явно блокируем VPN.
 func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
+	return e.SyncServersWithTarget(profiles, "", "")
+}
+
+// SyncServersWithTarget устанавливает цель «Приоритета» в той же транзакции, что
+// и список серверов. Без заданного fallback сохраняется обычный выбор SyncServers.
+func (e *Engine) SyncServersWithTarget(profiles []links.Profile, preferredID, fallback string) (Diff, error) {
+	if fallback != "" && fallback != xconf.BlockTag && fallback != xconf.DirectTag {
+		return Diff{}, fmt.Errorf("неизвестная цель %q", fallback)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -478,11 +491,18 @@ func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
 			rollback()
 			return Diff{}, err
 		}
-		if _, keep := next[cur]; keep {
-			continue
-		}
 		target := first
-		if b != xconf.BalancerTag {
+		if b == xconf.BalancerTag && fallback != "" {
+			target = fallback
+			for tag, p := range next {
+				if p.ID() == preferredID {
+					target = tag
+					break
+				}
+			}
+		} else if _, keep := next[cur]; keep {
+			continue
+		} else if b != xconf.BalancerTag {
 			if _, wasServer := e.servers[cur]; !wasServer {
 				continue // сохраняем явное запасное действие маршрута
 			}

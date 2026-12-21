@@ -561,13 +561,11 @@ func (c *Controller) autoCandsLocked(curID string, dead bool) []autoCand {
 	pool := c.poolLocked()
 	var picked []cand
 	if c.s.Mode == api.ModePriority {
-		blocks := c.blocksLocked()
+		blocks := c.s.Blocks
 		idx := slices.IndexFunc(blocks, func(b api.Block) bool {
 			return slices.ContainsFunc(c.candidatesLocked(b, pool), func(p cand) bool { return p.id == curID })
 		})
-		if idx < 0 {
-			picked = rank(pool, nil) // текущий не входит ни в один блок
-		} else {
+		if idx >= 0 {
 			picked = rank(c.candidatesLocked(blocks[idx], pool), &blocks[idx])
 			for i := idx + 1; dead && i < len(blocks); i++ {
 				picked = append(picked, rank(c.candidatesLocked(blocks[i], pool), &blocks[i])...)

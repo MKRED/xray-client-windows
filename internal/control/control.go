@@ -68,9 +68,6 @@ type Controller struct {
 	geo      api.Geo
 	geoTried time.Time
 
-	// «Приоритет» и маршруты: блок выше, который ждёт подтверждения (ключ "" — «Приоритет»,
-	// иначе id маршрута)
-	pends      map[string]pend
 	stats      map[string][]pingBucket                    // проверки по часам, по id сервера
 	hist       history                                    // остальная статистика (stats.go)
 	pending    map[*api.ConnectionCount][]*engine.Closure // завершения в истории переключений
@@ -100,7 +97,7 @@ type Controller struct {
 func New(dir, version string, elevated bool) *Controller {
 	c := &Controller{Version: version, Elevated: elevated, dir: dir, started: time.Now(),
 		logPath: filepath.Join(dir, "logs", "app.log"), state: "off", pings: map[string]int{},
-		pends: map[string]pend{}, lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, refreshing: map[string]uint64{},
+		lists: map[string][]links.Profile{}, tried: map[string]time.Time{}, refreshing: map[string]uint64{},
 		retryAt: map[string]time.Time{}, retryStep: map[string]time.Duration{}, stats: map[string][]pingBucket{}, stop: make(chan struct{}),
 		UpdateAPI: update.DefaultAPI, upd: api.Update{State: "idle"}}
 	// Ядро ищет ext:-файлы (базы российских сайтов) здесь

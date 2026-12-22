@@ -52,7 +52,6 @@ func (c *Controller) selectionLocked() selection {
 
 func (c *Controller) resetSelectionLocked() {
 	c.selGen++
-	clear(c.pends)
 	c.auto = nil
 }
 
@@ -278,7 +277,7 @@ func (c *Controller) reselect(sel selection, cause string, first bool) {
 	cur := e.Current()
 	var ch *choice
 	if sel.mode == api.ModePriority {
-		ch = c.priority(sel, cur, first, cause != "", c.scorer(e))
+		ch = c.priority(sel, cur, first, c.scorer(e))
 	} else {
 		tags := e.Tags()
 		ch = fastest(cur, tags, c.measureAll(e, tags), first, c.scorer(e))

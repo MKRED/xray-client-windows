@@ -16,9 +16,6 @@ import (
 
 // Режим «Приоритет» — перенос ServerSelector.priority и Blocks.kt из Android-версии.
 
-// upChecks — сколько проверок подряд блок выше должен быть рабочим, чтобы на него вернуться.
-const upChecks = 2
-
 // cand — рабочий (не выключенный) сервер для блоков.
 type cand struct {
 	id, name, source string
@@ -136,17 +133,10 @@ func (c *Controller) blockStatesLocked(current string) []api.BlockState {
 func (c *Controller) blockStatesOfLocked(blocks []api.Block, current string) []api.BlockState {
 	pool := c.poolLocked()
 	pings := c.pingByIDLocked()
-	active := -1
-	if current != "" && c.e != nil {
-		for i, b := range blocks {
-			if slices.ContainsFunc(c.candidatesLocked(b, pool), func(p cand) bool { return p.id == current }) {
-				active = i
-				break
-			}
-		}
-	}
+	// Один сервер может входить в несколько блоков с разным порогом пинга.
+	activeFound := false
 	out := make([]api.BlockState, 0, len(blocks))
-	for i, b := range blocks {
+	for _, b := range blocks {
 		cands := c.candidatesLocked(b, pool)
 		st := api.BlockState{ID: b.ID, Title: c.blockTitleLocked(b), Servers: []string{}, Working: []string{}}
 		tested := true
@@ -162,8 +152,9 @@ func (c *Controller) blockStatesOfLocked(blocks []api.Block, current string) []a
 		}
 		slices.SortStableFunc(st.Working, func(a, z string) int { return pings[a] - pings[z] })
 		switch {
-		case i == active:
+		case !activeFound && current != "" && slices.Contains(st.Working, current):
 			st.Status = "active"
+			activeFound = true
 		case len(cands) == 0:
 			st.Status = "empty"
 		case len(st.Working) > 0:
@@ -213,26 +204,24 @@ func (c *Controller) priorityReplacementLocked() string {
 	return replacement
 }
 
-// priority — выбор режима «Приоритет». cur — тег текущего сервера (пусто при подключении
-// first), immediate — без ожидания подтверждения (смена настроек).
-func (c *Controller) priority(sel selection, cur string, first, immediate bool, sc scorer) *choice {
+// priority — выбор режима «Приоритет». При первом подключении cur пуст.
+func (c *Controller) priority(sel selection, cur string, first bool, sc scorer) *choice {
 	c.mu.Lock()
 	blocks := slices.Clone(c.s.Blocks)
 	fallback := fallbackTarget(c.s.PriorityFallback)
 	c.mu.Unlock()
-	ch, none := c.pickBlocks(sel, blocks, cur, first, immediate, sc, "", map[string]int{})
+	ch, none := c.pickBlocks(sel, blocks, cur, first, sc, map[string]int{})
 	if none {
 		return &choice{fallback, "нет рабочих серверов"}
 	}
 	return ch
 }
 
-// pickBlocks — выбор по блокам сверху вниз, общий для «Приоритета» и маршрутов: первый
-// блок с рабочим сервером, внутри — лучший по метрике; на блок выше — после upChecks
-// проверок подряд. key — чьё ожидание подтверждения ("" — «Приоритет», id маршрута).
+// pickBlocks выбирает первый рабочий блок в «Приоритете» и маршрутах.
+// Порог улучшения применяется только внутри одного блока.
 // delays — уже сделанные в этом выборе замеры по id сервера (дополняется), чтобы маршруты
 // с общими серверами не проверяли их по нескольку раз. none — ни одного рабочего сервера.
-func (c *Controller) pickBlocks(sel selection, blocks []api.Block, cur string, first, immediate bool, sc scorer, key string, delays map[string]int) (_ *choice, none bool) {
+func (c *Controller) pickBlocks(sel selection, blocks []api.Block, cur string, first bool, sc scorer, delays map[string]int) (_ *choice, none bool) {
 	e := sel.e
 	c.mu.Lock()
 	if sel != c.selectionLocked() {
@@ -294,12 +283,10 @@ func (c *Controller) pickBlocks(sel selection, blocks []api.Block, cur string, f
 		}
 	}
 	if targetIdx < 0 {
-		c.resetPending(key)
 		return nil, true
 	}
 	name := fmt.Sprintf("блок %d", targetIdx+1)
 	if first {
-		c.resetPending(key)
 		return &choice{tagOf[target], name}, false
 	}
 
@@ -318,7 +305,6 @@ func (c *Controller) pickBlocks(sel selection, blocks []api.Block, cur string, f
 	switch {
 	case curIdx < 0:
 		// Текущий никуда не подходит (упал, выключен, не проходит условия) — сразу уходим
-		c.resetPending(key)
 		if cur == xconf.DirectTag || cur == xconf.BlockTag {
 			return &choice{tagOf[target], name + ": есть рабочий сервер"}, false // был запасной вариант
 		}
@@ -327,33 +313,9 @@ func (c *Controller) pickBlocks(sel selection, blocks []api.Block, cur string, f
 		}
 		return &choice{tagOf[target], "не подходит под блоки"}, false
 	case targetIdx < curIdx:
-		// Ожил блок выше — возвращаемся после нескольких проверок подряд
-		if immediate {
-			c.resetPending(key)
-			return &choice{tagOf[target], name + " выше по приоритету"}, false
-		}
-		c.mu.Lock()
-		if sel != c.selectionLocked() {
-			c.mu.Unlock()
-			return nil, false
-		}
-		p := c.pends[key]
-		if p.up == blocks[targetIdx].ID {
-			p.n++
-		} else {
-			p = pend{blocks[targetIdx].ID, 1}
-		}
-		c.pends[key] = p
-		c.mu.Unlock()
-		if p.n >= upChecks {
-			c.resetPending(key)
-			return &choice{tagOf[target], name + " снова доступен"}, false
-		}
-		slog.Info("блок выше доступен, жду подтверждения", "block", name, "checks", fmt.Sprintf("%d/%d", p.n, upChecks))
-		return nil, false
+		return &choice{tagOf[target], name + " выше по приоритету"}, false
 	default:
 		// Тот же блок — правило «заметно быстрее»
-		c.resetPending(key)
 		return betterInGroup(cur, tagOf[target], tagDelays(delays, tagOf), sc), false
 	}
 }
@@ -366,18 +328,6 @@ func tagDelays(byID map[string]int, tagOf map[string]string) map[string]int {
 		}
 	}
 	return out
-}
-
-// pend — блок выше, который ждёт подтверждения, и сколько раз подряд он был рабочим.
-type pend struct {
-	up string
-	n  int
-}
-
-func (c *Controller) resetPending(key string) {
-	c.mu.Lock()
-	delete(c.pends, key)
-	c.mu.Unlock()
 }
 
 // presetPriorityLocked исключает выбор сервера вне блоков на время проверки.

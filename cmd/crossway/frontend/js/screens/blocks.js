@@ -5,14 +5,16 @@ import {blockStatus, blockTypes, esc, ic, pc, plural, pt, sw} from '../ui.js';
 // Нижняя строка блока: у всех блоков одна и та же высота при любом состоянии, чтобы при
 // перестановке карточки не прыгали. Слева — что в блоке, справа — главное число.
 // cur — сервер, через который блок работает сейчас (только у активного).
-export function blkFoot({cur, best, servers, working, status, maxPing}){
-  const cond = maxPing ? ` · пинг < ${maxPing} мс` : '';
+export function blkFoot({cur, best, serverIds = [], srv, working, status, maxPing}){
+  const servers = serverIds.length;
+  const overLimit = status==='noWorking' && maxPing && serverIds.some(id=>srv(id)?.pingMs>0);
+  const cond = maxPing && !overLimit ? ` · пинг < ${maxPing} мс` : '';
   const count = plural(servers,'сервер','сервера','серверов',1) + (servers ? ' · рабочих ' + working : '');
   let left, right = '', cls = '';
   if (cur){ left = `<b>${esc(cur.name)}</b>${working>1 ? ` · ещё ${working-1}` : ''}${cond}`; right = `<span class="g">${pt(cur.pingMs)}</span>`; cls = 'cur'; }
   else if (!servers){ left = 'Ни один сервер не подходит' + cond; }
   else { left = count + cond;
-    right = status==='noWorking' ? '<span class="r">не отвечают</span>' : best ? `лучший ${pt(best.pingMs)}` : status==='notTested' ? 'не проверен' : ''; }
+    right = status==='noWorking' ? `<span class="r">${overLimit ? 'пинг ≥ '+maxPing+' мс' : 'не отвечают'}</span>` : best ? `лучший ${pt(best.pingMs)}` : status==='notTested' ? 'не проверен' : ''; }
   return `<div class="foot ${cls}"><span class="ell">${left}</span>${right ? `<span class="rt">${right}</span>` : ''}</div>`;
 }
 
@@ -28,12 +30,12 @@ export function blockList(st){
     return `<div class="card blk ${on?'on':''} pick ${flash?'moved':''}" data-flip="${esc(b.id)}" ${flash?`style="--ago:-${moved}ms"`:''} data-openblk="${esc(b.id)}">
       <div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${sc}">${esc(blockTypes[def?.type]?.[0].toUpperCase()||'')} · ${sl}</div><div class="nm">${esc(b.title)}</div></div>
       <button class="ib2" data-mvblk="${esc(b.id)}" data-dir="-1" title="Выше" ${i===0?'disabled':''}>${ic('up')}</button><button class="ib2" data-mvblk="${esc(b.id)}" data-dir="1" title="Ниже" ${i>=n-1?'disabled':''}>${ic('down')}</button></div>
-      ${blkFoot({cur, best, servers:b.servers.length, working:b.working.length, status:b.status, maxPing:def?.maxPingMs})}</div>`;
+      ${blkFoot({cur, best, serverIds:b.servers, srv, working:b.working.length, status:b.status, maxPing:def?.maxPingMs})}</div>`;
   }).join('') + `<button class="btn o" data-act="addBlock" data-flip="add" style="justify-content:center">${ic('plus')} Добавить блок</button>
   <h2>ЕСЛИ НИ ОДИН СЕРВЕР НЕ РАБОТАЕТ</h2>
   <div class="seg"><button data-pfb="block" aria-pressed="${!direct}">Без интернета</button><button data-pfb="direct" aria-pressed="${direct}">Пустить напрямую</button></div>
   <div class="mt">${direct ? 'Программы будут работать без VPN.' : 'По умолчанию. Ничего не уйдёт мимо VPN.'}</div>
-  ${n ? `<div class="mt dim" data-flip="addhint">Нажмите на блок, чтобы изменить или удалить его.${n>1?' Вернёмся выше после двух успешных проверок подряд.':''}</div>` : ''}`;
+  ${n ? `<div class="mt dim" data-flip="addhint">Нажмите на блок, чтобы изменить или удалить его.${n>1?' На блок выше возвращаемся при первой успешной проверке.':''}</div>` : ''}`;
 }
 // Слова блока плашками, как «Исключать по словам»; «+ слово» открывает окно ввода
 export const kwOf = b => (b.keywords||[]).map(w=>w.trim()).filter(Boolean);

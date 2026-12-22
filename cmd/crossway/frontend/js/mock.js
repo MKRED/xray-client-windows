@@ -9,7 +9,7 @@ export function mockBlocks(m){
   return m.settings.blocks.map((b,i)=>{
     let c = b.type==='mostStable' ? m.servers.filter(x=>!x.off && x.pingMs>0).sort((a,z)=>a.pingMs-z.pingMs).slice(0,b.topN) : blockPreview(st, b) || [];
     const work = c.filter(x=>x.pingMs>0 && (!b.maxPingMs || x.pingMs<b.maxPingMs)).sort((a,z)=>a.pingMs-z.pingMs);
-    if (active<0 && m.state==='on' && c.some(x=>x.id===m.current)) active = i;
+    if (active<0 && m.state==='on' && work.some(x=>x.id===m.current)) active = i;
     return {id:b.id, title:blockTitle(m, b), servers:c.map(x=>x.id), working:work.map(x=>x.id), status: i===active?'active':!c.length?'empty':work.length?'ok':c.every(x=>x.pingMs)?'noWorking':'notTested'};
   });
 }

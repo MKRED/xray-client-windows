@@ -34,7 +34,7 @@ func TestMostStable(t *testing.T) {
 }
 
 // Режим «Приоритет»: два блока с серверами «A» и «B». Упал A — уходим сразу;
-// A ожил — возвращаемся только после двух проверок подряд.
+// A ожил — возвращаемся при первой успешной проверке.
 func TestPriorityBlocks(t *testing.T) {
 
 	echo := echoServer(t)
@@ -89,15 +89,21 @@ func TestPriorityBlocks(t *testing.T) {
 	}
 	requireClosed(t, putty)
 	onB := openEcho(t, s.ProxyPort, echo)
-	// Ожил — назад только после двух полных проверок подряд
+	// Проверяем один обычный проход без гонки с фоновым монитором.
+	c.selMu.Lock()
 	slowA.Store(150)
-	start := time.Now()
-	waitFor(t, "возврат на A", func() bool { return c.Status().Current == ids["A-nl"] })
-	if r := c.Status().Switch.Reason; r != "блок 1 снова доступен" {
-		t.Fatal(r)
+	c.mu.Lock()
+	sel := c.selectionLocked()
+	cur, want := c.e.Current(), c.tagByIDLocked(ids["A-nl"])
+	c.mu.Unlock()
+	ch := c.priority(sel, cur, false, c.scorer(sel.e))
+	c.selMu.Unlock()
+	if ch == nil || ch.tag != want {
+		t.Fatalf("первая проверка должна вернуть A, хотя B быстрее: %+v", ch)
 	}
-	if time.Since(start) < fullCheck {
-		t.Fatal("вернулись без подтверждения")
+	waitFor(t, "возврат на A", func() bool { return c.Status().Current == ids["A-nl"] })
+	if sw := c.Stats().Switch[0]; sw.Reason != "блок 1 выше по приоритету" || sw.Kind != api.SwitchPriority {
+		t.Fatal(sw)
 	}
 	requireClosed(t, onB)
 	onA := openEcho(t, s.ProxyPort, echo)
@@ -282,5 +288,34 @@ func TestPriorityWithoutSources(t *testing.T) {
 	}
 	if got := c.Status().PriorityFallback; got != api.FallbackBlock {
 		t.Fatalf("без серверов %q", got)
+	}
+}
+
+func TestActiveBlockRequiresCurrentServerToPass(t *testing.T) {
+	c := &Controller{s: Defaults(), pings: map[string]int{}}
+	c.s.Manual = []api.ManualServer{{Link: subSS(1, "A")}, {Link: subSS(2, "B")}}
+	entries := c.entriesLocked()
+	a, b := entries[0].p, entries[1].p
+	c.s.Blocks = []api.Block{
+		{ID: "top", Type: api.BlockManual, MaxPingMs: 100},
+		{ID: "lower", Type: api.BlockServer, Server: a.ID()},
+	}
+	c.pings[b.Key()] = 20 // рабочий B сам по себе не делает первый блок активным
+	for _, tc := range []struct {
+		ping                int
+		current, top, lower string
+	}{
+		{150, a.ID(), "ok", "active"},
+		{100, a.ID(), "ok", "active"},
+		{99, a.ID(), "active", "ok"},
+		{-1, a.ID(), "ok", "noWorking"},
+		{0, a.ID(), "ok", "notTested"},
+		{50, "", "ok", "ok"},
+	} {
+		c.pings[a.Key()] = tc.ping
+		got := c.blockStatesLocked(tc.current)
+		if got[0].Status != tc.top || got[1].Status != tc.lower {
+			t.Errorf("ping=%d current=%q: got %+v, want %s/%s", tc.ping, tc.current, got, tc.top, tc.lower)
+		}
 	}
 }

@@ -107,7 +107,7 @@ export function routeView(){
   ${r.blocks.map((b,i)=>{ const bs = rs?.blocks?.[i], [sl,sc] = blockStatus[bs?.status]||['',''], act = bs?.status==='active' && on, cur = srv(rs?.current);
     return `<div class="card blk pick ${act?'on':''}" data-rblk="${i}" data-flip="rb-${esc(b.id)}"><div class="top"><span class="num">${i+1}</span><div class="grow" style="min-width:0"><div class="lbl ${act?'g':sc}">${esc(blockTypes[b.type]?.[0].toUpperCase()||'')}${on&&sl?' · '+sl:''}</div><div class="nm">${esc(bs?.title||'')}</div></div>
     <button class="ib2" data-rmv="${i}" data-dir="-1" title="Выше" ${i?'':'disabled'}>${ic('up')}</button><button class="ib2" data-rmv="${i}" data-dir="1" title="Ниже" ${i<r.blocks.length-1?'':'disabled'}>${ic('down')}</button></div>
-    ${blkFoot({cur:act ? cur : null, best:on ? srv(bs?.working?.[0]) : null, servers:bs?.servers.length||0, working:bs?.working.length||0, status:on ? bs?.status : '', maxPing:b.maxPingMs})}</div>`; }).join('') || '<div class="card mt">Блоков нет: маршрут сразу идёт по запасному варианту ниже.</div>'}
+    ${blkFoot({cur:act ? cur : null, best:on ? srv(bs?.working?.[0]) : null, serverIds:bs?.servers, srv, working:bs?.working.length||0, status:on ? bs?.status : '', maxPing:b.maxPingMs})}</div>`; }).join('') || '<div class="card mt">Блоков нет: маршрут сразу идёт по запасному варианту ниже.</div>'}
   <button class="btn o" data-ract="blk" style="justify-content:center">${ic('plus')} Добавить блок</button>
   <h2>ЕСЛИ НИ ОДИН СЕРВЕР НЕ РАБОТАЕТ</h2>
   <div class="seg">${[['block','Без интернета'],['direct','Напрямую']].map(([k,t])=>`<button data-rfb="${k}" aria-pressed="${r.fallback===k}">${t}</button>`).join('')}</div>

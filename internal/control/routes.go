@@ -115,7 +115,7 @@ func (c *Controller) selectRoutes(sel selection, cause string, first bool) {
 	for _, r := range routes {
 		btag := xconf.RouteTag(r.ID)
 		cur := e.RouteTarget(btag)
-		ch, none := c.pickBlocks(sel, r.Blocks, cur, first, cause != "", sc, r.ID, delays)
+		ch, none := c.pickBlocks(sel, r.Blocks, cur, first, sc, delays)
 		if none {
 			if fb := fallbackTag(r); cur != fb {
 				ch = &choice{fb, "нет рабочих серверов"}
@@ -270,7 +270,6 @@ func (c *Controller) DeleteRoute(id string) error {
 	if len(c.s.Routes) == n {
 		return errors.New("маршрут не найден")
 	}
-	delete(c.pends, id)
 	c.s.Normalize() // остальные программы и прокси, если шли этим маршрутом
 	return c.routesChangedWithRemovalLocked(removed)
 }

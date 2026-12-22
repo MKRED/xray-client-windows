@@ -144,7 +144,7 @@ func TestRefreshPriorityReplacement(t *testing.T) {
 }
 
 // Изменился лишь текст для фильтра блока. Даже если все теги остались на
-// месте, повторный выбор должен произойти без двух плановых подтверждений.
+// месте, повторный выбор должен произойти не дожидаясь плановой проверки.
 func TestRefreshPriorityByName(t *testing.T) {
 	a, b := freePort(t), freePort(t)
 	ss := ssServers(t, a, b)

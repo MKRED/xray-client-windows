@@ -124,7 +124,7 @@ func throttleProxy(t *testing.T, port int, bps *atomic.Int64) int {
 }
 
 // Тест скорости через работающее ядро, затем автопроверка: текущий сервер стал медленным —
-// служба уходит на быстрый, не трогая открытое соединение, а переключение видно в «Статистике».
+// служба уходит на быстрый, закрывая прежнее соединение, а переключение видно в «Статистике».
 func TestSpeedTestAndAutoCheck(t *testing.T) {
 	speedServer(t)
 
@@ -235,7 +235,8 @@ func TestSpeedTestAndAutoCheck(t *testing.T) {
 	if st.Auto == nil {
 		t.Fatal("статус автопроверки")
 	}
-	echoLine(t, putty, rd, "after auto switch") // открытое через A живо
+	requireClosed(t, putty)
+	openEcho(t, s.ProxyPort, echo)
 }
 
 func waitFor2(t *testing.T, d time.Duration, what string, ok func() bool) {

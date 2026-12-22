@@ -4,8 +4,11 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"net"
 	"testing"
+	"time"
 
+	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/update"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
@@ -67,25 +70,34 @@ func TestSettingsWithoutRestart(t *testing.T) {
 // переключателем — через текущий сервер. Ядро при смене не перезапускается.
 func TestUpdateDialRoute(t *testing.T) {
 	echo := echoServer(t)
-	portA := freePort(t)
-	srv := ssServers(t, portA)
+	portA, portB := freePort(t), freePort(t)
+	srv := ssServers(t, portA, portB)
 	defer srv.Close()
 
 	dir := t.TempDir()
 	s := Defaults()
+	s.Mode = api.ModeManual
 	s.Tun, s.ProxyPort = false, freePort(t)
 	if err := saveSettings(dir+"/settings.json", s); err != nil {
 		t.Fatal(err)
 	}
 	c := New(dir, "test", false)
 	defer c.Close()
-	if _, err := c.AddLinks(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#A", portA)); err != nil {
+	const ss = "ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:"
+	if _, err := c.AddLinks(fmt.Sprintf(ss+"%d#A\n"+ss+"%d#B", portA, portB)); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, server := range c.Status().Servers {
+		ids[server.Name] = server.ID
+	}
+	if err := c.Use(ids["A"]); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	try := func(want string) {
+	try := func(want string) net.Conn {
 		t.Helper()
 		c.mu.Lock()
 		tag := c.updateTagLocked(c.e)
@@ -97,14 +109,31 @@ func TestUpdateDialRoute(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer cn.Close()
+		t.Cleanup(func() { cn.Close() })
 		echoLine(t, cn, bufio.NewReader(cn), "upd "+want)
+		return cn
 	}
-	try(xconf.DirectTag)
+	direct := try(xconf.DirectTag)
 	n := c.Status().Settings
 	n.UpdateViaVPN = true
 	if restarted, err := c.SaveSettings(context.Background(), n); err != nil || restarted {
 		t.Fatalf("restarted=%v err=%v", restarted, err)
 	}
+	old := try("server")
+	if err := c.Use(ids["B"]); err != nil {
+		t.Fatal(err)
+	}
+	// Ядро возвращает виртуальный net.Conn, его дедлайны игнорируются.
+	closed := make(chan error, 1)
+	go func() { _, err := old.Read(make([]byte, 1)); closed <- err }()
+	select {
+	case err := <-closed:
+		if err == nil {
+			t.Fatal("поток обновления через A остался открыт")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ядро не закрыло поток обновления через A")
+	}
+	echoLine(t, direct, bufio.NewReader(direct), "direct")
 	try("server")
 }

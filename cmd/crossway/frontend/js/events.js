@@ -59,7 +59,7 @@ document.addEventListener('click', async e => {
   if (d.period){ S.statsPeriod = d.period; render(true); return; }
   if (d.sroute){ S.statsRoute = d.sroute; render(true); return; }
   if (d.statsall){ S.statsAll[d.statsall] = !S.statsAll[d.statsall]; render(true); return; }
-  if (d.srv){ if (d.srv===S.st.current) return; return act(()=>{ S.st.current = d.srv; }, async ()=>{ await call('use', {id:d.srv}); toast(S.st.state==='on'?'Новые соединения идут через этот сервер':'Сервер выбран'); }); }
+  if (d.srv){ if (d.srv===S.st.current) return; return act(()=>{ S.st.current = d.srv; }, async ()=>{ await call('use', {id:d.srv}); toast(S.st.state==='on'?'VPN переключён на выбранный сервер':'Сервер выбран'); }); }
   if (d.mode){ if (d.mode===S.st.settings.mode) return; return act(()=>{ S.st.settings.mode = d.mode; if (d.mode!=='manual') S.st.checking = true; }, async ()=>{ await call('setMode', {mode:d.mode}); toast(d.mode==='fastest' ? 'Служба сама выберет самый быстрый сервер' : d.mode==='routes' ? 'Каждая группа программ идёт своим маршрутом, без переподключения' : d.mode==='priority' ? 'Служба выбирает по блокам приоритета' : 'Сервер выбираете вы'); }); }
   if (d.split){ return act(()=>{ S.st.settings.split = d.split; }, ()=>call('split', {mode:d.split, apps:S.st.settings.apps})); }
   if (d.aadd) return addApps([d.aadd]);

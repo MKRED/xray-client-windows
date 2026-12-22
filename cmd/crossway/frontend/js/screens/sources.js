@@ -28,7 +28,7 @@ export function sources(){
   <h2>МОИ СЕРВЕРЫ</h2>
   ${manual.length ? `<div class="card list">${manual.map(p=>`<div class="it pick" data-opensrv="${esc(p.id)}">${badge(p)}<div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}">${esc(p.name)}</div><div class="mt">${esc(proto(p))} · ${pt(p.pingMs)}</div></div>${p.off?'<span class="pill">выкл</span>':''}${ic('chevron')}</div>`).join('')}</div>`
     : `<div class="mt">Здесь будут серверы, добавленные по ссылке vless://, vmess://, trojan://, ss://, hy2:// или hysteria2://.</div>`}
-  <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Автообновление подписок</div><div class="mt">Список меняется на лету: TUN не пересоздаётся, открытые соединения не рвутся</div></div>
+  <div class="card row" style="flex-wrap:wrap"><div class="grow"><div class="n2">Автообновление подписок</div><div class="mt">Соединения сохраняются, пока выбранный сервер остаётся прежним.</div></div>
     <select class="f" id="subHours" style="padding:5px 8px">${hours.map(h=>`<option value="${h}" ${s.subUpdateHours===h?'selected':''}>${h?'каждые '+h+' ч':'выключено'}</option>`).join('')}</select></div>
   <div class="mt dim">«+» вверху — добавить подписку или сервер. Нажмите на строку — откроются серверы, исключения, трафик и действия.</div>
   </div>`;

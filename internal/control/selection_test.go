@@ -174,3 +174,50 @@ func TestManualDuringSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestSwitchCountsAndPersistence(t *testing.T) {
+	a, b := freePort(t), freePort(t)
+	ss := ssServers(t, a, b)
+	defer ss.Close()
+	list := subSS(a, "A") + "\n" + subSS(b, "B")
+	c := subscriptionController(t, list, subscriptionBody(list))
+	logs := captureServiceLog(t, c)
+	if err := c.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	echo := echoServer(t)
+	one, two := openEcho(t, c.s.ProxyPort, echo), openEcho(t, c.s.ProxyPort, echo)
+	use := func(i int) {
+		t.Helper()
+		if err := c.Use(c.lists["s"][i].ID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	use(1)
+	requireClosed(t, one)
+	requireClosed(t, two)
+	use(1) // та же цель
+	use(0) // на B не было соединений
+	c.Disconnect()
+	verify := func(history []api.SwitchEvent) {
+		t.Helper()
+		if len(history) != 3 || history[2].Kind != api.SwitchConnect || history[2].Connections != nil ||
+			history[1].From != "A" || history[1].To != "B" || history[1].Connections == nil ||
+			*history[1].Connections != (api.ConnectionCount{Total: 2, Closed: 2}) ||
+			history[0].From != "B" || history[0].To != "A" || history[0].Connections == nil ||
+			*history[0].Connections != (api.ConnectionCount{}) {
+			t.Fatalf("неверная история: %+v", history)
+		}
+	}
+	verify(c.Stats().Switch)
+	saved := &Controller{dir: c.dir}
+	saved.loadStats()
+	verify(saved.hist.Switches)
+	if got := logs(); strings.Count(got, "from=A to=B") != 1 || !strings.Contains(got, "total=2 closed=2") || !strings.Contains(got, "total=0 closed=0") {
+		t.Fatal(got)
+	}
+	c.ClearStats()
+	if len(c.Stats().Switch) != 0 {
+		t.Fatal("очищенная история восстановилась")
+	}
+}

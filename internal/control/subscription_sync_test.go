@@ -78,7 +78,9 @@ func TestRefreshFiltersAll(t *testing.T) {
 	open := socks(t, c.s.ProxyPort, echo)
 	defer open.Close()
 	reader := bufio.NewReader(open)
-	echoLine(t, open, reader, "before")
+	echoLine(t, open, reader, strings.Repeat("x", 4096))
+	oldID := c.s.Selected
+	sent, received := c.e.Traffic(c.e.Current())
 	e := c.e
 	if _, err := c.Refresh(t.Context(), ""); err != nil {
 		t.Fatal(err)
@@ -89,7 +91,19 @@ func TestRefreshFiltersAll(t *testing.T) {
 	if err := tryEcho(c.s.ProxyPort, echo); err == nil {
 		t.Error("прошло новое соединение без разрешённых серверов")
 	}
-	echoLine(t, open, reader, "blocked")
+	requireClosed(t, open)
+	waitFor(t, "закрытие после удаления", func() bool {
+		ev := c.Stats().Switch[0]
+		return ev.Connections != nil && ev.Connections.Total == 1 && ev.Connections.Closed == 1
+	})
+	c.mu.Lock()
+	c.collectTrafficLocked(time.Now(), false)
+	usage := c.hist.Usage[oldID]
+	c.mu.Unlock()
+	if len(usage) == 0 || received < 4096 || usage[0].Down < received || usage[0].Up < sent {
+		t.Fatalf("потерян трафик удалённого сервера: %+v", usage)
+	}
+
 	body.Store(subSS(replacement, "New"))
 	if _, err := c.Refresh(t.Context(), "s"); err != nil {
 		t.Fatal(err)
@@ -97,7 +111,7 @@ func TestRefreshFiltersAll(t *testing.T) {
 	if e != c.e || activeServerName(c) != "New" || tryEcho(c.s.ProxyPort, echo) != nil || traffic(c, "New") == 0 {
 		t.Fatal("новые соединения не восстановились на New")
 	}
-	echoLine(t, open, reader, "restored")
+	openEcho(t, c.s.ProxyPort, echo)
 	if ev := c.Stats().Switch; len(ev) != 3 || ev[1].To != "без интернета" || ev[0].From != "без интернета" || ev[0].To != "New" {
 		t.Fatalf("история блокировки: %+v", ev)
 	}

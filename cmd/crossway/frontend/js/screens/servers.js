@@ -19,7 +19,7 @@ export function servers(){
   return `<div class="scr"><div class="hd"><h1>Режим</h1><button class="lnk" data-act="ping" ${!on||checking?'disabled':''}>${checking?'Проверяю…':'Проверить'}</button></div>
   <div class="seg" style="max-width:520px">${Object.entries(modeNames).map(([k,t])=>`<button data-mode="${k}" aria-pressed="${mode===k}">${k==='fastest'&&q?'Лучший':t}</button>`).join('')}</div>
   <div class="mt">${hint}</div>
-  ${mode==='routes'||mode==='priority'?'':`<div class="mt dim">${on ? 'Смена сервера не трогает TUN: открытые соединения, в том числе PuTTY, продолжают работать.' : 'Пинг проверяется через ядро, поэтому сначала подключитесь.'}</div>`}
+  ${mode==='routes'||mode==='priority'?'':`<div class="mt dim">${on ? 'При смене сервера соединения закроются. В SSH может понадобиться войти заново.' : 'Пинг проверяется через ядро, поэтому сначала подключитесь.'}</div>`}
   ${mode==='routes' ? routesList() : mode==='priority' ? blockList(st) : list.length ? `<div class="card list">${list.map(s=>`<div class="it ${manual?'pick':''} ${s.id===st.current?'sel':''}" ${manual?`data-srv="${esc(s.id)}"`:''}>${manual?'<span class="rad"></span>':''}<div class="grow"><div class="nm">${esc(s.name)}</div><div class="mt">${q ? qSub(s) : esc(proto(s))}${on && (s.up||s.down) ? ` · ↑ ${size(s.up)} ↓ ${size(s.down)}` : ''}</div></div>${metric(st, s)}</div>`).join('')}</div>`
    : `<div class="card empty">Рабочих серверов нет. Добавьте подписку или включите серверы на вкладке «Источники».</div>`}
   </div>`;

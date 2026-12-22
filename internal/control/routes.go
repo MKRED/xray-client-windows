@@ -37,11 +37,18 @@ func (c *Controller) routesLocked() *xconf.Routes {
 }
 
 // applyRoutesLocked передаёт ядру маршруты после смены режима или правки маршрутов.
-func (c *Controller) applyRoutesLocked() error {
-	if c.e == nil {
-		return nil
+func (c *Controller) applyRoutesLocked() (engine.Changes, error) {
+	routes := c.routesLocked()
+	if routes == nil {
+		return c.e.ApplyRoutes(nil, nil)
 	}
-	return c.e.SetRoutes(c.routesLocked())
+	tags := make(map[string]string)
+	for _, tag := range c.e.Tags() {
+		if p, ok := c.e.Profile(tag); ok {
+			tags[p.ID()] = tag
+		}
+	}
+	return c.e.ApplyRoutes(routes, c.routeTargetsLocked(c.e, tags))
 }
 
 // cleanRouteApps убирает пустые строки и повторы, сохраняя написание для показа.
@@ -127,23 +134,21 @@ func (c *Controller) selectRoutes(sel selection, cause string, first bool) {
 		if cause != "" {
 			reason = cause + " · " + reason
 		}
-		if err := e.UseRoute(btag, ch.tag); err != nil {
+		if report, err := e.SwitchRoute(btag, ch.tag); err != nil {
 			slog.Warn("маршрут: не переключился", "route", r.Name, "err", err)
 		} else {
 			kind := switchKind(ch.reason, cause)
 			if none {
 				kind = api.SwitchFail
 			}
-			c.recordRouteSwitchLocked(r.Name, c.targetNameLocked(cur), c.targetNameLocked(ch.tag), kind, reason)
+			c.recordRouteSwitchLocked(r.Name, c.targetNameLocked(cur), c.targetNameLocked(ch.tag), kind, reason, report)
 		}
 		c.mu.Unlock()
 	}
 }
 
-func (c *Controller) recordRouteSwitchLocked(route, from, to, kind, reason string) {
-	c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: from, To: to, Kind: kind, Reason: "«" + route + "» · " + reason})
-	slog.Info("маршрут: изменено направление новых соединений, открытые и TUN не тронуты",
-		"route", route, "from", from, "to", to, "reason", reason)
+func (c *Controller) recordRouteSwitchLocked(route, from, to, kind, reason string, report *engine.Closure) {
+	c.recordHandoverLocked(api.SwitchEvent{At: time.Now(), From: from, To: to, Kind: kind, Reason: "«" + route + "» · " + reason}, report)
 }
 
 // routeTagsLocked — серверы, на которых сейчас стоят маршруты (без запасных вариантов).
@@ -251,6 +256,15 @@ func validID(id string) bool {
 func (c *Controller) DeleteRoute(id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	var removed *sourceTarget
+	if c.e != nil && c.s.Mode == api.ModeRoutes {
+		for _, r := range c.sourceTargetsLocked() {
+			if r.balancer == xconf.RouteTag(id) {
+				removed = &r
+				break
+			}
+		}
+	}
 	n := len(c.s.Routes)
 	c.s.Routes = slices.DeleteFunc(c.s.Routes, func(x api.Route) bool { return x.ID == id })
 	if len(c.s.Routes) == n {
@@ -258,7 +272,7 @@ func (c *Controller) DeleteRoute(id string) error {
 	}
 	delete(c.pends, id)
 	c.s.Normalize() // остальные программы и прокси, если шли этим маршрутом
-	return c.routesChangedLocked()
+	return c.routesChangedWithRemovalLocked(removed)
 }
 
 // MoveRoute сдвигает маршрут в списке на dir позиций.
@@ -300,16 +314,31 @@ func (c *Controller) SetRestRoutes(rest, proxy string) error {
 
 // routesChangedLocked сохраняет маршруты и в режиме «Маршруты» применяет их на ходу.
 func (c *Controller) routesChangedLocked() error {
+	return c.routesChangedWithRemovalLocked(nil)
+}
+
+func (c *Controller) routesChangedWithRemovalLocked(removed *sourceTarget) error {
 	if err := c.saveLocked(); err != nil {
 		return err
 	}
 	if c.e == nil || c.s.Mode != api.ModeRoutes {
 		return nil
 	}
-	if err := c.applyRoutesLocked(); err != nil {
+	before := c.sourceTargetsLocked()
+	changes, err := c.applyRoutesLocked()
+	if err != nil {
 		return fmt.Errorf("маршруты не применились: %w", err)
 	}
-	c.presetRoutesLocked(c.e)
+	// Предварительный выбор меняет цель до фонового замера, который уже
+	// увидит новое значение и не запишет эту смену.
+	for _, old := range before {
+		if report := changes[old.balancer]; report != nil && old.tag != "" {
+			c.recordRouteSwitchLocked(old.route, old.name, c.targetNameLocked(c.e.RouteTarget(old.balancer)), api.SwitchSettings, "изменены маршруты", report)
+		}
+	}
+	if removed != nil {
+		c.recordRouteSwitchLocked(removed.route, removed.name, "маршрут удалён", api.SwitchSettings, "удалён маршрут", changes[removed.balancer])
+	}
 	slog.Info("маршруты применены без переподключения", "routes", c.routeSummaryLocked())
 	c.resetSelectionLocked()
 	go c.reselect(c.selectionLocked(), "изменены маршруты", false)
@@ -364,24 +393,4 @@ func (c *Controller) routeTargetsLocked(e *engine.Engine, tags map[string]string
 		targets[btag] = target
 	}
 	return targets
-}
-
-func (c *Controller) presetRoutesLocked(e *engine.Engine) {
-	if c.s.Mode != api.ModeRoutes {
-		return
-	}
-	tags := map[string]string{}
-	for _, t := range e.Tags() {
-		if p, ok := e.Profile(t); ok {
-			tags[p.ID()] = t
-		}
-	}
-	for btag, target := range c.routeTargetsLocked(e, tags) {
-		if e.RouteTarget(btag) == target {
-			continue
-		}
-		if err := e.UseRoute(btag, target); err != nil {
-			slog.Warn("маршрут: сервер до проверки не выбран", "route", btag, "err", err)
-		}
-	}
 }

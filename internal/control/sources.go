@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,7 @@ import (
 
 // Источники серверов: подписки и серверы по ссылке, как вкладка «Источники»
 // в Android-версии. Любое изменение доходит до ядра через SyncServers:
-// TUN и открытые соединения не трогаются.
+// TUN сохраняется, потоки закрываются при смене цели маршрута.
 
 // entry — сервер с источником; off — почему не используется.
 type entry struct {
@@ -184,29 +185,56 @@ func (c *Controller) applyLocked(blocksChanged bool) (engine.Diff, error) {
 			}
 		}
 	}
-	var d engine.Diff
-	var err error
+	var preferred, fallback string
+	var targets map[string]string
 	if c.s.Mode == api.ModePriority {
-		preferred := c.priorityReplacementLocked()
-		d, err = c.e.SyncServersWithTarget(usable, preferred, fallbackTarget(c.s.PriorityFallback))
-	} else {
-		d, err = c.e.SyncServers(usable)
+		preferred, fallback = c.priorityReplacementLocked(), fallbackTarget(c.s.PriorityFallback)
+	} else if c.s.Mode == api.ModeRoutes {
+		// Теги новым профилям выдаст ядро. До синхронизации выбираем по ID.
+		ids := make(map[string]string, len(usable))
+		for _, p := range usable {
+			ids[p.ID()] = p.ID()
+		}
+		targets = c.routeTargetsLocked(c.e, ids)
 	}
+	oldServers := map[string]retiredServer{}
+	for _, tag := range c.e.Tags() {
+		if p, ok := c.e.Profile(tag); ok {
+			oldServers[tag] = retiredServer{id: p.ID(), name: p.Name}
+		}
+	}
+	reports := engine.Changes{}
+	d, err := c.e.SyncTargets(usable, preferred, fallback, targets, reports)
 	if err != nil {
 		return d, err
 	}
-	// Учитываем только окончательную цель маршрута, без временной блокировки в SyncServers.
-	c.presetRoutesLocked(c.e)
+	// Удалённый профиль больше не перечисляется в Tags, но его счётчики
+	// остаются в Xray. Забираем их после завершения старых соединений.
+	if d.Removed > 0 && c.smp != nil {
+		if c.smp.retired == nil {
+			c.smp.retired = map[string]retiredServer{}
+		}
+		for tag, server := range oldServers {
+			if _, keep := c.e.Profile(tag); keep {
+				continue
+			}
+			for _, old := range before {
+				if old.tag == tag {
+					server.reports = append(server.reports, reports[cmp.Or(old.balancer, xconf.BalancerTag)])
+				}
+			}
+			c.smp.retired[tag] = server
+		}
+	}
 	const reason = "изменился список серверов"
 	for _, old := range before {
 		if old.balancer != "" {
 			if tag := c.e.RouteTarget(old.balancer); tag != old.tag {
-				c.recordRouteSwitchLocked(old.route, old.name, c.targetNameLocked(tag), api.SwitchSettings, reason)
+				c.recordRouteSwitchLocked(old.route, old.name, c.targetNameLocked(tag), api.SwitchSettings, reason, reports[old.balancer])
 			}
 		} else if tag := c.e.Current(); tag != old.tag {
 			to := c.targetNameLocked(tag)
-			c.recordServerSwitchLocked(old.name, to, api.SwitchSettings, reason)
-			slog.Info("переключение: изменился список серверов", "from", old.name, "to", to)
+			c.recordServerSwitchLocked(old.name, to, api.SwitchSettings, reason, reports[xconf.BalancerTag])
 		}
 	}
 	if d.Added+d.Removed > 0 {

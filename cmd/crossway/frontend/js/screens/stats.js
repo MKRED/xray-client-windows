@@ -167,7 +167,8 @@ const kindCls = {fail:'r', slow:'r', freeze:'r', network:'y', faster:'g', priori
 function switches(){
   const d = S.stats; if (!d) return cardHead('Переключения') + loading();
   const list = d.switches, all = S.statsAll?.sw;
-  return cardHead('Переключения', list.length ? 'всего ' + list.length : '') + (list.length ? (all ? list : list.slice(0, 5)).map(e =>
+  const changes = list.filter(e => e.kind !== 'network' && e.kind !== 'connect').length;
+  return cardHead('Переключения', list.length ? 'смен · ' + changes : '') + (list.length ? (all ? list : list.slice(0, 5)).map(e =>
     `<div class="sw-it"><span class="tm">${when(e.at)}</span><div class="grow col2"><div>${e.kind==='connect' ? 'Подключение · ' + esc(e.to) : e.kind==='network' ? esc(e.to) : `${esc(e.from || '—')} → ${esc(e.to)}`}</div>
       <span class="why ${kindCls[e.kind] ?? ''}">${esc(e.reason)}</span></div></div>`).join('') +
     (list.length > 5 ? `<button class="lnk more" data-statsall="sw">${all ? 'Свернуть' : `Показать все (${list.length})`}</button>` : '')

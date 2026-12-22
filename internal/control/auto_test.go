@@ -74,11 +74,28 @@ func TestBetterInGroup(t *testing.T) {
 	}
 }
 
-// Главное требование 0.3: служба сама уходит с медленного сервера на быстрый, а открытое
-// соединение (PuTTY) продолжает жить. Вместо TUN — локальный прокси, задержку серверов
-// задаёт прокладка перед каждым сервером Shadowsocks.
-func TestAutoSwitchKeepsOpenConnection(t *testing.T) {
+// Ждём именно завершения потока. Тайм-аут означал бы зависшее соединение.
+func requireClosed(t *testing.T, c net.Conn) {
+	t.Helper()
+	if err := c.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	n, err := c.Read(make([]byte, 1))
+	if timeout, ok := err.(net.Error); err == nil || n != 0 || ok && timeout.Timeout() {
+		t.Fatalf("ожидалось закрытие соединения, n=%d, err=%v", n, err)
+	}
+}
 
+func openEcho(t *testing.T, port int, echo string) net.Conn {
+	t.Helper()
+	conn := socks(t, port, echo)
+	t.Cleanup(func() { conn.Close() })
+	echoLine(t, conn, bufio.NewReader(conn), "connected")
+	return conn
+}
+
+// Задержку задаёт прокладка перед каждым сервером Shadowsocks.
+func TestAutoSwitchClosesOldConnection(t *testing.T) {
 	echo := echoServer(t)
 	portA, portB := freePort(t), freePort(t)
 	srv := ssServers(t, portA, portB)
@@ -124,7 +141,8 @@ func TestAutoSwitchKeepsOpenConnection(t *testing.T) {
 	if st.Switch == nil || st.Switch.From != "A" || st.Switch.To != "B" || !strings.HasPrefix(st.Switch.Reason, "быстрее на") {
 		t.Fatalf("switch: %+v", st.Switch)
 	}
-	echoLine(t, putty, rd, "after auto switch")
+	requireClosed(t, putty)
+	onB := openEcho(t, s.ProxyPort, echo)
 
 	// B упал: проверка текущего замечает и сразу проверяет все — обратно на A
 	slowB.Store(-1) // прокладка B закрывает соединения
@@ -132,7 +150,8 @@ func TestAutoSwitchKeepsOpenConnection(t *testing.T) {
 	if r := c.Status().Switch.Reason; r != "не отвечал" {
 		t.Fatalf("reason %q", r)
 	}
-	echoLine(t, putty, rd, "after fail switch")
+	requireClosed(t, onB)
+	onA := openEcho(t, s.ProxyPort, echo)
 
 	// Ручной выбор переводит в «Вручную», и служба больше не переключает сама
 	slowB.Store(0)
@@ -142,6 +161,7 @@ func TestAutoSwitchKeepsOpenConnection(t *testing.T) {
 	if c.Status().Settings.Mode != api.ModeManual {
 		t.Fatal("ручной выбор → режим «Вручную»")
 	}
+	requireClosed(t, onA)
 	slowB.Store(400)
 	time.Sleep(time.Second)
 	if c.Status().Current != ids["B"] {
@@ -153,7 +173,7 @@ func TestAutoSwitchKeepsOpenConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "«Быстрый» снова на A", func() bool { return c.Status().Current == ids["A"] })
-	echoLine(t, putty, rd, "at end")
+	openEcho(t, s.ProxyPort, echo)
 
 	// Через ipc
 	raw, _ := json.Marshal(map[string]string{"mode": "manual"})

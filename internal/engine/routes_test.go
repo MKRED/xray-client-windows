@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,14 +12,17 @@ import (
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
-// Режим «Маршруты» на ходу: у маршрута свой сервер, смена сервера маршрута, новый маршрут
-// и запасной «без интернета» не рвут уже открытые соединения. Программа определяется
-// по процессу: здесь это сам тест, который ходит через локальный прокси.
-func TestRoutesKeepOpenConnections(t *testing.T) {
+// Два маршрута по очереди получают соединения одного процесса. Даже при
+// общем сервере смена цели одного маршрута не должна затрагивать другой.
+func TestRoutesCloseOnlyChangedRoute(t *testing.T) {
 	echo := startEcho(t)
-	portA, portB, proxyPort := freePort(t), freePort(t), freePort(t)
+	portA, portB := freePort(t), freePort(t)
+	for portB == portA {
+		portB = freePort(t)
+	}
 	srv := startSSServers(t, portA, portB)
 	defer srv.Close()
+	proxyPort := freePort(t)
 	ss := func(port int, name string) links.Profile {
 		p, err := links.Parse(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#%s", port, name))
 		if err != nil {
@@ -29,11 +30,9 @@ func TestRoutesKeepOpenConnections(t *testing.T) {
 		}
 		return p
 	}
-	self, _ := os.Executable()
-	me := filepath.Base(self)
-
-	// Сначала маршрутов нет, остальные клиенты прокси — маршрут «r-web»
-	routes := &xconf.Routes{List: []xconf.Route{{Tag: "r-web", Apps: []string{"chrome.exe"}}}, Proxy: "r-web"}
+	// Выбираем маршрут по входу прокси, чтобы проверка изоляции не зависела
+	// от поиска процесса в ОС при повторном использовании исходного порта.
+	routes := &xconf.Routes{List: []xconf.Route{{Tag: "r-web"}}, Proxy: "r-web"}
 	e, err := Start(xconf.Options{ProxyPort: proxyPort, Routes: routes}, []links.Profile{ss(portA, "A"), ss(portB, "B")})
 	if err != nil {
 		t.Fatal(err)
@@ -59,38 +58,36 @@ func TestRoutesKeepOpenConnections(t *testing.T) {
 	r1 := bufio.NewReader(c1)
 	through("srv-1", func() { roundTrip(t, c1, r1, "proxy rest") })
 
-	// 1. Сервер маршрута сменился: старое соединение остаётся на A, новое идёт через B
+	// 1. Сервер маршрута сменился: старое соединение закрыто, новое идёт через B
 	if err := e.UseRoute("r-web", "srv-2"); err != nil {
 		t.Fatal(err)
 	}
-	through("srv-1", func() { roundTrip(t, c1, r1, "old after route switch") })
+	requireClosed(t, c1)
 	c2 := socksDial(t, proxyPort, echo)
 	defer c2.Close()
 	r2 := bufio.NewReader(c2)
 	through("srv-2", func() { roundTrip(t, c2, r2, "new after route switch") })
 
-	// 2. Новый маршрут с этой программой — свой балансировщик добавляется на ходу
-	routes2 := &xconf.Routes{List: []xconf.Route{routes.List[0], {Tag: "r-me", Apps: []string{me}}}, Proxy: "r-web"}
-	if err := e.SetRoutes(routes2); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.UseRoute("r-me", "srv-1"); err != nil {
+	// 2. Новые подключения прокси идут в созданный на ходу маршрут.
+	routes2 := &xconf.Routes{List: []xconf.Route{routes.List[0], {Tag: "r-me"}}, Proxy: "r-me"}
+	if err := e.SetRoutesWithTargets(routes2, map[string]string{"r-me": "srv-2"}); err != nil {
 		t.Fatal(err)
 	}
 	through("srv-2", func() { roundTrip(t, c2, r2, "old after new route") })
 	c3 := socksDial(t, proxyPort, echo)
 	defer c3.Close()
 	r3 := bufio.NewReader(c3)
-	through("srv-1", func() { roundTrip(t, c3, r3, "own route") })
+	through("srv-2", func() { roundTrip(t, c3, r3, "own route") })
 
-	// 3. Рабочих серверов нет — «без интернета»: новые соединения не проходят, открытые живы
+	// 3. Рабочих серверов нет — «без интернета»: новые соединения не проходят, потоки другого маршрута живы
 	if err := e.UseRoute("r-me", xconf.BlockTag); err != nil {
 		t.Fatal(err)
 	}
 	if err := tryRoundTrip(proxyPort, echo); err == nil {
 		t.Fatal("маршрут без интернета пропустил новое соединение")
 	}
-	roundTrip(t, c3, r3, "old after block")
+	requireClosed(t, c3)
+	through("srv-2", func() { roundTrip(t, c2, r2, "other route still alive") })
 	if err := e.UseRoute("r-me", xconf.DirectTag); err != nil {
 		t.Fatal(err)
 	}
@@ -98,24 +95,36 @@ func TestRoutesKeepOpenConnections(t *testing.T) {
 		t.Fatal("напрямую:", err)
 	}
 
+	direct := socksDial(t, proxyPort, echo)
+	defer direct.Close()
+	roundTrip(t, direct, bufio.NewReader(direct), "direct")
+	if err := e.UseRoute("r-me", "srv-1"); err != nil {
+		t.Fatal(err)
+	}
+	requireClosed(t, direct)
+	restored := socksDial(t, proxyPort, echo)
+	defer restored.Close()
+	through("srv-1", func() { roundTrip(t, restored, bufio.NewReader(restored), "restored") })
+	if err := e.UseRoute("r-web", "srv-2"); err != nil {
+		t.Fatal(err)
+	}
+	through("srv-2", func() { roundTrip(t, c2, r2, "same target") })
+
 	// 4. Тот же маршрут удалили и вернули — балансировщик не создаётся второй раз
 	if err := e.SetRoutes(routes); err != nil {
 		t.Fatal(err)
 	}
+	requireClosed(t, restored)
+	roundTrip(t, c2, r2, "unaffected by removal")
 	if err := e.SetRoutes(routes2); err != nil {
 		t.Fatal(err)
 	}
 
-	// 5. Обратно в обычный режим: всё через «proxy», открытые соединения живы
+	// 5. Обратно в обычный режим.
 	if err := e.SetRoutes(nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		c net.Conn
-		r *bufio.Reader
-	}{{c1, r1}, {c2, r2}, {c3, r3}} {
-		roundTrip(t, c.c, c.r, "after routes off")
-	}
+	requireClosed(t, c2)
 	c4 := socksDial(t, proxyPort, echo)
 	defer c4.Close()
 	through(e.Current(), func() { roundTrip(t, c4, bufio.NewReader(c4), "plain mode") })

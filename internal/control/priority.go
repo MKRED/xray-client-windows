@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mkred/xray-client-windows/internal/api"
+	"github.com/mkred/xray-client-windows/internal/engine"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
@@ -380,16 +381,12 @@ func (c *Controller) resetPending(key string) {
 }
 
 // presetPriorityLocked исключает выбор сервера вне блоков на время проверки.
-func (c *Controller) presetPriorityLocked() error {
-	cur := c.e.Current()
+func (c *Controller) presetPriorityLocked() (*engine.Closure, error) {
 	target := c.tagByIDLocked(c.priorityReplacementLocked())
 	if target == "" {
 		target = fallbackTarget(c.s.PriorityFallback)
 	}
-	if cur == target {
-		return nil
-	}
-	return c.e.Use(target)
+	return c.e.SwitchRoute(xconf.BalancerTag, target)
 }
 
 // SetPriorityFallback меняет запасное действие, в том числе при уже наступившем отказе.
@@ -412,10 +409,11 @@ func (c *Controller) SetPriorityFallback(fallback string) error {
 		c.resetSelectionLocked()
 		from, to := c.e.Current(), fallbackTarget(fallback)
 		if (from == xconf.BlockTag || from == xconf.DirectTag) && from != to {
-			if err := c.e.Use(to); err != nil {
+			report, err := c.e.SwitchRoute(xconf.BalancerTag, to)
+			if err != nil {
 				return err
 			}
-			c.recordServerSwitchLocked(c.targetNameLocked(from), c.targetNameLocked(to), api.SwitchSettings, "изменено запасное действие")
+			c.recordServerSwitchLocked(c.targetNameLocked(from), c.targetNameLocked(to), api.SwitchSettings, "изменено запасное действие", report)
 		}
 		go c.reselect(c.selectionLocked(), "изменено запасное действие", false)
 	}
@@ -490,11 +488,12 @@ func (c *Controller) blocksChangedLocked() error {
 	if c.e != nil && c.s.Mode == api.ModePriority {
 		c.resetSelectionLocked()
 		from := c.e.Current()
-		if err := c.presetPriorityLocked(); err != nil {
+		report, err := c.presetPriorityLocked()
+		if err != nil {
 			return err
 		}
 		if to := c.e.Current(); from != to {
-			c.recordServerSwitchLocked(c.targetNameLocked(from), c.targetNameLocked(to), api.SwitchSettings, "изменены блоки · новый выбор")
+			c.recordServerSwitchLocked(c.targetNameLocked(from), c.targetNameLocked(to), api.SwitchSettings, "изменены блоки · новый выбор", report)
 		}
 		go c.reselect(c.selectionLocked(), "изменены блоки", false)
 	}

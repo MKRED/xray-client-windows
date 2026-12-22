@@ -250,7 +250,7 @@ func betterInGroup(cur, best string, delays map[string]int, sc scorer) *choice {
 	return nil
 }
 
-// reselect выбирает сервер по режиму и переключает на него новые соединения.
+// reselect выбирает сервер по режиму и при смене цели закрывает прежние соединения.
 // cause — внеплановая причина (смена режима); first — сразу после подключения.
 func (c *Controller) reselect(sel selection, cause string, first bool) {
 	c.selMu.Lock()
@@ -296,13 +296,12 @@ func (c *Controller) reselect(sel selection, cause string, first bool) {
 	if cause != "" {
 		reason = cause + " · " + reason
 	}
-	if err := e.Use(ch.tag); err != nil {
+	report, err := e.SwitchRoute(xconf.BalancerTag, ch.tag)
+	if err != nil {
 		slog.Warn("автовыбор: не переключился", "err", err)
 		return
 	}
-	c.recordServerSwitchLocked(c.targetNameLocked(cur), c.targetNameLocked(ch.tag), switchKind(ch.reason, cause), reason)
-	slog.Info("автовыбор: новые соединения идут через другой сервер, открытые и TUN не тронуты",
-		"mode", sel.mode, "from", c.sw.From, "to", c.sw.To, "reason", reason)
+	c.recordServerSwitchLocked(c.targetNameLocked(cur), c.targetNameLocked(ch.tag), switchKind(ch.reason, cause), reason, report)
 }
 
 func (c *Controller) name(e *engine.Engine, tag string) string {
@@ -322,13 +321,10 @@ func (c *Controller) SetMode(mode string) error {
 	if c.s.Mode == mode {
 		return nil
 	}
-	fromRoutes, err := c.changeModeLocked(mode)
-	if err != nil {
-		return err
-	}
+	tag := ""
+	kind, reason := api.SwitchManual, "восстановлен ручной выбор"
 	if c.e != nil && mode == api.ModeManual {
-		tag := c.tagByIDLocked(c.s.Selected)
-		kind, reason := api.SwitchManual, "восстановлен ручной выбор"
+		tag = c.tagByIDLocked(c.s.Selected)
 		if tag == "" {
 			// Как при подключении: берём первый доступный, сохраняя прежний выбор.
 			if tags := c.e.Tags(); len(tags) > 0 {
@@ -336,11 +332,9 @@ func (c *Controller) SetMode(mode string) error {
 			}
 			kind, reason = api.SwitchSettings, "первый доступный сервер в ручном режиме"
 		}
-		if tag != "" {
-			if err := c.useManualLocked(tag, fromRoutes, kind, reason); err != nil {
-				return err
-			}
-		}
+	}
+	if err := c.changeModeLocked(mode, tag, kind, reason); err != nil {
+		return err
 	}
 	if err := c.saveLocked(); err != nil {
 		return err
@@ -353,44 +347,70 @@ func (c *Controller) SetMode(mode string) error {
 
 // changeModeLocked общий для смены режима и выбора сервера вручную.
 // При выходе из «Маршрутов» запоминаем реальные цели до замены правил.
-func (c *Controller) changeModeLocked(mode string) (string, error) {
+func (c *Controller) changeModeLocked(mode, manualTag, kind, reason string) error {
 	was := c.s.Mode
-	if mode == was {
-		return "", nil
+	changed := was != mode
+	if !changed && manualTag == "" {
+		return nil
 	}
-	var fromRoutes string
-	if was == api.ModeRoutes && mode == api.ModeManual && c.e != nil {
-		fromRoutes = c.routeSummaryLocked()
-	}
-	// До замены правил и проверки в сети у общего балансировщика уже должна
-	// быть допустимая цель. Прямой доступ не переносим в другой режим.
-	if c.e != nil && mode == api.ModePriority {
-		if err := c.presetPriorityLocked(); err != nil {
-			return "", err
+	e := c.e
+	var from string
+	var reports []*engine.Closure
+	if e != nil {
+		from = c.targetNameLocked(e.Current())
+		if was == api.ModeRoutes {
+			from = c.routeSummaryLocked()
 		}
-	} else if c.e != nil && was == api.ModePriority && c.e.Current() == xconf.DirectTag {
-		if err := c.e.Use(xconf.BlockTag); err != nil {
-			return "", err
+		var report *engine.Closure
+		var err error
+		switch {
+		case manualTag != "":
+			report, err = e.SwitchRoute(xconf.BalancerTag, manualTag)
+		case mode == api.ModePriority:
+			report, err = c.presetPriorityLocked()
+		case was == api.ModePriority && mode != api.ModeRoutes && e.Current() == xconf.DirectTag:
+			report, err = e.SwitchRoute(xconf.BalancerTag, xconf.BlockTag)
+		}
+		if err != nil {
+			return err
+		}
+		if report != nil {
+			reports = append(reports, report)
 		}
 	}
 	c.s.Mode = mode
-	if was == api.ModeRoutes || mode == api.ModeRoutes {
-		if err := c.applyRoutesLocked(); err != nil {
+	routesChanged := changed && (was == api.ModeRoutes || mode == api.ModeRoutes)
+	if routesChanged && e != nil {
+		changes, err := c.applyRoutesLocked()
+		if err != nil {
 			c.s.Mode = was
-			return "", fmt.Errorf("режим не сменился: %w", err)
+			return fmt.Errorf("режим не сменился: %w", err)
 		}
-		if c.e != nil {
-			c.presetRoutesLocked(c.e)
+		for _, r := range changes {
+			reports = append(reports, r)
+		}
+		if mode == api.ModeRoutes && e.Current() == xconf.DirectTag {
+			if err := e.Use(xconf.BlockTag); err != nil {
+				return err
+			}
 		}
 	}
-	c.resetSelectionLocked()
-	c.sw = nil
-	if mode == api.ModeRoutes && c.e != nil {
-		slog.Info("режим выбора сервера", "mode", mode, "routes", c.routeSummaryLocked())
-	} else {
+	if changed {
+		c.resetSelectionLocked()
 		slog.Info("режим выбора сервера", "mode", mode)
 	}
-	return fromRoutes, nil
+	c.sw = nil
+	if e != nil && (routesChanged || len(reports) > 0) {
+		to := c.targetNameLocked(e.Current())
+		if mode == api.ModeRoutes {
+			to = c.routeSummaryLocked()
+		}
+		if mode != api.ModeManual {
+			kind, reason = api.SwitchSettings, "изменён режим выбора"
+		}
+		c.recordHandoverLocked(api.SwitchEvent{At: time.Now(), From: from, To: to, Kind: kind, Reason: reason}, reports...)
+	}
+	return nil
 }
 
 // SetBypassRu включает обход российских сайтов на лету. Базы при необходимости

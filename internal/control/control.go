@@ -71,10 +71,12 @@ type Controller struct {
 	// «Приоритет» и маршруты: блок выше, который ждёт подтверждения (ключ "" — «Приоритет»,
 	// иначе id маршрута)
 	pends      map[string]pend
-	stats      map[string][]pingBucket // проверки по часам, по id сервера
-	hist       history                 // остальная статистика (stats.go)
-	smp        *sampler                // скорость и трафик текущего подключения
-	statsDirty bool                    // есть несохранённая статистика
+	stats      map[string][]pingBucket                    // проверки по часам, по id сервера
+	hist       history                                    // остальная статистика (stats.go)
+	pending    map[*api.ConnectionCount][]*engine.Closure // завершения в истории переключений
+	smp        *sampler                                   // скорость и трафик текущего подключения
+	saveMu     sync.Mutex                                 // сериализует запись stats.json через один временный файл
+	statsDirty bool                                       // есть несохранённая статистика
 
 	// «Качество» (quality.go)
 	run   *speedRun       // идущий тест скорости
@@ -223,12 +225,16 @@ func (c *Controller) Connect(ctx context.Context) error {
 		Split: s.Split, Apps: s.Apps, BlockQuic: s.BlockQuic, BypassRu: s.BypassRu && geo.Have(c.dir), Routes: c.routesLocked()}
 	start := time.Now()
 	tags := map[string]string{}
-	if s.Mode == api.ModeRoutes || s.Mode == api.ModePriority {
-		for i, p := range profiles {
-			tags[p.ID()] = xconf.ServerTag(i + 1)
+	for i, p := range profiles {
+		tags[p.ID()] = xconf.ServerTag(i + 1)
+		if p.Key() == s.Selected {
+			tags[s.Selected] = xconf.ServerTag(i + 1)
 		}
 	}
 	targets := c.routeTargetsLocked(nil, tags)
+	if tag := tags[s.Selected]; tag != "" && s.Mode != api.ModeRoutes {
+		targets = map[string]string{xconf.BalancerTag: tag}
+	}
 	if s.Mode == api.ModePriority {
 		target := cmp.Or(tags[c.priorityReplacementLocked()], fallbackTarget(s.PriorityFallback))
 		targets = map[string]string{xconf.BalancerTag: target}
@@ -246,9 +252,7 @@ func (c *Controller) Connect(ctx context.Context) error {
 	if s.Tun {
 		c.setLanLocked(s.LanDirect)
 	}
-	if tag := c.tagByIDLocked(s.Selected); s.Mode != api.ModePriority && tag != "" {
-		e.Use(tag)
-	}
+
 	started := slog.With("servers", len(profiles), "tun", s.Tun, "proxy", port, "proxyAuth", user != "",
 		"mode", s.Mode, "bypassRu", o.BypassRu, "took", logx.Since(start))
 	var to string
@@ -340,9 +344,30 @@ func (c *Controller) Disconnect() {
 	c.mu.Lock()
 	was := c.e != nil
 	c.stopLocked()
+	// Ядро уже остановлено. Даём последним Dispatch вернуть управление
+	// до сохранения, не задерживая другие команды или сам переход.
+	var pending []*engine.Closure
+	for _, batch := range c.pending {
+		pending = append(pending, batch...)
+	}
 	c.state, c.err = "off", ""
 	c.mu.Unlock()
 	if was {
+		if len(pending) > 0 {
+			timeout := time.NewTimer(250 * time.Millisecond)
+			defer timeout.Stop()
+		wait:
+			for _, r := range pending {
+				if r == nil {
+					continue
+				}
+				select {
+				case <-r.Done():
+				case <-timeout.C:
+					break wait
+				}
+			}
+		}
 		c.saveStats()
 	}
 }
@@ -357,6 +382,7 @@ func (c *Controller) stopLocked() {
 		c.run.cancel()
 		c.run = nil
 	}
+	c.collectTrafficLocked(time.Now(), false)
 	c.e.Close()
 	c.e = nil
 	slog.Info("ядро остановлено")
@@ -385,7 +411,7 @@ func (c *Controller) nameLocked(tag string) string {
 	return tag
 }
 
-// Use переключает новые соединения на сервер id. Открытые соединения и TUN не трогаются.
+// Use меняет сервер без пересоздания TUN. При смене цели старые соединения закрываются.
 // Без запущенного ядра просто запоминает выбор.
 func (c *Controller) Use(id string) error {
 	c.mu.Lock()
@@ -403,38 +429,19 @@ func (c *Controller) Use(id string) error {
 	if found.off != "" {
 		return errors.New("сервер выключен; включите его во вкладке «Источники»")
 	}
-	// Выбор сервера вручную переводит в режим «Вручную», как в Android-версии
-	fromRoutes, err := c.changeModeLocked(api.ModeManual)
-	if err != nil {
-		return err
-	}
+	// При выходе из «Маршрутов» назначаем общую цель до снятия правил.
+	tag := ""
 	if c.e != nil {
-		tag := c.tagByIDLocked(id)
+		tag = c.tagByIDLocked(id)
 		if tag == "" {
 			return errors.New("сервер ещё не в ядре, попробуйте через секунду")
 		}
-		if err := c.useManualLocked(tag, fromRoutes, api.SwitchManual, "выбран вручную"); err != nil {
-			return err
-		}
+	}
+	if err := c.changeModeLocked(api.ModeManual, tag, api.SwitchManual, "выбран вручную"); err != nil {
+		return err
 	}
 	c.s.Selected = id
 	return c.saveLocked()
-}
-
-// useManualLocked применяет ручной выбор сразу, в том числе при возврате из другого режима.
-func (c *Controller) useManualLocked(tag, fromRoutes, kind, reason string) error {
-	from := c.e.Current()
-	if err := c.e.Use(tag); err != nil {
-		return err
-	}
-	c.sw = nil
-	if fromRoutes != "" || from != tag {
-		fromName, to := cmp.Or(fromRoutes, c.targetNameLocked(from)), c.nameLocked(tag)
-		slog.Info("переключение: выбран сервер для новых соединений, открытые и TUN не тронуты",
-			"from", fromName, "to", to, "reason", reason)
-		c.recordSwitchLocked(api.SwitchEvent{At: time.Now(), From: fromName, To: to, Kind: kind, Reason: reason})
-	}
-	return nil
 }
 
 // SetSplit меняет раздельное туннелирование без переподключения.
@@ -652,7 +659,7 @@ func (c *Controller) SaveSettings(ctx context.Context, n Settings) (restarted bo
 	if old.Metric != n.Metric {
 		slog.Info("оценка серверов", "metric", n.Metric)
 	}
-	// Сменилась оценка или её шкала — сразу выбор заново (только новые соединения)
+	// Сменилась оценка или её шкала — сразу выбор заново
 	if on && n.Mode != api.ModeManual && (old.Metric != n.Metric ||
 		n.Metric == api.MetricQuality && (old.QSpeedMax != n.QSpeedMax || old.QPingFull != n.QPingFull || old.QPingZero != n.QPingZero)) {
 		c.resetSelectionLocked()
@@ -1051,9 +1058,15 @@ func (c *Controller) CancelUpdate() {
 func (c *Controller) updateDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	c.mu.Lock()
 	e := c.e
-	tag := ""
+	tag, balancer := "", ""
 	if e != nil {
 		tag = c.updateTagLocked(e)
+		if c.s.UpdateViaVPN {
+			balancer = xconf.BalancerTag
+			if c.s.Mode == api.ModeRoutes {
+				balancer = xconf.RouteTag(c.s.UpdateRoute)
+			}
+		}
 	}
 	c.mu.Unlock()
 	if e == nil {
@@ -1064,6 +1077,9 @@ func (c *Controller) updateDial(ctx context.Context, network, addr string) (net.
 	}
 	if tag == xconf.BlockTag {
 		return nil, errors.New("выбранный маршрут блокирует обновления без активного сервера")
+	}
+	if balancer != "" {
+		return e.DialRoute(ctx, balancer, network, addr)
 	}
 	return e.Dial(ctx, tag, network, addr)
 }

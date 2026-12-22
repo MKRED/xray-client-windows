@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -47,10 +48,10 @@ type Engine struct {
 	servers map[string]links.Profile // тег → профиль
 	nextID  int
 	started time.Time
-	routes  []string              // теги правил RouteRules в ядре
-	gen     int                   // поколение этих правил
-	self    map[string]*selfCount // тег → трафик самой службы: пинг, тест скорости, обновления
-	bal     map[string]bool       // балансировщики маршрутов, уже созданные в ядре
+	routes  []string                  // теги правил RouteRules в ядре
+	gen     int                       // поколение этих правил
+	self    map[string]*selfCount     // тег → трафик самой службы: пинг, тест скорости, обновления
+	bal     map[string]*routeOutbound // балансировщики маршрутов, уже созданные в ядре
 }
 
 // Start запускает ядро со всеми серверами. Первый сервер становится текущим.
@@ -61,10 +62,7 @@ func Start(o xconf.Options, profiles []links.Profile) (*Engine, error) {
 // StartWithRoutes задаёт цели до открытия входящих соединений.
 // Маршруты без указанной цели закрыты до назначения серверов службой.
 func StartWithRoutes(o xconf.Options, profiles []links.Profile, targets map[string]string) (*Engine, error) {
-	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*selfCount{}, bal: map[string]bool{}}
-	for _, t := range o.Routes.Balancers() {
-		e.bal[t] = true
-	}
+	e := &Engine{opts: o, servers: map[string]links.Profile{}, nextID: 1, self: map[string]*selfCount{}, bal: map[string]*routeOutbound{}}
 	for _, p := range profiles {
 		e.servers[xconf.ServerTag(e.nextID)] = p
 		e.nextID++
@@ -86,22 +84,21 @@ func StartWithRoutes(o xconf.Options, profiles []links.Profile, targets map[stri
 	e.ohm = inst.GetFeature(outbound.ManagerType()).(outbound.Manager)
 	e.started = time.Now()
 	_, e.routes = xconf.TaggedRouteRules(o, 0)
-	target := targets[xconf.BalancerTag]
-	if target == "" && len(profiles) > 0 {
-		target = xconf.ServerTag(1)
-	}
-	if target != "" {
-		if err := e.Use(target); err != nil {
+	for _, b := range append([]string{xconf.BalancerTag}, o.Routes.Balancers()...) {
+		target := targets[b]
+		if target == "" {
+			target = xconf.BlockTag
+			if b == xconf.BalancerTag && len(profiles) > 0 {
+				target = xconf.ServerTag(1)
+			}
+		}
+		h, err := bindRoute(e.ohm, e.router, b, nil)
+		if err != nil {
 			e.Close()
 			return nil, err
 		}
-	}
-	for t := range e.bal {
-		target := targets[t]
-		if target == "" {
-			target = xconf.BlockTag
-		}
-		if err := e.UseRoute(t, target); err != nil {
+		e.bal[b] = h
+		if err := e.UseRoute(b, target); err != nil {
 			e.Close()
 			return nil, err
 		}
@@ -150,51 +147,105 @@ func (e *Engine) Profile(tag string) (links.Profile, bool) {
 	return p, ok
 }
 
-// Current — цель новых соединений: сервер или запасное действие.
-func (e *Engine) Current() string {
-	t, _ := e.router.(routing.BalancerOverrider).GetOverrideTarget(xconf.BalancerTag)
-	return t
-}
+// Current — сервер или запасное действие общего маршрута.
+func (e *Engine) Current() string { return e.RouteTarget(xconf.BalancerTag) }
 
-// Use переключает новые соединения на сервер, BlockTag или DirectTag.
-func (e *Engine) Use(tag string) error {
-	if _, ok := e.Profile(tag); !ok && tag != xconf.BlockTag && tag != xconf.DirectTag {
-		return fmt.Errorf("нет сервера %s", tag)
-	}
-	return e.router.(routing.BalancerOverrider).SetOverrideTarget(xconf.BalancerTag, tag)
-}
+func (e *Engine) Use(tag string) error { return e.UseRoute(xconf.BalancerTag, tag) }
 
-// RouteTarget — куда сейчас идут новые соединения маршрута с балансировщиком btag:
-// тег сервера, DirectTag или BlockTag.
 func (e *Engine) RouteTarget(btag string) string {
-	t, _ := e.router.(routing.BalancerOverrider).GetOverrideTarget(btag)
-	return t
-}
-
-// UseRoute направляет новые соединения маршрута btag на сервер tag, или напрямую
-// (DirectTag), или в никуда (BlockTag). Открытые соединения не трогаются.
-func (e *Engine) UseRoute(btag, tag string) error {
-	if _, ok := e.Profile(tag); !ok && tag != xconf.DirectTag && tag != xconf.BlockTag {
-		return fmt.Errorf("нет сервера %s", tag)
-	}
-	e.mu.Lock()
-	ok := e.bal[btag]
-	e.mu.Unlock()
-	if !ok {
-		return fmt.Errorf("нет маршрута %s", btag)
-	}
-	return e.router.(routing.BalancerOverrider).SetOverrideTarget(btag, tag)
-}
-
-// SetRoutes включает режим «Маршруты» (или выключает, r == nil) и меняет его на ходу:
-// новые маршруты получают свой балансировщик, правила заменяются. TUN и открытые
-// соединения не трогаются.
-func (e *Engine) SetRoutes(r *xconf.Routes) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if r := e.bal[btag]; r != nil {
+		return r.current()
+	}
+	return ""
+}
+
+// UseRoute сначала назначает новую цель, затем отменяет старые соединения
+// только этого маршрута. Повторный выбор той же цели ничего не меняет.
+func (e *Engine) UseRoute(btag, tag string) error {
+	_, err := e.SwitchRoute(btag, tag)
+	return err
+}
+
+// SwitchRoute возвращает подтверждения именно этой смены, nil при повторном выборе.
+func (e *Engine) SwitchRoute(btag, tag string) (*Closure, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.bal[btag]
+	if r == nil || e.inst == nil {
+		return nil, fmt.Errorf("нет маршрута %s", btag)
+	}
+	h, err := e.targetLocked(tag)
+	if err != nil {
+		return nil, err
+	}
+	return r.switchTo(h), nil
+}
+
+func (e *Engine) targetLocked(tag string) (outbound.Handler, error) {
+	if _, ok := e.servers[tag]; !ok && tag != xconf.DirectTag && tag != xconf.BlockTag {
+		return nil, fmt.Errorf("нет сервера %s", tag)
+	}
+	h := e.ohm.GetHandler(tag)
+	if h == nil {
+		return nil, fmt.Errorf("нет исходящего %s", tag)
+	}
+	return h, nil
+}
+
+// SetRoutes меняет набор маршрутов без пересоздания TUN. Закрываем
+// соединения только выведенных из работы маршрутов после замены правил.
+func (e *Engine) SetRoutes(r *xconf.Routes) error {
+	return e.SetRoutesWithTargets(r, nil)
+}
+
+// SetRoutesWithTargets назначает цели новых маршрутов до того, как
+// закрытие прежних соединений заставит приложения переподключиться.
+func (e *Engine) SetRoutesWithTargets(r *xconf.Routes, targets map[string]string) error {
+	_, err := e.ApplyRoutes(r, targets)
+	return err
+}
+
+// Changes сопоставляет балансировщику его собственную группу закрываемых соединений.
+type Changes map[string]*Closure
+
+func (e *Engine) ApplyRoutes(r *xconf.Routes, targets map[string]string) (Changes, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	after := r.Balancers()
+	next := make(map[string]outbound.Handler, len(targets))
+	for b, tag := range targets {
+		if !slices.Contains(after, b) {
+			return nil, fmt.Errorf("нет маршрута %s", b)
+		}
+		h, err := e.targetLocked(tag)
+		if err != nil {
+			return nil, err
+		}
+		next[b] = h
+	}
 	o := e.opts
+	before := o.Routes
 	o.Routes = r
-	return e.setRoutesLocked(o)
+	if err := e.setRoutesLocked(o); err != nil {
+		return nil, err
+	}
+	changes := Changes{}
+	for b, h := range next {
+		if report := e.bal[b].switchTo(h); report != nil {
+			changes[b] = report
+		}
+	}
+	if before == nil && r != nil {
+		changes[xconf.BalancerTag] = e.bal[xconf.BalancerTag].cancelActive()
+	}
+	for _, b := range before.Balancers() {
+		if !slices.Contains(after, b) {
+			changes[b] = e.bal[b].cancelActive()
+		}
+	}
+	return changes, nil
 }
 
 // SetSplit меняет раздельное туннелирование, не трогая TUN и открытые соединения.
@@ -311,14 +362,19 @@ func (e *Engine) setRoutesLocked(o xconf.Options) error {
 	// (удалённый маршрут просто перестаёт получать соединения), а новые идут вместе с правилами.
 	var fresh []string
 	for _, t := range o.Routes.Balancers() {
-		if !e.bal[t] {
+		if e.bal[t] == nil {
 			fresh = append(fresh, t)
 		}
 	}
 	if len(rules) > 0 || len(fresh) > 0 {
 		cfg := xconf.M{"rules": rules}
 		if len(fresh) > 0 {
-			cfg["balancers"] = xconf.Balancers(fresh)[1:]
+			// Пока новый обработчик не привязан, не выбираем случайный сервер.
+			bals := xconf.Balancers(fresh)[1:]
+			for _, b := range bals {
+				b.(xconf.M)["selector"] = []string{xconf.BlockTag}
+			}
+			cfg["balancers"] = bals
 		}
 		raw, _ := json.Marshal(cfg)
 		rc := new(conf.RouterConfig)
@@ -334,10 +390,11 @@ func (e *Engine) setRoutesLocked(o xconf.Options) error {
 		}
 	}
 	for _, t := range fresh {
-		e.bal[t] = true
-		if err := e.router.(routing.BalancerOverrider).SetOverrideTarget(t, xconf.BlockTag); err != nil {
+		h, err := bindRoute(e.ohm, e.router, t, e.ohm.GetHandler(xconf.BlockTag))
+		if err != nil {
 			return err
 		}
+		e.bal[t] = h
 	}
 	for _, t := range e.routes {
 		_ = e.router.RemoveRule(t)
@@ -427,6 +484,12 @@ func (e *Engine) SyncServers(profiles []links.Profile) (Diff, error) {
 // SyncServersWithTarget устанавливает цель «Приоритета» в той же транзакции, что
 // и список серверов. Без заданного fallback сохраняется обычный выбор SyncServers.
 func (e *Engine) SyncServersWithTarget(profiles []links.Profile, preferredID, fallback string) (Diff, error) {
+	return e.SyncTargets(profiles, preferredID, fallback, nil, nil)
+}
+
+// SyncTargets применяет выбранные цели вместе с подпиской. Результаты
+// закрытия публикуем только после проверки всех новых профилей.
+func (e *Engine) SyncTargets(profiles []links.Profile, preferredID, fallback string, routes map[string]string, reports Changes) (Diff, error) {
 	if fallback != "" && fallback != xconf.BlockTag && fallback != xconf.DirectTag {
 		return Diff{}, fmt.Errorf("неизвестная цель %q", fallback)
 	}
@@ -444,13 +507,7 @@ func (e *Engine) SyncServersWithTarget(profiles []links.Profile, preferredID, fa
 	// Не публикуем даже переименования, пока Xray не принял все новые исходящие.
 	// Новые теги до переключения не используются ни одним балансировщиком.
 	var added []string
-	type previousTarget struct{ balancer, from string }
-	var changed []previousTarget
-	ov := e.router.(routing.BalancerOverrider)
 	rollback := func() {
-		for _, b := range changed {
-			_ = ov.SetOverrideTarget(b.balancer, b.from)
-		}
 		for _, tag := range added {
 			_ = e.ohm.RemoveHandler(context.Background(), tag)
 		}
@@ -481,44 +538,50 @@ func (e *Engine) SyncServersWithTarget(profiles []links.Profile, preferredID, fa
 		next[tag] = p
 	}
 
-	bals := []string{xconf.BalancerTag}
-	for b := range e.bal {
-		bals = append(bals, b)
+	// Проверяем все замены до первого разрыва. До этого места ошибку
+	// можно откатить, сохранив и прежние цели, и открытые соединения.
+	byID := make(map[string]string, len(next))
+	for tag, p := range next {
+		byID[p.ID()] = tag
 	}
-	for _, b := range bals {
-		cur, err := ov.GetOverrideTarget(b)
-		if err != nil {
-			rollback()
-			return Diff{}, err
-		}
+	changes := make(map[string]outbound.Handler)
+	for b, r := range e.bal {
+		cur := r.current()
 		target := first
 		if b == xconf.BalancerTag && fallback != "" {
-			target = fallback
-			for tag, p := range next {
-				if p.ID() == preferredID {
-					target = tag
-					break
-				}
+			target = byID[preferredID]
+			if target == "" {
+				target = fallback
+			}
+		} else if id, ok := routes[b]; ok {
+			target = byID[id]
+			if id == xconf.DirectTag || id == xconf.BlockTag {
+				target = id
 			}
 		} else if _, keep := next[cur]; keep {
 			continue
 		} else if b != xconf.BalancerTag {
 			if _, wasServer := e.servers[cur]; !wasServer {
-				continue // сохраняем явное запасное действие маршрута
+				continue
 			}
-			target = xconf.BlockTag // замену по блокам назначит контроллер
+			target = xconf.BlockTag
 		}
 		if cur != target {
-			if err := ov.SetOverrideTarget(b, target); err != nil {
+			h := e.ohm.GetHandler(target)
+			if target == "" || h == nil {
 				rollback()
-				return Diff{}, err
+				return Diff{}, fmt.Errorf("нет цели для %s", b)
 			}
-			changed = append(changed, previousTarget{b, cur})
+			changes[b] = h
+		}
+	}
+	for b, h := range changes {
+		report := e.bal[b].switchTo(h)
+		if reports != nil {
+			reports[b] = report
 		}
 	}
 
-	// В Xray RemoveHandler для непустого тега только удаляет его из менеджера.
-	// У открытых соединений остаются их прежние обработчики.
 	for tag := range e.servers {
 		if _, keep := next[tag]; !keep {
 			_ = e.ohm.RemoveHandler(context.Background(), tag)
@@ -569,12 +632,31 @@ func (c countedConn) Write(b []byte) (int, error) {
 // (напрямую; при TUN — через основной адаптер, мимо TUN) или BlockTag. Всё, что по нему
 // прошло, попадает в SelfBytes.
 func (e *Engine) Dial(ctx context.Context, tag, network, addr string) (net.Conn, error) {
+	return e.dial(ctx, tag, "", network, addr)
+}
+
+// DialRoute привязывает обновление к маршруту. Фоновые проверки по-прежнему
+// используют Dial с явным тегом и от переключений не зависят.
+func (e *Engine) DialRoute(ctx context.Context, balancer, network, addr string) (net.Conn, error) {
+	return e.dial(ctx, "", balancer, network, addr)
+}
+
+func (e *Engine) dial(ctx context.Context, tag, balancer, network, addr string) (net.Conn, error) {
 	dest, err := xnet.ParseDestination(network + ":" + addr)
 	if err != nil {
 		return nil, err
 	}
 	e.mu.Lock()
 	inst := e.inst
+	forced := tag
+	if balancer != "" {
+		r := e.bal[balancer]
+		if r == nil {
+			e.mu.Unlock()
+			return nil, errors.New("нет маршрута обновлений")
+		}
+		tag, forced = r.current(), r.Tag()
+	}
 	cnt := e.self[tag]
 	if cnt == nil {
 		cnt = new(selfCount)
@@ -584,7 +666,7 @@ func (e *Engine) Dial(ctx context.Context, tag, network, addr string) (net.Conn,
 	if inst == nil {
 		return nil, errors.New("ядро остановлено")
 	}
-	cn, err := core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
+	cn, err := core.Dial(session.SetForcedOutboundTagToContext(ctx, forced), inst, dest)
 	if err != nil {
 		return nil, err
 	}

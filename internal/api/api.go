@@ -511,13 +511,20 @@ const (
 	SwitchNetwork  = "network"  // автопроверка: быстрее нет, похоже, проблема в сети (не переключение)
 )
 
+// ConnectionCount сохраняет снимок прогресса. Старые события не содержат его.
+type ConnectionCount struct {
+	Total  int32 `json:"total"`
+	Closed int32 `json:"closed"`
+}
+
 // SwitchEvent — запись в истории переключений.
 type SwitchEvent struct {
-	At     time.Time `json:"at"`
-	From   string    `json:"from,omitempty"` // названия серверов
-	To     string    `json:"to"`
-	Kind   string    `json:"kind"`
-	Reason string    `json:"reason"`
+	Connections *ConnectionCount `json:"connections,omitempty"`
+	At          time.Time        `json:"at"`
+	From        string           `json:"from,omitempty"` // названия серверов
+	To          string           `json:"to"`
+	Kind        string           `json:"kind"`
+	Reason      string           `json:"reason"`
 }
 
 // Stats — всё для экрана «Статистика». Окно спрашивает раз в секунду, пока экран открыт.

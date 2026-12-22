@@ -11,6 +11,7 @@ import (
 
 	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/engine"
+	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
 // «Качество» 0.5 — перенос Quality.kt, SpeedTest.kt, SpeedSweep.kt и AutoCheck.kt из Android-версии.
@@ -585,7 +586,7 @@ func (c *Controller) autoCandsLocked(curID string, dead bool) []autoCand {
 	return out
 }
 
-// search ищет сервер быстрее порога и переключает на него новые соединения.
+// search ищет сервер быстрее порога и переключает маршрут.
 func (c *Controller) search(check autoCheck, curID, curName string, curMbps float64, kind, why string) {
 	c.mu.Lock()
 	if !c.autoCheckValidLocked(check) {
@@ -674,8 +675,8 @@ func (c *Controller) search(check autoCheck, curID, curName string, curMbps floa
 	c.saveStats()
 }
 
-// autoSwitchSelLocked переключает новые соединения с cur на tag, если за время поиска ничего не поменялось.
-// Как и любое переключение, меняет только цель балансировщика: TUN и открытые соединения живут.
+// autoSwitchSelLocked переключает маршрут с cur на tag, если за время поиска ничего не поменялось.
+// TUN сохраняется, открытые соединения прежней цели закрываются.
 // Вызывается под selMu, чтобы не столкнуться с выбором по режиму.
 func (c *Controller) autoSwitchSelLocked(check autoCheck, tag, kind, reason string, mbps float64) {
 	c.mu.Lock()
@@ -683,14 +684,13 @@ func (c *Controller) autoSwitchSelLocked(check autoCheck, tag, kind, reason stri
 	if !c.autoCheckValidLocked(check) {
 		return
 	}
-	if err := check.e.Use(tag); err != nil {
+	report, err := check.e.SwitchRoute(xconf.BalancerTag, tag)
+	if err != nil {
 		slog.Warn("автопроверка: не переключился", "err", err)
 		return
 	}
-	c.recordServerSwitchLocked(c.nameLocked(check.cur), c.nameLocked(tag), kind, reason)
+	c.recordServerSwitchLocked(c.nameLocked(check.cur), c.nameLocked(tag), kind, reason, report)
 	c.auto = &api.AutoStatus{Kind: "ok", Text: "Переключились · " + fmtMbps(mbps), At: c.sw.At}
-	slog.Info("автопроверка: новые соединения идут через другой сервер, открытые и TUN не тронуты",
-		"from", c.sw.From, "to", c.sw.To, "reason", reason)
 	go c.saveStats()
 }
 

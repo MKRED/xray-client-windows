@@ -27,15 +27,29 @@ import (
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
-// Проверка главного требования без Windows: соединение, открытое через локальный прокси,
-// переживает смену сервера, замену правил и удаление своего сервера из подписки.
-// Вместо TUN — локальный прокси, вместо настоящих серверов — второе ядро с двумя
-// входами Shadowsocks.
-func TestSwitchKeepsOpenConnections(t *testing.T) {
+// Ждём именно завершения потока. Тайм-аут означал бы зависшее соединение.
+func requireClosed(t *testing.T, c net.Conn) {
+	t.Helper()
+	if err := c.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	n, err := c.Read(make([]byte, 1))
+	if timeout, ok := err.(net.Error); err == nil || n != 0 || ok && timeout.Timeout() {
+		t.Fatalf("ожидалось закрытие соединения, n=%d, err=%v", n, err)
+	}
+}
+
+// Смена цели разрывает старые потоки. Изменение правил или набора других
+// серверов без смены цели оставляет соединения в покое.
+func TestSwitchClosesOldConnections(t *testing.T) {
 	echo := startEcho(t)
-	portA, portB, proxyPort := freePort(t), freePort(t), freePort(t)
+	portA, portB := freePort(t), freePort(t)
+	for portB == portA {
+		portB = freePort(t)
+	}
 	srv := startSSServers(t, portA, portB)
 	defer srv.Close()
+	proxyPort := freePort(t)
 
 	ss := func(port int, name string) links.Profile {
 		p, err := links.Parse(fmt.Sprintf("ss://YWVzLTEyOC1nY206cGFzcw@127.0.0.1:%d#%s", port, name))
@@ -70,24 +84,39 @@ func TestSwitchKeepsOpenConnections(t *testing.T) {
 		t.Fatalf("ping: %v %v", d, err)
 	}
 
-	// 1. Смена сервера
+	second := socksDial(t, proxyPort, echo)
+	defer second.Close()
+	roundTrip(t, second, bufio.NewReader(second), "second")
+	if err := e.Use("srv-1"); err != nil {
+		t.Fatal(err)
+	}
+	if e.Use("missing") == nil {
+		t.Fatal("несуществующая цель")
+	}
+	roundTrip(t, conn, rd, "same target")
+	inst := e.inst
 	if err := e.Use("srv-2"); err != nil {
 		t.Fatal(err)
 	}
-	upA, downA := e.Traffic("srv-1")
-	roundTrip(t, conn, rd, "after switch")
-	// Старое соединение продолжает идти через A
-	if up, down := e.Traffic("srv-1"); up+down <= upA+downA {
-		t.Fatalf("old conn left srv-1: %d -> %d", upA+downA, up+down)
+	requireClosed(t, conn)
+	requireClosed(t, second)
+	if e.inst != inst {
+		t.Fatal("сменился экземпляр ядра")
 	}
-
-	// 2. Замена правил раздельного туннелирования
+	upB, downB := e.Traffic("srv-2")
+	c2 := socksDial(t, proxyPort, echo)
+	defer c2.Close()
+	r2 := bufio.NewReader(c2)
+	roundTrip(t, c2, r2, "new conn")
+	if u, d := e.Traffic("srv-2"); u+d <= upB+downB {
+		t.Fatal("новое соединение не через B")
+	}
 	if err := e.SetSplit(xconf.SplitExcept, []string{"putty.exe"}); err != nil {
 		t.Fatal(err)
 	}
-	roundTrip(t, conn, rd, "after split change")
+	roundTrip(t, c2, r2, "after split change")
 
-	// 3. Подписка обновилась: сервер A исчез, появился C (тот же адрес, другое имя и порт B)
+	// Подписка обновилась, действующий сервер остался.
 	d, err := e.SyncServers([]links.Profile{b})
 	if err != nil {
 		t.Fatal(err)
@@ -95,21 +124,8 @@ func TestSwitchKeepsOpenConnections(t *testing.T) {
 	if d.Removed != 1 || d.Kept != 1 || d.Added != 0 {
 		t.Fatalf("diff %+v", d)
 	}
-	roundTrip(t, conn, rd, "after A removed")
-
-	// Новое соединение идёт через оставшийся сервер
-	upB, downB := e.Traffic("srv-2")
-	c2 := socksDial(t, proxyPort, echo)
-	defer c2.Close()
-	roundTrip(t, c2, bufio.NewReader(c2), "new conn")
-	if up, down := e.Traffic("srv-2"); up+down <= upB+downB {
-		t.Fatalf("new conn did not use srv-2: %d -> %d", upB+downB, up+down)
-	}
-	if e.Current() != "srv-2" {
-		t.Fatalf("current %q", e.Current())
-	}
-
-	// 4. Текущий сервер исчез из подписки — переключаемся на добавленный, соединение живо
+	roundTrip(t, c2, r2, "after A removed")
+	// Удалён уже текущий сервер.
 	d, err = e.SyncServers([]links.Profile{a})
 	if err != nil || d.Added != 1 || d.Removed != 1 {
 		t.Fatalf("%v %+v", err, d)
@@ -117,7 +133,10 @@ func TestSwitchKeepsOpenConnections(t *testing.T) {
 	if e.Current() == "srv-2" || e.Current() == "" {
 		t.Fatalf("current %q", e.Current())
 	}
-	roundTrip(t, c2, bufio.NewReader(c2), "after current removed")
+	requireClosed(t, c2)
+	if err := tryRoundTrip(proxyPort, echo); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func roundTrip(t *testing.T, c net.Conn, rd *bufio.Reader, msg string) {

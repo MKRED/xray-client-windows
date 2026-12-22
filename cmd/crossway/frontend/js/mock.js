@@ -52,11 +52,11 @@ function mockStats(m){
     h.daily = {}; [3.1, 1.4, 5.8, 2.2, 0.6, 4.3, 1.2].forEach((g, i) => { const d = new Date(now - (6-i)*86400000); h.daily[dk(d)] = [Math.round(g*0.93*2**30), Math.round(g*0.07*2**30)]; });
     for (let i = 7; i < 30; i++){ const d = new Date(now - i*86400000); h.daily[dk(d)] = [Math.round((1+Math.sin(i))*2**30), Math.round(0.1*2**30)]; }
     h.switches = [
-      {at:new Date(now-540000).toISOString(), from:'🇳🇱 Нидерланды', to:'🇫🇮 Финляндия', kind:'slow', reason:'медленно: 1,8 Мбит/с → 74 Мбит/с'},
-      {at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇳🇱 Нидерланды', kind:'faster', reason:'качество 82 против 61'},
+      {at:new Date(now-540000).toISOString(), from:'🇳🇱 Нидерланды', to:'🇫🇮 Финляндия', kind:'slow', connections:{total:8, closed:6}, reason:'медленно: 1,8 Мбит/с → 74 Мбит/с'},
+      {at:new Date(now-1260000).toISOString(), from:'🇩🇪 Германия', to:'🇳🇱 Нидерланды', kind:'faster', connections:{total:12, closed:12}, reason:'качество 82 против 61'},
       {at:new Date(now-2900000).toISOString(), to:'Проверено 3 · остаёмся на «🇩🇪 Германия»', kind:'network', reason:'похоже, проблема в сети'},
-      {at:new Date(now-3300000).toISOString(), from:'🇺🇸 США, Нью-Йорк', to:'🇩🇪 Германия', kind:'freeze', reason:'заморозка: данные не идут → 41 Мбит/с'},
-      {at:new Date(now-3900000).toISOString(), from:'🇳🇱 Нидерланды', to:'🇩🇪 Германия', kind:'fail', reason:'не отвечал'},
+      {at:new Date(now-3300000).toISOString(), from:'🇺🇸 США, Нью-Йорк', to:'🇩🇪 Германия', kind:'freeze', connections:{total:0, closed:0}, reason:'заморозка: данные не идут → 41 Мбит/с'},
+      {at:new Date(now-3900000).toISOString(), from:'🇳🇱 Нидерланды', to:'🇩🇪 Германия', kind:'fail', connections:{total:3, closed:3}, reason:'не отвечал'},
       {at:new Date(now-7300000).toISOString(), from:'🇺🇸 США, Нью-Йорк', to:'🇳🇱 Нидерланды', kind:'priority', reason:'Все подписки · Нидерланды, Финляндия выше по приоритету'},
       {at:new Date(now-7400000).toISOString(), to:'🇺🇸 США, Нью-Йорк', kind:'connect', reason:'подключение'},
       {at:new Date(now-86400000*1.3).toISOString(), from:'🇫🇮 Финляндия', to:'Мой VPS', kind:'manual', reason:'выбран вручную'},
@@ -161,7 +161,8 @@ export function makeMock(){
     '2026-11-30 09:12:04.811 INFO  svc  текущий сервер server=🇳🇱 Нидерланды',
     '2026-11-30 10:02:11.342 WARN  core [Warning] common/errors: The feature gRPC transport is deprecated',
     '2026-11-30 11:12:05.004 INFO  svc  подписка обновлена без перезапуска added=1 removed=1 kept=6 current=🇳🇱 Нидерланды',
-    '2026-11-30 11:20:40.517 INFO  svc  переключение: новые соединения идут через другой сервер, открытые и TUN не тронуты from=🇫🇮 Финляндия to=🇳🇱 Нидерланды',
+    '2026-11-30 11:20:40.517 INFO  svc  смена цели from=🇩🇪 Германия to=🇳🇱 Нидерланды reason=качество 82 против 61 mode=fastest switch=42 total=12 closed=0',
+    '2026-11-30 11:20:41.033 INFO  svc  соединения закрыты switch=42 total=12 closed=12',
     '2026-11-30 11:21:02.093 ERROR core [Error] proxy/vmess: failed to dial: i/o timeout',
   ];
   reselect(m);

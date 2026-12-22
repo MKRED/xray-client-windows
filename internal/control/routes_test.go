@@ -106,7 +106,7 @@ func TestRouteLogsOnRefresh(t *testing.T) {
 }
 
 // Режим «Маршруты» в службе: у маршрута свой сервер по его блокам, запасной вариант,
-// правка маршрута и смена режима на ходу. Открытое соединение («PuTTY») при этом живёт.
+// правка маршрута и смена режима на ходу.
 // Программа определяется по процессу — здесь это сам тест через локальный прокси.
 func TestRoutes(t *testing.T) {
 	echo := echoServer(t)
@@ -195,16 +195,29 @@ func TestRoutes(t *testing.T) {
 		t.Fatal("программа маршрута «Работа» прошла не через B")
 	}
 
-	// Маршрут перенастроили на «a-»: новые соединения идут через A, PuTTY остаётся на B
+	// Маршрут перенастроили на «a-»: прежние соединения закрываются
 	if _, err := c.SaveRoute(api.Route{ID: work, Name: "Работа", Apps: []string{me},
 		Blocks: []api.Block{{Type: api.BlockAllKeywords, Keywords: []string{"a-"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "маршрут на A", func() bool { return route(work).Current == ids["A-nl"] })
-	upB = traffic(c, "B-de")
-	echoLine(t, putty, rd, "after route edit")
-	if traffic(c, "B-de") <= upB {
-		t.Fatal("открытое соединение ушло с B")
+	requireClosed(t, putty)
+	waitFor(t, "закрытие соединения при редактировании маршрута", func() bool {
+		found := 0
+		for _, ev := range c.Stats().Switch {
+			if ev.From == "B-de" && ev.To == "A-nl" && strings.Contains(ev.Reason, "Работа") {
+				if ev.Kind != api.SwitchSettings || ev.Connections == nil || ev.Connections.Total != 1 || ev.Connections.Closed != 1 {
+					return false
+				}
+				found++
+			}
+		}
+		return found == 1
+	})
+	upA := traffic(c, "A-nl")
+	onA := openEcho(t, s.ProxyPort, echo)
+	if traffic(c, "A-nl") <= upA {
+		t.Fatal("новое соединение не через A")
 	}
 
 	// A упал: «Работа» — без интернета, «Браузеры» — напрямую
@@ -228,7 +241,7 @@ func TestRoutes(t *testing.T) {
 	if tryEcho(s.ProxyPort, echo) == nil {
 		t.Fatal("маршрут без интернета пропустил соединение")
 	}
-	echoLine(t, putty, rd, "during fallback")
+	requireClosed(t, onA)
 	sw := c.Stats().Switch
 	if len(sw) == 0 || sw[0].Kind != api.SwitchFail || !strings.Contains(sw[0].Reason, "нет рабочих серверов") {
 		t.Fatalf("%+v", sw)
@@ -249,18 +262,18 @@ func TestRoutes(t *testing.T) {
 		t.Fatalf("программа осталась в двух маршрутах: %v", a)
 	}
 
-	// Смена режима туда и обратно — правила на ходу, PuTTY жив
+	// Смена режима туда и обратно — правила на ходу
 	if err := c.SetMode(api.ModeFastest); err != nil {
 		t.Fatal(err)
 	}
-	echoLine(t, putty, rd, "after mode fastest")
+	openEcho(t, s.ProxyPort, echo)
 	if r := route(work); r.Current != "" || r.Fallback {
 		t.Fatalf("вне режима маршрутов у маршрута нет сервера: %+v", r)
 	}
 	if err := c.SetMode(api.ModeRoutes); err != nil {
 		t.Fatal(err)
 	}
-	echoLine(t, putty, rd, "after mode routes")
+	openEcho(t, s.ProxyPort, echo)
 	if err := c.SetRestRoutes(web, api.RouteDirect); err != nil {
 		t.Fatal(err)
 	}
@@ -278,13 +291,13 @@ func TestRoutes(t *testing.T) {
 	if st := c.Status().Settings; st.RestRoute != api.RouteDirect || len(st.Routes) != 1 {
 		t.Fatalf("%+v", st)
 	}
-	echoLine(t, putty, rd, "end")
+	openEcho(t, s.ProxyPort, echo)
 
 	// Ручной выбор сервера выключает маршруты, как в Android-версии
 	if err := c.Use(ids["A-nl"]); err != nil {
 		t.Fatal(err)
 	}
-	echoLine(t, putty, rd, "after manual")
+	openEcho(t, s.ProxyPort, echo)
 	c.Disconnect()
 	if st := New(dir, "test", false).Status().Settings; st.Mode != api.ModeManual || len(st.Routes) != 1 || st.Routes[0].ID != work {
 		t.Fatalf("%+v", st)

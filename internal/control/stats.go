@@ -61,8 +61,14 @@ type statsFile struct {
 	history
 }
 
+type retiredServer struct {
+	id, name string
+	reports  []*engine.Closure
+}
+
 // sampler — счётчики ядра на прошлой секунде, чтобы считать прирост.
 type sampler struct {
+	retired map[string]retiredServer
 	e       *engine.Engine
 	prev    map[string][2]int64 // тег → [отдача, загрузка] по счётчикам ядра
 	self    map[string][2]int64 // тег → [отдача, загрузка] самой службы
@@ -116,7 +122,10 @@ func (c *Controller) loadStats() {
 
 // saveStats пишет статистику на диск (после проверки всех серверов, раз в минуту и при остановке).
 func (c *Controller) saveStats() {
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
 	c.mu.Lock()
+	c.updateClosuresLocked()
 	raw, err := json.Marshal(statsFile{V: 2, Buckets: c.stats, history: *c.histLocked()})
 	c.statsDirty = false
 	c.mu.Unlock()
@@ -163,15 +172,68 @@ func (c *Controller) recordSwitchLocked(ev api.SwitchEvent) {
 	h := c.histLocked()
 	h.Switches = append([]api.SwitchEvent{ev}, h.Switches...)
 	if len(h.Switches) > switchEvents {
+		delete(c.pending, h.Switches[switchEvents].Connections)
 		h.Switches = h.Switches[:switchEvents]
 	}
 	c.statsDirty = true
 }
 
 // recordServerSwitchLocked обновляет последнее переключение службой и историю вместе.
-func (c *Controller) recordServerSwitchLocked(from, to, kind, reason string) {
+func (c *Controller) recordServerSwitchLocked(from, to, kind, reason string, reports ...*engine.Closure) {
 	c.sw = &api.Switch{At: time.Now(), From: from, To: to, Reason: reason}
-	c.recordSwitchLocked(api.SwitchEvent{At: c.sw.At, From: from, To: to, Kind: kind, Reason: reason})
+	c.recordHandoverLocked(api.SwitchEvent{At: c.sw.At, From: from, To: to, Kind: kind, Reason: reason}, reports...)
+}
+
+func closureCounts(reports []*engine.Closure) *api.ConnectionCount {
+	count := new(api.ConnectionCount)
+	for _, r := range reports {
+		if r != nil {
+			count.Total += r.Total()
+			count.Closed += r.Closed()
+		}
+	}
+	return count
+}
+
+func (c *Controller) recordHandoverLocked(ev api.SwitchEvent, reports ...*engine.Closure) {
+	count := closureCounts(reports)
+	ev.Connections = count
+	c.recordSwitchLocked(ev)
+	slog.Info("смена цели", "from", ev.From, "to", ev.To, "reason", ev.Reason, "mode", c.s.Mode, "switch", ev.At.UnixNano(), "total", count.Total, "closed", count.Closed)
+	if count.Closed < count.Total {
+		if c.pending == nil {
+			c.pending = make(map[*api.ConnectionCount][]*engine.Closure)
+		}
+		c.pending[count] = reports
+	}
+}
+
+// Опрашиваем только незавершённые смены вместе со статистикой. Снимки,
+// уже отданные интерфейсу, остаются неизменными. У двух быстрых переходов
+// могут совпасть и время, и серверы, но не указатель на снимок.
+func (c *Controller) updateClosuresLocked() {
+	if len(c.pending) == 0 {
+		return
+	}
+	for i := range c.hist.Switches {
+		ev := &c.hist.Switches[i]
+		batch, ok := c.pending[ev.Connections]
+		if !ok {
+			continue
+		}
+		next := closureCounts(batch)
+		if next.Closed == ev.Connections.Closed {
+			continue
+		}
+		delete(c.pending, ev.Connections)
+		ev.Connections = next
+		c.statsDirty = true
+		if next.Closed == next.Total {
+			slog.Info("соединения закрыты", "switch", ev.At.UnixNano(), "total", next.Total, "closed", next.Closed)
+		} else {
+			c.pending[next] = batch
+		}
+	}
 }
 
 // switchKind — вид переключения по причине, которую дал селектор.
@@ -213,6 +275,11 @@ func (c *Controller) startSamplerLocked(e *engine.Engine, stop chan struct{}) {
 // sampleLocked — раз в секунду: прирост счётчиков ядра по каждому серверу.
 // Трафик учитывается тому серверу, через который он прошёл, время — текущему.
 func (c *Controller) sampleLocked(now time.Time) {
+	c.updateClosuresLocked()
+	c.collectTrafficLocked(now, true)
+}
+
+func (c *Controller) collectTrafficLocked(now time.Time, tick bool) {
 	s := c.smp
 	if s == nil {
 		return
@@ -224,9 +291,22 @@ func (c *Controller) sampleLocked(now time.Time) {
 	hour := now.Truncate(time.Hour).Unix()
 	var down, up int64
 	seen := map[string]bool{}
-	for _, tag := range s.e.Tags() {
-		p, ok := s.e.Profile(tag)
-		if !ok {
+	tags := s.e.Tags()
+	for tag := range s.retired {
+		tags = append(tags, tag)
+	}
+	for _, tag := range tags {
+		var id, name string
+		if retired, ok := s.retired[tag]; ok {
+			id, name = retired.id, retired.name
+			// Проверка до чтения счётчика исключает потерю последних байтов.
+			pending := slices.ContainsFunc(retired.reports, func(r *engine.Closure) bool { return r != nil && r.Closed() < r.Total() })
+			if !pending {
+				delete(s.retired, tag)
+			}
+		} else if p, ok := s.e.Profile(tag); ok {
+			id, name = p.ID(), p.Name
+		} else {
 			continue
 		}
 		seen[tag] = true
@@ -242,10 +322,10 @@ func (c *Controller) sampleLocked(now time.Time) {
 		selfNow := su - was[0] + sd - was[1]
 		du, dd := max(0, u-old[0]), max(0, d-old[1]-(sd-was[1]))
 		up, down = up+du, down+dd
-		if tag == cur {
+		if tick && tag == cur {
 			c.feedAutoLocked(cur, dd, du)
 		}
-		on := slices.Contains(active, tag)
+		on := tick && slices.Contains(active, tag)
 		if routes && (du+dd == 0 || selfNow > 0 && du+dd < 2048+selfNow/2) {
 			// В «Маршрутах» серверов несколько сразу: время — только секундам, когда
 			// программы маршрута что-то передавали, иначе сумма набегает больше суток.
@@ -256,8 +336,7 @@ func (c *Controller) sampleLocked(now time.Time) {
 		if !on && du == 0 && dd == 0 {
 			continue
 		}
-		id := p.ID()
-		h.Names[id] = p.Name
+		h.Names[id] = name
 		list := h.Usage[id]
 		if n := len(list); n == 0 || list[n-1].Hour != hour {
 			list = append(list, usageBucket{Hour: hour})
@@ -276,7 +355,9 @@ func (c *Controller) sampleLocked(now time.Time) {
 			delete(s.self, tag)
 		}
 	}
-	s.speed = append(s.speed, [2]int64{down, up})
+	if tick {
+		s.speed = append(s.speed, [2]int64{down, up})
+	}
 	if len(s.speed) > speedPoints {
 		s.speed = slices.Clone(s.speed[len(s.speed)-speedPoints:])
 	}
@@ -344,6 +425,7 @@ func (c *Controller) trimStatsLocked(now time.Time) {
 func (c *Controller) Stats() api.Stats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.updateClosuresLocked()
 	now := time.Now()
 	h := c.histLocked()
 	out := api.Stats{On: c.e != nil, Speed: [][2]int64{}, Daily: map[string][2]int64{},
@@ -471,6 +553,7 @@ func (c *Controller) Stats() api.Stats {
 func (c *Controller) ClearStats() {
 	c.mu.Lock()
 	c.stats = map[string][]pingBucket{}
+	c.pending = nil
 	c.hist = history{Speeds: c.hist.Speeds} // замеры скорости — это «Качество», они остаются
 	if s := c.smp; s != nil {
 		s.speed, s.session = nil, [2]int64{}

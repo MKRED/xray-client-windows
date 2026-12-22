@@ -34,7 +34,7 @@ func TestMostStable(t *testing.T) {
 }
 
 // Режим «Приоритет»: два блока с серверами «A» и «B». Упал A — уходим сразу;
-// A ожил — возвращаемся только после двух проверок подряд. Открытое соединение живо.
+// A ожил — возвращаемся только после двух проверок подряд.
 func TestPriorityBlocks(t *testing.T) {
 
 	echo := echoServer(t)
@@ -87,6 +87,8 @@ func TestPriorityBlocks(t *testing.T) {
 	if r := c.Status().Switch.Reason; r != "не отвечал" {
 		t.Fatal(r)
 	}
+	requireClosed(t, putty)
+	onB := openEcho(t, s.ProxyPort, echo)
 	// Ожил — назад только после двух полных проверок подряд
 	slowA.Store(150)
 	start := time.Now()
@@ -97,7 +99,8 @@ func TestPriorityBlocks(t *testing.T) {
 	if time.Since(start) < fullCheck {
 		t.Fatal("вернулись без подтверждения")
 	}
-	echoLine(t, putty, rd, "after return")
+	requireClosed(t, onB)
+	onA := openEcho(t, s.ProxyPort, echo)
 
 	// Условие блока: пинг ниже 100 мс — A (150) не проходит, смена блоков применяется сразу
 	if _, err := c.SaveBlock(api.Block{ID: bid, Type: api.BlockAllKeywords, Keywords: []string{"a-"}, MaxPingMs: 100}); err != nil {
@@ -107,7 +110,8 @@ func TestPriorityBlocks(t *testing.T) {
 	if r := c.Status().Switch.Reason; !strings.HasPrefix(r, "изменены блоки · ") {
 		t.Fatal(r)
 	}
-	echoLine(t, putty, rd, "end")
+	requireClosed(t, onA)
+	openEcho(t, s.ProxyPort, echo)
 
 	// Статистика: трафик PuTTY посчитан, переключения записаны с видом
 	waitFor(t, "трафик не попал в статистику", func() bool {
@@ -222,6 +226,7 @@ func TestPriorityFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFallback(api.FallbackDirect)
+	direct := openEcho(t, port, echo)
 	allowed := c.Status().Servers[1].ID
 	id, err := c.SaveBlock(api.Block{Type: api.BlockServer, Server: allowed})
 	if err != nil {
@@ -232,6 +237,7 @@ func TestPriorityFallback(t *testing.T) {
 		return st.Current == allowed && st.PriorityFallback == "" && len(st.Blocks[0].Working) == 1
 	}
 	waitFor(t, "сервер из блока", working)
+	requireClosed(t, direct)
 	// Синхронизация источников не должна даже временно назначать outside.
 	if err := c.UpdateServer(ServerPatch{ID: allowed, Enabled: new(false)}); err != nil {
 		t.Fatal(err)
@@ -244,10 +250,12 @@ func TestPriorityFallback(t *testing.T) {
 	delay.Store(-1)
 	waitFor(t, "прямой доступ после отказа", func() bool { return c.Status().PriorityFallback == api.FallbackDirect })
 	checkFallback(api.FallbackDirect)
+	direct = openEcho(t, port, echo)
 	if err := c.SetPriorityFallback(api.FallbackBlock); err != nil {
 		t.Fatal(err)
 	}
 	checkFallback(api.FallbackBlock)
+	requireClosed(t, direct)
 	delay.Store(0)
 	waitFor(t, "возврат на сервер из блока", working)
 	if err := c.DeleteBlock(id); err != nil {

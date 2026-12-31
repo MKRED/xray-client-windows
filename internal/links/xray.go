@@ -1,7 +1,9 @@
 package links
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/url"
 	"strconv"
@@ -9,8 +11,52 @@ import (
 	"unicode"
 )
 
-// Как в XraySubscription.kt, берём только самостоятельные серверы. Входы,
-// DNS, маршруты и балансировщики собирает CrossWay. В кэш идут обычные URI.
+// Один объект Xray — один профиль. В кеше и буфере обмена тот же формат,
+// что в Android. Не сохраняем входы, DNS, лог и адреса фоновых проверок.
+type XrayPlan struct {
+	Nodes     []XrayNode `json:"nodes"`
+	Block     []string   `json:"block"`
+	Rules     []any      `json:"rules"`
+	Balancers []any      `json:"balancers"`
+}
+
+type XrayNode struct {
+	Tag  string `json:"tag"`
+	Link string `json:"link"`
+}
+
+// Через ссылку нельзя передать произвольный outbound или рекурсивно вложить профиль.
+func (n XrayNode) Profile() (Profile, error) {
+	if !strings.HasPrefix(n.Link, "vless://") && !strings.HasPrefix(n.Link, "trojan://") {
+		return Profile{}, errors.New("недопустимый узел Xray")
+	}
+	return Parse(n.Link)
+}
+
+func restoreXray(link string) (Profile, error) {
+	_, payload, _ := strings.Cut(link, "://")
+	encoded, name, _ := strings.Cut(payload, "#")
+	raw, ok := DecodeBase64(encoded)
+	var plan XrayPlan
+	if !ok || json.Unmarshal([]byte(raw), &plan) != nil || len(plan.Nodes) == 0 {
+		return Profile{}, errors.New("некорректный профиль Xray")
+	}
+	var primary Profile
+	for i, node := range plan.Nodes {
+		p, err := node.Profile()
+		if err != nil {
+			return Profile{}, err
+		}
+		if i == 0 {
+			primary = p
+		}
+	}
+	primary.Name = or(urlDecode(name), primary.Name)
+	primary.Link, primary.JSONProfile = link, raw
+	primary.JSONNodes = len(plan.Nodes)
+	return primary, nil
+}
+
 func parseXray(text string) []Profile {
 	var root any
 	if json.Unmarshal([]byte(text), &root) != nil {
@@ -25,32 +71,44 @@ func parseXray(text string) []Profile {
 	names := map[string]int{}
 	for _, item := range configs {
 		config := object(item)
-		remarks := config.str("remarks")
-		first := true
+		routing := config.child("routing")
+		plan := XrayPlan{Block: []string{}}
+		plan.Rules, _ = routing["rules"].([]any)
+		plan.Balancers, _ = routing["balancers"].([]any)
+		var p Profile
 		outbounds, _ := config["outbounds"].([]any)
 		for _, raw := range outbounds {
 			out := object(raw)
-			for _, p := range out.profiles() {
-				label := or(out.str("tag"), p.Name)
-				if first && remarks != "" {
-					label = remarks
+			tag := out.str("tag")
+			if out.str("protocol") == "blackhole" && tag != "" {
+				plan.Block = append(plan.Block, tag)
+			}
+			for _, node := range out.profiles() {
+				if len(plan.Nodes) == 0 {
+					p = node
 				}
-				first = false
-				key := p.Key()
-				if seen[key] {
-					continue
-				}
-				seen[key] = true
-				p.Name = label
-				for names[p.Name] != 0 {
-					names[label]++
-					p.Name = label + " · " + strconv.Itoa(names[label])
-				}
-				names[p.Name] = 1
-				p.Link += "#" + strings.ReplaceAll(url.QueryEscape(p.Name), "+", "%20")
-				result = append(result, p)
+				plan.Nodes = append(plan.Nodes, XrayNode{tag, node.Link})
 			}
 		}
+		if len(plan.Nodes) == 0 {
+			continue
+		}
+		data, err := json.Marshal(plan)
+		if err != nil || seen[string(data)] {
+			continue
+		}
+		seen[string(data)] = true
+		label := or(config.str("remarks"), p.Name)
+		p.Name = label
+		for names[p.Name] != 0 {
+			names[label]++
+			p.Name = label + " · " + strconv.Itoa(names[label])
+		}
+		names[p.Name] = 1
+		p.JSONProfile = string(data)
+		p.JSONNodes = len(plan.Nodes)
+		p.Link = "xray-json://" + base64.RawURLEncoding.EncodeToString(data) + "#" + strings.ReplaceAll(url.QueryEscape(p.Name), "+", "%20")
+		result = append(result, p)
 	}
 	return result
 }

@@ -72,18 +72,61 @@ func TestRefreshXrayJSON(t *testing.T) {
 	c := subscriptionController(t, subSS(1234, "Old"), func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("subscription-userinfo", "total=987")
+		w.Header().Set("Profile-Title", "base64:VGVzdFZQTg==")
+		w.Header().Set("Announce", "base64:SGVsbG8=")
 		fmt.Fprint(w, body.Load())
 	})
 	if _, err := c.Refresh(t.Context(), "s"); err != nil {
 		t.Fatal(err)
 	}
-	want := "🇳🇱 Тест + #1,Proxy #2"
+	st := c.Status()
+	if len(st.Servers) != 2 || st.Servers[0].Nodes != 2 || st.Servers[1].Nodes != 1 ||
+		st.Settings.Subscriptions[0].Name != "Test" || st.Settings.Subscriptions[0].Info.Announce != "Hello" {
+		t.Fatal("потеряны параметры профиля или изменено заданное вручную имя")
+	}
+	want := "🇳🇱 Тест + #1,Повтор"
 	if got := cachedServerNames(t, c); got != want || c.s.Subscriptions[0].Info.Total != 987 {
 		t.Fatalf("серверы в кэше: %s", got)
 	}
 	body.Store(`{"outbounds":[{"protocol":"freedom"}]}`)
 	if _, err := c.Refresh(t.Context(), "s"); err == nil || cachedServerNames(t, c) != want {
 		t.Fatal("пустая подписка не должна менять кэш")
+	}
+}
+
+func TestRefreshMigratesNamedNode(t *testing.T) {
+	const legacy = "trojan://pass@127.0.0.1:443?type=tcp&security=none#Country"
+	const body = `{"remarks":"Country","outbounds":[
+        {"tag":"main","protocol":"trojan","settings":{"address":"127.0.0.1","port":443,"password":"pass"}},
+        {"tag":"lb","protocol":"trojan","settings":{"address":"127.0.0.1","port":1234,"password":"pass"}}
+    ]}`
+	c := subscriptionController(t, legacy, subscriptionBody(body))
+	old := c.s.Selected
+	c.s.Blocks = []api.Block{{Type: api.BlockServer, Server: old}}
+	c.s.Excluded = []string{old}
+	if _, err := c.Refresh(t.Context(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	got := c.lists["s"][0].ID()
+	if old == got || c.s.Selected != got || c.s.Blocks[0].Server != got || c.s.Excluded[0] != got {
+		t.Fatal("привязки старого узла не перенесены")
+	}
+}
+
+func TestSubscriptionMetadata(t *testing.T) {
+	c := subscriptionController(t, subSS(1234, "Old"), func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Profile-Title", "base64:VGVzdFZQTg==")
+		w.Header().Set("Announce", "base64:SGVsbG8=")
+		w.Header().Set("Subscription-Userinfo", "upload=100; download=200; total=0; expire=1800000000")
+		fmt.Fprint(w, subSS(1235, "New"))
+	})
+	s := &c.s.Subscriptions[0]
+	s.Name = api.HostName(s.URL)
+	if _, err := c.Refresh(t.Context(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "TestVPN" || s.Info == nil || s.Info.Announce != "Hello" || s.Info.Total != 0 || s.Info.Upload+s.Info.Download != 300 || s.Info.Expire != 1800000000 {
+		t.Fatal("не загружены имя, сообщение или сведения о безлимитной подписке")
 	}
 }
 

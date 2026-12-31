@@ -610,7 +610,7 @@ func (c *Controller) Status() Status {
 
 func server(e entry, ping int) Server {
 	p := e.p
-	return Server{ID: p.ID(), Source: e.source, Off: e.off, Name: p.Name, Protocol: string(p.Protocol),
+	return Server{Nodes: p.JSONNodes, ID: p.ID(), Source: e.source, Off: e.off, Name: p.Name, Protocol: string(p.Protocol),
 		Network: p.Network, Security: p.Security, Address: p.Address, Port: p.Port, SNI: p.SNI,
 		Finger: p.Fingerprint, Path: cmp.Or(p.Path, p.ServiceName), Flow: p.Flow, Method: p.Method,
 		Secret: maskSecret(p.Secret), PingMs: ping}

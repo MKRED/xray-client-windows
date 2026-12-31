@@ -98,12 +98,14 @@ type Subscription struct {
 	NoSpeedTest bool `json:"noSpeedTest,omitempty"`
 }
 
-// SubInfo — заголовок subscription-userinfo: трафик и срок.
+// SubInfo — сведения из заголовков подписки.
 type SubInfo struct {
-	Upload   int64 `json:"upload"`
-	Download int64 `json:"download"`
-	Total    int64 `json:"total"`
-	Expire   int64 `json:"expire"` // unix-время, 0 — не указано
+	Title    string `json:"title,omitempty"`
+	Announce string `json:"announce,omitempty"`
+	Upload   int64  `json:"upload"`
+	Download int64  `json:"download"`
+	Total    int64  `json:"total"`
+	Expire   int64  `json:"expire"` // unix-время, 0 — не указано
 }
 
 // ManualServer — сервер, добавленный по ссылке.
@@ -362,6 +364,7 @@ func oneOf(v, def int, allowed ...int) int {
 // Server — сервер для окна. Список содержит все серверы всех источников,
 // в том числе выключенные (Off не пустой).
 type Server struct {
+	Nodes    int     `json:"jsonNodes,omitempty"`
 	ID       string  `json:"id"`
 	Source   string  `json:"source"`        // id подписки, "" — добавлен по ссылке
 	Off      string  `json:"off,omitempty"` // почему не используется: sub, word:<слово>, manual

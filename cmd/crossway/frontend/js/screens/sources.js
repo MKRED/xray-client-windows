@@ -2,7 +2,7 @@
 import {serviceCard} from '../cards.js';
 import {S} from '../state.js';
 import {history, qualityCard, runPanel} from './qparts.js';
-import {agoMs, back, badge, daysLeft, esc, hm, ic, isQ, loaded, maskUrl, mbps, metric, mono, offText, pc, plural, proto, pt, qSub, size, tile, updated} from '../ui.js';
+import {agoMs, back, badge, esc, hm, ic, isQ, loaded, maskUrl, mbps, metric, mono, offText, pc, plural, proto, pt, qSub, size, tile, updated} from '../ui.js';
 
 export function sources(){
   const st = S.st, s = st?.settings;
@@ -38,13 +38,20 @@ export function subView(st, id){
   if (!b) { S.src = null; return sources(); }
   const on = st.state==='on', mine = st.servers.filter(x=>x.source===id), act = mine.filter(x=>!x.off);
   const best = Math.min(...act.map(x=>x.pingMs).filter(x=>x>0));
-  const inf = b.info?.total>0 ? b.info : null, used = inf ? inf.upload+inf.download : 0;
+  const inf = b.info, used = inf ? inf.upload+inf.download : 0;
+  const expiry = inf?.expire>0 ? new Date(inf.expire*1000) : null;
+  const showInfo = inf && (inf.total>0 || used>0 || expiry || inf.announce);
   return `<div class="scr">${back('Подписка')}
   <div class="row">${mono(b.name,b.enabled,false,true)}<div class="grow" style="min-width:0"><div class="nm" style="font-size:var(--t20)">${esc(b.name)}</div><div class="mt ell">${esc(maskUrl(b.url))}</div></div>
     <button class="sw" role="switch" data-subon="${esc(id)}" aria-checked="${b.enabled}" aria-label="Подписка включена"></button></div>
   ${b.enabled?'':`<div class="mt y">Подписка выключена: её серверы обновляются, но не используются для подключения.</div>`}
   <div class="tiles">${tile(act.length,'в работе','g','/'+mine.length)}${tile(isFinite(best)?best:'—','лучший пинг','',isFinite(best)?' мс':'')}${tile(loaded(b.updatedAt)?hm(b.updatedAt):'—','обновлена')}</div>
-  ${inf?`<div class="card"><div class="row"><div class="grow n2">Трафик</div><div class="mt">${size(used)} из ${size(inf.total)}${daysLeft(inf.expire)}</div></div><div class="bar"><i style="width:${Math.min(100,used/inf.total*100)}%"></i></div></div>`:''}
+  ${showInfo?`<div class="card">
+    ${inf.total>0||used>0?`<div class="row"><div class="grow n2">Трафик</div><div class="mt">${size(used)} / ${inf.total>0?size(inf.total):'∞'}</div></div>`:''}
+    ${inf.total>0?`<div class="bar"><i style="width:${Math.min(100,used/inf.total*100)}%"></i></div>`:''}
+    ${expiry?`<div class="mt">${expiry<Date.now()?'Срок истёк':'Активна до'} ${expiry.toLocaleString('ru-RU',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})}</div>`:''}
+    ${inf.announce?`<div class="mt" style="overflow-wrap:anywhere">${esc(inf.announce)}</div>`:''}
+  </div>`:''}
   ${b.error?`<div class="mt r">Последнее обновление не удалось: ${esc(b.error)}</div>`:''}
   <div class="acts"><button class="act" data-act="refreshOne" ${S.busy?'disabled':''}>${S.busy==='refreshOne'?'<span class="spin"></span>':ic('refresh')}Обновить</button>
     <button class="act" data-act="editSub">${ic('pencil')}Изменить</button>
@@ -57,7 +64,7 @@ export function subView(st, id){
     <button class="btn o s" data-act="speedSub" ${!on||st.speed||b.noSpeedTest||!act.length?'disabled':''} title="${b.noSpeedTest?'Тест скорости запрещён для этой подписки':on?'Проверить скорость серверов подписки по одному':'Сначала подключитесь'}">Скорость</button></div>
   ${runPanel(mine.map(x=>x.id))}
   ${mine.length?`<div class="card list">${mine.map(p=>{ const r = st.speed, now = r?.current===p.id, queued = r && !now && r.ids.indexOf(p.id) > r.index;
-    return `<div class="it pick" data-opensrv="${esc(p.id)}"><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}" style="font-size:var(--t14);font-weight:500">${esc(p.name)}</div><div class="mt">${p.off?offText(p):now?`<span class="g">качаю… ${r.live>0?mbps(r.live):''}</span>`:queued?'в очереди · '+pt(p.pingMs):isQ(st)?qSub(p):esc(proto(p))}</div></div>${p.off?'':now?'<span class="spin g"></span>':metric(st, p)}${ic('chevron')}</div>`; }).join('')}</div>`
+    return `<div class="it pick" data-opensrv="${esc(p.id)}"><div class="grow" style="min-width:0"><div class="nm ${p.off?'mu':''}" style="font-size:var(--t14);font-weight:500;${p.jsonNodes?'white-space:normal;overflow-wrap:anywhere':''}">${esc(p.name)}</div><div class="mt">${p.off?offText(p):now?`<span class="g">качаю… ${r.live>0?mbps(r.live):''}</span>`:queued?'в очереди · '+pt(p.pingMs):isQ(st)?qSub(p):esc(proto(p))}</div></div>${p.off?'':now?'<span class="spin g"></span>':metric(st, p)}${ic('chevron')}</div>`; }).join('')}</div>`
     : `<div class="mt">Серверов нет. Обновите подписку.</div>`}
   <button class="btn d" data-act="delSub" style="align-self:flex-start">Удалить подписку</button>
   </div>`;
@@ -87,7 +94,7 @@ export function srvView(st, id){
   ${st.speed?.ids.includes(id) ? runPanel([id]) : `<div class="col" style="gap:6px"><button class="btn o" data-speed="${esc(id)}" ${!on||st.speed||p.off||p.noSpeed?'disabled':''}>${ic('bolt')}Проверить скорость</button>
     <div class="mt dim" style="text-align:center">${p.noSpeed?'Тест скорости запрещён в настройках подписки':!on?'Скорость меряется через ядро — сначала подключитесь':st.speed?'Идёт другая проверка скорости':'≈ '+st.settings.speedTestMb+' МБ трафика · 5–15 секунд. VPN и открытые соединения не прерываются'}</div></div>`}
   ${history(p)}
-  <h2>ПАРАМЕТРЫ</h2>
+  ${p.jsonNodes?`<h2>ПРОФИЛЬ XRAY JSON</h2><div class="mt">Узлов в профиле — ${p.jsonNodes}. Пинг и скорость измеряются через профиль.</div><h2>ПАРАМЕТРЫ ПЕРВОГО УЗЛА</h2>`:'<h2>ПАРАМЕТРЫ</h2>'}
   <div class="card list">${kv.map(([k,v])=>`<div class="it"><span class="mt grow">${k}</span><span class="kvv">${esc(v)}</span></div>`).join('')}</div>
   <div class="acts">${own?`<button class="act" data-act="renameSrv">${ic('pencil')}Переименовать</button>`:''}<button class="act" data-act="copySrv">${ic('copy')}Копировать ссылку</button></div>
   ${own?`<button class="btn d" data-act="delSrv" style="align-self:flex-start">Удалить сервер</button>`

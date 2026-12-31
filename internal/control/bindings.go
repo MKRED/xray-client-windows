@@ -37,16 +37,41 @@ func unmatchedWebSockets(list, other []links.Profile) map[string]string {
 
 // Новый Host требует нового исходящего в Xray. Переносим только ссылки в настройках,
 // оставляя разные ID и независимые замеры у двух конфигураций.
-func (c *Controller) rebindWebSocketsLocked(prev, next []links.Profile) {
+func webSocketChanges(prev, next []links.Profile) map[string]string {
 	removed := unmatchedWebSockets(prev, next)
 	if len(removed) == 0 {
-		return
+		return map[string]string{}
 	}
 	added := unmatchedWebSockets(next, prev)
 	replace := map[string]string{}
 	for key, from := range removed {
 		if to := added[key]; from != "" && to != "" {
 			replace[from] = to
+		}
+	}
+	return replace
+}
+
+// В старом кэше имя профиля носил его первый узел. Переносим выбор и
+// исключения, только когда этому узлу соответствует ровно один профиль.
+func (c *Controller) rebindServersLocked(prev, next []links.Profile) {
+	replace := webSocketChanges(prev, next)
+	byPrimary := map[string]string{}
+	for _, p := range next {
+		if p.JSONProfile == "" {
+			continue
+		}
+		id := p.ID()
+		p.JSONProfile = ""
+		key := p.ID()
+		if _, found := byPrimary[key]; found {
+			id = ""
+		}
+		byPrimary[key] = id
+	}
+	for _, p := range prev {
+		if id := byPrimary[p.ID()]; id != "" {
+			replace[p.ID()] = id
 		}
 	}
 	if len(replace) == 0 {

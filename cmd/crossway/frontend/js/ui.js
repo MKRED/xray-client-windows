@@ -67,7 +67,7 @@ export const blockTypes = {
 };
 export const blockStatus = {active:['АКТИВЕН','g'], ok:['ГОТОВ',''], noWorking:['НЕТ РАБОЧИХ','r'], notTested:['НЕ ПРОВЕРЕН',''], empty:['НЕТ СЕРВЕРОВ','y']};
 export function size(b){ if(b<1024) return b+' Б'; const u=['КБ','МБ','ГБ','ТБ']; let i=-1; do{b/=1024;i++}while(b>=1024&&i<3); return b.toFixed(b<10?1:0)+' '+u[i]; }
-export const proto = s => [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks',hysteria:'Hysteria 2'})[s.protocol]||s.protocol, s.security==='reality'?'Reality':s.security==='tls'?'TLS':'', s.protocol==='hysteria'?'QUIC':s.network].filter(Boolean).join(' · ');
+export const proto = s => s.jsonNodes ? `JSON / ${s.protocol.toUpperCase()} / ${s.network.toUpperCase()}` : [({vless:'VLESS',vmess:'VMess',trojan:'Trojan',shadowsocks:'Shadowsocks',hysteria:'Hysteria 2'})[s.protocol]||s.protocol, s.security==='reality'?'Reality':s.security==='tls'?'TLS':'', s.protocol==='hysteria'?'QUIC':s.network].filter(Boolean).join(' · ');
 export const sw = (k,v,label) => `<button class="sw" role="switch" data-sw="${k}" aria-checked="${!!v}" aria-label="${esc(label)}"></button>`;
 export const tile = (v, l, c='', suf='') => `<div class="tile"><b class="${c}">${esc(v)}<small>${esc(suf)}</small></b><span>${esc(l)}</span></div>`;
 export const plural = (n, one, few, many, withN) => { const w = n%10===1&&n%100!==11?one:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?few:many; return withN ? n+' '+w : w; };

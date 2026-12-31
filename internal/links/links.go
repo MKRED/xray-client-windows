@@ -55,11 +55,16 @@ type Profile struct {
 	PinnedCertSHA256   string `json:"pinnedCertSha256,omitempty"`
 	VerifyCertByName   string `json:"verifyCertByName,omitempty"`
 	Link               string `json:"link"`
+	JSONNodes          int    `json:"-"`
+	JSONProfile        string `json:"jsonProfile,omitempty"` // узлы и правила одного объекта Xray без названия
 }
 
 // Key — отпечаток сервера для сравнения списков при обновлении подписки:
 // одинаковый Key значит «тот же сервер с теми же параметрами».
 func (p Profile) Key() string {
+	if p.JSONProfile != "" {
+		return p.JSONProfile
+	}
 	b, _ := json.Marshal(struct {
 		Profile
 		Name string `json:"name,omitempty"`
@@ -105,6 +110,8 @@ func Parse(link string) (p Profile, err error) {
 		return p, fmt.Errorf("no scheme")
 	}
 	switch strings.ToLower(scheme) {
+	case "xray-json":
+		return restoreXray(link)
 	case "vless":
 		return parseStandard(link, VLESS)
 	case "hy2", "hysteria2":

@@ -32,6 +32,7 @@ import (
 	"net"
 
 	"github.com/mkred/xray-client-windows/internal/links"
+	"github.com/mkred/xray-client-windows/internal/profile"
 	"github.com/mkred/xray-client-windows/internal/xconf"
 )
 
@@ -71,11 +72,11 @@ func StartWithRoutes(o xconf.Options, profiles []links.Profile, targets map[stri
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := core.LoadConfig("json", bytes.NewReader(raw))
+	cfg, groups, err := profile.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("конфиг Xray: %w", err)
 	}
-	inst, err := core.New(cfg)
+	inst, err := profile.New(cfg, groups)
 	if err != nil {
 		return nil, fmt.Errorf("создание ядра: %w", err)
 	}
@@ -427,7 +428,7 @@ type Diff struct{ Added, Removed, Kept int }
 
 // buildOutbound использует тот же разбор Xray и при проверке подписки без VPN,
 // и при добавлении сервера в работающее ядро.
-func buildOutbound(tag string, p links.Profile) (*core.OutboundHandlerConfig, error) {
+func buildOutbound(tag string, p links.Profile) (*conf.OutboundDetourConfig, error) {
 	raw, err := json.Marshal(xconf.Outbound(tag, p))
 	if err != nil {
 		return nil, err
@@ -436,7 +437,7 @@ func buildOutbound(tag string, p links.Profile) (*core.OutboundHandlerConfig, er
 	if err := json.Unmarshal(raw, &oc); err != nil {
 		return nil, err
 	}
-	return oc.Build()
+	return &oc, nil
 }
 
 // ValidateServers проверяет и сборку конфигурации, и создание обработчика:
@@ -446,7 +447,7 @@ func ValidateServers(e *Engine, profiles []links.Profile) error {
 	var inst *core.Instance
 	if e == nil {
 		var err error
-		inst, err = core.New(&core.Config{})
+		inst, err = profile.New(&core.Config{}, nil)
 		if err != nil {
 			return fmt.Errorf("проверка серверов: %w", err)
 		}
@@ -461,10 +462,10 @@ func ValidateServers(e *Engine, profiles []links.Profile) error {
 		// не регистрируется в менеджере и не принимает соединений.
 		cfg, err := buildOutbound("", p)
 		if err == nil {
-			var obj any
-			obj, err = core.CreateObject(inst, cfg)
+			var obj outbound.Handler
+			obj, err = profile.Build(inst, cfg)
 			if err == nil {
-				obj.(outbound.Handler).Close()
+				obj.Close()
 			}
 		}
 		if err != nil {
@@ -507,9 +508,15 @@ func (e *Engine) SyncTargets(profiles []links.Profile, preferredID, fallback str
 	// Не публикуем даже переименования, пока Xray не принял все новые исходящие.
 	// Новые теги до переключения не используются ни одним балансировщиком.
 	var added []string
+	remove := func(tag string) {
+		h := e.ohm.GetHandler(tag)
+		if h != nil && e.ohm.RemoveHandler(context.Background(), tag) == nil {
+			h.Close()
+		}
+	}
 	rollback := func() {
 		for _, tag := range added {
-			_ = e.ohm.RemoveHandler(context.Background(), tag)
+			remove(tag)
 		}
 	}
 	for _, p := range profiles {
@@ -521,7 +528,7 @@ func (e *Engine) SyncTargets(profiles []links.Profile, preferredID, fallback str
 			built, err := buildOutbound(tag, p)
 			if err == nil {
 				added = append(added, tag)
-				err = core.AddOutboundHandler(e.inst, built)
+				err = profile.Add(e.inst, built)
 			}
 			if err != nil {
 				rollback()
@@ -584,7 +591,7 @@ func (e *Engine) SyncTargets(profiles []links.Profile, preferredID, fallback str
 
 	for tag := range e.servers {
 		if _, keep := next[tag]; !keep {
-			_ = e.ohm.RemoveHandler(context.Background(), tag)
+			remove(tag)
 			d.Removed++
 		}
 	}

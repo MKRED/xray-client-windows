@@ -292,7 +292,7 @@ func (c *Controller) refreshOne(ctx context.Context, id string) (engine.Diff, er
 		prev, existed := c.lists[id]
 		settings := c.s
 		c.lists[id] = ps
-		c.rebindWebSocketsLocked(prev, ps)
+		c.rebindServersLocked(prev, ps)
 		d, err = c.applyLocked(!slices.Equal(prev, ps))
 		if err != nil {
 			c.s = settings
@@ -320,6 +320,9 @@ func (c *Controller) refreshOne(ctx context.Context, id string) (engine.Diff, er
 	}
 	delete(c.retryStep, id)
 	delete(c.retryAt, id)
+	if info != nil && info.Title != "" && s.Name == api.HostName(s.URL) {
+		s.Name = info.Title
+	}
 	s.UpdatedAt, s.Info, s.Error = time.Now(), info, ""
 	c.saveCacheLocked()
 	return d, c.saveLocked()

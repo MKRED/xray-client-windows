@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/mkred/xray-client-windows/internal/api"
 	"github.com/mkred/xray-client-windows/internal/links"
@@ -45,7 +47,35 @@ func Fetch(ctx context.Context, url string) ([]links.Profile, *api.SubInfo, erro
 	if len(got) == 0 {
 		return nil, nil, errors.New("в подписке нет поддерживаемых серверов")
 	}
-	return got, ParseUserInfo(resp.Header.Get("subscription-userinfo")), nil
+	info := ParseUserInfo(resp.Header.Get("subscription-userinfo"))
+	title := headerText(resp.Header.Get("profile-title"), 100)
+	announce := headerText(resp.Header.Get("announce"), 512)
+	if title != "" || announce != "" {
+		if info == nil {
+			info = &api.SubInfo{}
+		}
+		info.Title, info.Announce = title, announce
+	}
+	return got, info, nil
+}
+
+func headerText(raw string, limit int) string {
+	text := strings.TrimSpace(raw)
+	if prefix, encoded, ok := strings.Cut(text, ":"); ok && strings.EqualFold(prefix, "base64") {
+		var valid bool
+		text, valid = links.DecodeBase64(encoded)
+		if !valid || !utf8.ValidString(text) {
+			return ""
+		}
+	}
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, text)
+	r := []rune(strings.TrimSpace(text))
+	return string(r[:min(limit, len(r))])
 }
 
 // ParseUserInfo разбирает «upload=123; download=456; total=789; expire=1700000000».

@@ -380,6 +380,20 @@ func sniffing() M {
 
 // Outbound — исходящий для одного сервера.
 func Outbound(tag string, p links.Profile) M {
+	if p.JSONProfile != "" {
+		var plan links.XrayPlan
+		var nodes []M
+		if json.Unmarshal([]byte(p.JSONProfile), &plan) == nil {
+			for _, node := range plan.Nodes {
+				if child, err := node.Profile(); err == nil {
+					nodes = append(nodes, Outbound(node.Tag, child))
+				}
+			}
+		}
+		return M{"tag": tag, "protocol": "crossway-profile", "settings": M{
+			"outbounds": nodes, "block": plan.Block, "rules": plan.Rules, "balancers": plan.Balancers,
+		}}
+	}
 	settings := M{"address": p.Address, "port": p.Port, "level": userLevel}
 	switch p.Protocol {
 	case links.VLESS:

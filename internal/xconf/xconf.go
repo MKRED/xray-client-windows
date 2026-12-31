@@ -3,6 +3,7 @@
 package xconf
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -412,6 +413,9 @@ func stream(p links.Profile) M {
 		network = "xhttp"
 	}
 	s := M{"network": network, "security": p.Security}
+	if p.TCPMaxSeg > 0 {
+		s["sockopt"] = M{"tcpMaxSeg": p.TCPMaxSeg}
+	}
 
 	switch p.Security {
 	case "tls":
@@ -460,7 +464,11 @@ func stream(p links.Profile) M {
 	case "httpupgrade":
 		s["httpupgradeSettings"] = withHost(M{"path": or(p.Path, "/")})
 	case "xhttp":
-		s["xhttpSettings"] = withHost(M{"path": or(p.Path, "/"), "mode": or(p.Mode, "auto")})
+		x := withHost(M{"path": or(p.Path, "/"), "mode": or(p.Mode, "auto")})
+		if p.XHTTPExtra != "" {
+			x["extra"] = json.RawMessage(p.XHTTPExtra)
+		}
+		s["xhttpSettings"] = x
 	case "tcp", "raw":
 		if p.HeaderType == "http" {
 			req := M{"path": []string{or(p.Path, "/")}}

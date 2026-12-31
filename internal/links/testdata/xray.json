@@ -1,0 +1,54 @@
+[
+  {
+    "remarks": "🇳🇱 Тест + #1",
+    "routing": {"balancers":[{"tag":"pool","selector":["proxy"]}]},
+    "inbounds": [{"protocol":"http","port":8080}],
+    "outbounds": [
+      {"protocol":"freedom"},
+      {"protocol":"vless","settings":{"address":"bad.example","port":65536,"id":"bad"}},
+      {
+        "protocol":"vless","tag":"proxy-a","targetStrategy":"ForceIPv4",
+        "settings":{"vnext":[
+          {"address":"[2001:db8::1]","port":"443","users":[{},{
+            "id":"11111111-2222-3333-4444-555555555555","flow":"xtls-rprx-vision","encryption":"none"
+          }]}
+        ]},
+        "streamSettings":{
+          "network":"tcp","security":"reality",
+          "realitySettings":{"serverName":"www.example.org","publicKey":"Z6Hkc0SUw5xKe8ZuT-Ndv1vLMHOGNxV8jmKSqiZBAgk",
+            "fingerprint":"chrome","shortId":"ab12","spiderX":"/a?x=1&y=#+"},
+          "sockopt":{"tcpMaxSeg":1200,"interface":"ignored"}
+        }
+      },
+      {
+        "protocol":"vless","tag":"Proxy #2",
+        "settings":{"address":"cdn.example","port":8443,"id":"11111111-2222-3333-4444-555555555555"},
+        "streamSettings":{
+          "network":"xhttp","security":"tls",
+          "tlsSettings":{"serverName":"cdn.example","fingerprint":"firefox","alpn":["h2","http/1.1"]},
+          "xhttpSettings":{
+            "host":"front.example","path":"/api/test ?a=1+2&b=%2F#3","mode":"packet-up",
+            "headers":{"Origin":"https://front.example","X-Test":"a + b"},
+            "noSSEHeader":true,"xPaddingBytes":"30-60","xmux":{"maxConcurrency":"2-4"},
+            "downloadSettings":{"address":"ignored.example"}
+          }
+        }
+      },
+      {"protocol":"blackhole"}
+    ]
+  },
+  null,
+  {
+    "remarks":"Повтор",
+    "outbounds":[
+      {
+        "protocol":"vless","tag":"alias",
+        "settings":{"address":"2001:db8::1","port":443,"id":"11111111-2222-3333-4444-555555555555","flow":"xtls-rprx-vision"},
+        "streamSettings":{"network":"raw","security":"reality","sockopt":{"tcpMaxSeg":1200},
+          "realitySettings":{"serverName":"www.example.org","password":"Z6Hkc0SUw5xKe8ZuT-Ndv1vLMHOGNxV8jmKSqiZBAgk",
+            "shortId":"ab12","fingerprint":"chrome","spiderX":"/a?x=1&y=#+"}}
+      },
+      {"protocol":"vless","settings":{"address":"bad.example","port":443,"id":"bad"},"streamSettings":{"network":"unknown"}}
+    ]
+  }
+]

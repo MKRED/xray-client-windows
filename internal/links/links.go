@@ -47,6 +47,8 @@ type Profile struct {
 	ServiceName string `json:"serviceName,omitempty"`
 	Mode        string `json:"mode,omitempty"`
 	HeaderType  string `json:"headerType,omitempty"`
+	TCPMaxSeg   int    `json:"tcpMaxSeg,omitempty"`
+	XHTTPExtra  string `json:"xhttpExtra,omitempty"`
 	// allowInsecure=1 в ссылке. В ядро не передаётся: Xray не запускается с этим параметром.
 	AllowInsecure      bool   `json:"allowInsecure,omitempty"`
 	SalamanderPassword string `json:"salamanderPassword,omitempty"`
@@ -66,14 +68,17 @@ func (p Profile) Key() string {
 	return string(b)
 }
 
-// ParseMany разбирает текст подписки: base64 со списком ссылок или ссылки построчно.
+// ParseMany разбирает построчные ссылки и конфигурации Xray, в том числе в Base64.
 func ParseMany(text string) []Profile {
-	body := strings.TrimSpace(text)
-	plain := body
-	if !strings.Contains(body, "://") {
-		if d, ok := DecodeBase64(body); ok {
-			plain = d
+	trim := func(s string) string { return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "\uFEFF")) }
+	plain := trim(text)
+	if !strings.HasPrefix(plain, "{") && !strings.HasPrefix(plain, "[") && !strings.Contains(plain, "://") {
+		if d, ok := DecodeBase64(plain); ok {
+			plain = trim(d)
 		}
+	}
+	if strings.HasPrefix(plain, "{") || strings.HasPrefix(plain, "[") {
+		return parseXray(plain)
 	}
 	var out []Profile
 	for _, line := range strings.Split(plain, "\n") {
@@ -159,6 +164,15 @@ func parseStandard(link string, proto Protocol) (Profile, error) {
 	}
 	if proto == VLESS {
 		p.Method = or(q["encryption"], "none")
+	}
+	if n, err := strconv.Atoi(q["tcpMaxSeg"]); err == nil && n > 0 && n <= 65535 {
+		p.TCPMaxSeg = n
+	}
+	if p.Network == "xhttp" && q["extra"] != "" {
+		var extra map[string]any
+		if json.Unmarshal([]byte(q["extra"]), &extra) == nil {
+			p.XHTTPExtra = xhttpExtra(extra)
+		}
 	}
 	return p, nil
 }

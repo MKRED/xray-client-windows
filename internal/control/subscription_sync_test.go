@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -59,6 +60,31 @@ func cachedServerNames(t *testing.T, c *Controller) string {
 		names = append(names, p.Name)
 	}
 	return strings.Join(names, ",")
+}
+
+func TestRefreshXrayJSON(t *testing.T) {
+	data, err := os.ReadFile("../links/testdata/xray.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body atomic.Value
+	body.Store(string(data))
+	c := subscriptionController(t, subSS(1234, "Old"), func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("subscription-userinfo", "total=987")
+		fmt.Fprint(w, body.Load())
+	})
+	if _, err := c.Refresh(t.Context(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	want := "🇳🇱 Тест + #1,Proxy #2"
+	if got := cachedServerNames(t, c); got != want || c.s.Subscriptions[0].Info.Total != 987 {
+		t.Fatalf("серверы в кэше: %s", got)
+	}
+	body.Store(`{"outbounds":[{"protocol":"freedom"}]}`)
+	if _, err := c.Refresh(t.Context(), "s"); err == nil || cachedServerNames(t, c) != want {
+		t.Fatal("пустая подписка не должна менять кэш")
+	}
 }
 
 func TestRefreshFiltersAll(t *testing.T) {
